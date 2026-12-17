@@ -304,7 +304,7 @@ Builder's journal and diff, then rule within `thinker_rule_min` minutes (default
 
 `~/.dev-studio/bin/ds spend resume <unit> "<why>"`
 
-Your Lead is told the why, and you are asked again when the spend doubles from the resume. It is refused when the operator
+Your Lead is told the why, and you are asked again when the spend doubles from the resume, or passes `unit_spend_max`. It is refused when the operator
 pressed Pause it or Keep paused, at or over `unit_spend_max`, when the pause is not a spend pause, and while the squad or
 project is paused: leave that Builder paused.
 

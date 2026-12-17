@@ -153,11 +153,13 @@ export function resumeSpend(s: Store, top: string | null, input: ResumeInput, en
       const spent = Math.max(seen?.now ?? 0, unitSpend(s, project, u, at, false) ?? weightedSpend(s)(wt)), max = spendMax(s, project);
       if (spent >= max) return no(`${slug} has spent ${mega(spent)}, at or over ${capText(max)} (unit_spend_max), so the operator decides whether it runs again`);
       resume(s, t, at);
-      s.fact("spend_ruled", [markRow(s, project, squad, slug, { state: "held", raised: spent, now: spent, from: spent }, at)], { project, squad, unit: slug, member,
+      // On the mark a resume is the Thinker's keep, so passing the cap brings the operator's card before the doubling.
+      const ruling: SpendRuling = { what: "keep", why, who: memberLabel({ project, squad, role: who.role, suffix: who.suffix }), spent };
+      s.fact("spend_ruled", [markRow(s, project, squad, slug, { state: "held", raised: spent, now: spent, from: spent, ruling }, at)], { project, squad, unit: slug, member,
         payload: { ruling: "resume", why, spent, raised: seen?.raised ?? spent } });
       sendMessage(s, { to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
         subject: `Builder resumed after a spend pause: ${slug}`,
-        body: `The squad's Thinker resumed ${roleName("builder", suffix)} (unit ${slug}) at ${mega(spent)}, "${why}". It starts again from its journal: do not replace it. The next spend question comes at ${mega(2 * spent)}.`,
+        body: `The squad's Thinker resumed ${roleName("builder", suffix)} (unit ${slug}) at ${mega(spent)}, "${why}". It starts again from its journal: do not replace it. The next spend question comes at ${mega(2 * spent)}, or when it passes ${capText(max)}.`,
         key: `unit-resume:${squad}/${slug}:${p.generation}` }, at);
       return { ok: true, unit: slug, spent, journaled: false };
     });

@@ -373,7 +373,7 @@ describe("ds spend resume", () => {
     expect(resumeIt(r)).toEqual({ ok: true, unit: "u8", spent: 12 * M, journaled: true });
     expect(r.stopped()).toBe(false);
     expect(alertGone(r.s, "fx", card, r.now())).toBe("the Builder was resumed");
-    expect(r.mark()).toEqual({ state: "held", raised: 12 * M, now: 12 * M, from: 12 * M });
+    expect(r.mark()).toEqual({ state: "held", raised: 12 * M, now: 12 * M, from: 12 * M, ruling: { what: "keep", why: "it was on its last test", who: "fx/demo/thinker", spent: 12 * M } });
     const lead = r.s.db.query("SELECT body FROM messages WHERE to_role = 'lead' AND subject LIKE 'Builder resumed%'").all() as Row[];
     expect(lead.length).toBe(1);
     expect(lead[0].body).toContain('resumed builder-u8 (unit u8) at 12.0M, "it was on its last test"');
@@ -383,6 +383,15 @@ describe("ds spend resume", () => {
     expect(r.asked().length).toBe(1);
     await r.at(24 * M);
     expect(r.asked().length).toBe(2);
+  });
+
+  test("a resumed Builder that passes unit_spend_max gets the operator's card before the doubling", async () => {
+    const { r } = await thinkerPaused();
+    expect(resumeIt(r).ok).toBe(true);
+    r.clear();
+    r.limit("unit_spend_max", String(15 * M));
+    expect(await r.at(14 * M)).toEqual([]);
+    expect((await r.at(16 * M)).map((p) => p.title)).toEqual(["Unit spending a lot"]);
   });
 
   test("the card goes while the resumed Builder still waits for its placement", async () => {

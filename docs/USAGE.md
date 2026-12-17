@@ -1299,7 +1299,7 @@ only advises), when the squad has no live Thinker or `thinker_spend` is off, whe
 `thinker_rule_min` minutes or before the spend reached `unit_spend_stop_x` times the figure it was asked at, and when
 it ruled **operator**. The card says which, offers **Keep going** and **Pause it**, and names the spend at which the
 loop pauses the Builder if nobody answers. The question comes back each time the spend doubles from the last answer,
-yours or the Thinker's; after a Thinker's keep also when it passes `unit_spend_max`. **Keep going** (or Dismiss)
+yours or the Thinker's; after a Thinker's keep or resume also when it passes `unit_spend_max`. **Keep going** (or Dismiss)
 closes the card. **Pause it** pauses that Builder. When the loop paused it because the card was not answered, or the
 Thinker ruled pause, a **Builder paused for spend** card offers **Resume** and **Keep paused** (Dismiss is Keep
 paused). The Lead and the squad's Thinkers are told of either pause. The squad's Thinker can resume a Builder that the
