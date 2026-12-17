@@ -889,6 +889,25 @@ check "add-ext-dep on an unknown unit fails" "1" "$("$SS" "$A" add-ext-dep nope 
 "$SS" "$L/squads/b.json" add-unit y >/dev/null 2>&1; "$SS" "$L/squads/b.json" set-unit-status y "done" --no-pr >/dev/null 2>&1
 "$SS" "$A" add-unit v "" "" w --ext-dep b/y >/dev/null 2>&1
 check "ext dep done but same-squad dep not -> not ready" "x w" "$("$SS" "$A" ready-units | tr '\n' ' ' | sed 's/ $//')"
+# A GitHub PR as an ext dep: its short form and its URL are one ref, in every command. A plain state file has no
+# loop that reads GitHub, so the PR counts as not read yet (the store-backed states are in section 8).
+PRU=https://github.com/acme/app/pull/12 PRR='acme/app#12' NRY="$(printf 'acme/app#12\tnot read yet')"
+ext() { "$SS" "$A" get | jq -c --arg u "$1" '.units[]|select(.slug==$u).ext_deps'; }
+"$SS" "$A" add-unit pr1 --ext-dep "$PRU" --tier standard >/dev/null 2>&1
+check "add-unit --ext-dep takes a PR's URL, stored short" '["acme/app#12"]' "$(ext pr1)"
+check "ext-deps-status: a PR nobody read"     "$NRY" "$("$SS" "$A" ext-deps-status pr1)"
+check "a unit behind a PR nobody read is not ready" "0" "$("$SS" "$A" ready-units | grep -c '^pr1$')"
+"$SS" "$A" add-ext-dep pr1 "$PRR" >/dev/null
+check "add-ext-dep of the same PR adds nothing" '["acme/app#12"]' "$(ext pr1)"
+check "add-ext-dep: a bad ref names both forms" "1" "$("$SS" "$A" add-ext-dep pr1 'app#12' 2>&1 | grep -c "invalid ext dep 'app#12' (want <squad>/<slug>, or a GitHub PR as <owner>/<repo>#<n> or its URL)")"
+"$SS" "$A" drop-ext-dep pr1 "$PRU" >/dev/null
+check "drop-ext-dep by URL drops the short form" "null" "$(ext pr1)"
+check "dropped -> ready"                       "1" "$("$SS" "$A" ready-units | grep -c '^pr1$')"
+"$SS" "$A" set-unit-status pr1 dispatched >/dev/null
+check "wait-on --ext-dep accepts a PR nobody read" "0" "$("$SS" "$A" wait-on pr1 --ext-dep "$PRU" --why 'needs the api' >/dev/null 2>&1; echo $?)"
+check "wait-on stores the ref and the reason"  '[["acme/app#12"],{"acme/app#12":"needs the api"}]' "$("$SS" "$A" get | jq -c '.units[]|select(.slug=="pr1")|[.ext_deps,.wait_on]')"
+"$SS" "$A" wait-off pr1 --ext-dep "$PRR" >/dev/null 2>&1
+check "wait-off removes both"                  "false false" "$("$SS" "$A" get | jq -r '.units[]|select(.slug=="pr1")|"\(has("ext_deps")) \(has("wait_on"))"')"
 
 # Every state shape the script writes validates against state/SCHEMA.json (additionalProperties:false
 # is strict, so a key the schema misses breaks readers that validate). A small jq validator for the
@@ -1036,6 +1055,8 @@ check "wait-on refuses a cycle" "1" "$("$SS" "$w" wait-on fix job --why x >/dev/
 "$SS" "$w" wait-off job fix >/dev/null 2>&1
 check "wait-off removes the dep and the reason" "0 false" "$("$SS" "$w" get | jq -r '.units[] | select(.slug == "job") | "\(.deps | length) \(has("wait_on"))"')"
 check "wait-on state validates against SCHEMA.json" "" "$("$SS" "$w" wait-on job fix --why x >/dev/null 2>&1; schema_errors "$w")"
+check "a wait on a PR validates against SCHEMA.json" "0 " "$("$SS" "$w" wait-on job --ext-dep 'acme/app#12' --why x >/dev/null 2>&1; echo "$? $(schema_errors "$w")")"
+"$SS" "$w" wait-off job --ext-dep 'acme/app#12' >/dev/null 2>&1
 w="$(tmp)"
 printf 'U1 — Job — deps: none — Tier: standard\nU2 — Fix first — deps: none — Tier: standard — blocks: U1\n' > "$w.plan"
 "$SS" "$w" register-plan "$w.plan" >/dev/null 2>&1
@@ -1638,6 +1659,24 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   sqlw "UPDATE config SET value = '1' WHERE key = 'max_builders'"
   check "at the limit no unit is ready" "" "$("$SS" "$T2" ready-units | paste -sd' ' -)"
   sqlw "DELETE FROM config WHERE key = 'max_builders'"
+  # A GitHub PR as an ext dep, as the loop's GitHub observer read it.
+  E="$MK/p/squads/e.json"; "$SS" "$E" add-unit x --ext-dep 'acme/app#12' >/dev/null 2>&1; "$SS" "$E" add-unit go >/dev/null 2>&1; "$SS" "$E" set-unit-status go dispatched >/dev/null 2>&1
+  prs() { "$SS" "$E" ext-deps-status x | cut -f2; "$SS" "$E" ready-units; }
+  check "marked: a PR not read yet -> not ready"  "not read yet" "$(prs)"
+  sqlw "INSERT INTO observed_prs (project, ref, repo, pr, state, observed_at) VALUES ('p', 'acme/app#12', 'acme/app', 12, 'OPEN', 1)"
+  check "marked: an open PR -> not ready"         "open" "$(prs)"
+  sqlw "UPDATE observed_prs SET state = 'CLOSED' WHERE ref = 'acme/app#12'"
+  check "marked: a closed PR -> not ready"        "closed" "$(prs)"
+  check "marked: wait-on takes a closed PR (it can be reopened)" "0" "$("$SS" "$E" wait-on go --ext-dep 'acme/app#12' --why x >/dev/null 2>&1; echo $?)"
+  "$SS" "$E" wait-off go --ext-dep 'acme/app#12' >/dev/null 2>&1
+  sqlw "UPDATE observed_prs SET state = NULL, detail = 'missing' WHERE ref = 'acme/app#12'"
+  check "marked: a missing PR -> not ready"       "missing" "$(prs)"
+  check "marked: wait-on refuses a PR GitHub does not find" "1 1" "$(err="$("$SS" "$E" wait-on go --ext-dep 'acme/app#12' --why x 2>&1 >/dev/null)"; echo "$? $(grep -c "GitHub does not find PR 'acme/app#12'" <<<"$err")")"
+  printf 'U1 — Needs the API — deps: none — ext-deps: https://github.com/acme/app/pull/12 — Tier: standard\n' > "$MK/pr-plan.md"
+  check "marked: register-plan reports a missing PR, and registers" "1" "$("$SS" "$E" register-plan "$MK/pr-plan.md" 2>&1 >/dev/null | grep -c "GitHub does not find")"
+  check "marked: the plan's URL is stored short"  '["acme/app#12"]' "$("$SS" "$E" get | jq -c '.units[]|select(.plan_unit=="U1").ext_deps')"
+  sqlw "UPDATE observed_prs SET state = 'MERGED', detail = NULL WHERE ref = 'acme/app#12'"
+  check "marked: a merged PR -> ready"            "merged x" "$(prs | grep -v needs-the-api | paste -sd' ' -)"
   rm -f "$S"; "$SS" "$S" set-type testing >/dev/null 2>&1   # close-squad.sh removes the file; a re-spawn reuses the topic
   check "marked: a removed file starts from the default" "testing null 0 0" "$(jq -r '"\(.type) \(.task_id) \(.units | length) \(.waiting_on_you | length)"' "$S")"
   check "marked: its open question is answered via reality" "reality" "$(sql "SELECT answered_via FROM questions WHERE id = 'q2'")"
@@ -1667,6 +1706,12 @@ check "re-registering keeps the ext dep"         '["b/peer"]' "$("$SS" "$PA" get
 check "drop-ext-dep still works on a plan ref"   "false" "$("$SS" "$PA" get | jq '.units[]|select(.plan_unit=="U2")|has("ext_deps")')"
 printf 'U1 — Bad — deps: none — ext-deps: a/b/c — Tier: standard\n' > "$PP"
 check "a ref with two slashes refuses the plan"  "1" "$("$SS" "$PA" register-plan "$PP" >/dev/null 2>&1; echo $?)"
+# A GitHub PR on the plan line, short and as its URL, next to another squad's unit.
+PC="$L2/squads/c.json"
+printf 'U1 — Short — deps: none — ext-deps: acme/app#12 — Tier: standard\nU2 — Url — deps: U1 — ext-deps: https://github.com/acme/app/pull/13, b/peer — Tier: standard\n' > "$PP"
+err="$("$SS" "$PC" register-plan "$PP" 2>&1 >/dev/null)"
+check "plan ext-deps take a GitHub PR"           '[["acme/app#12"],["acme/app#13","b/peer"]]' "$("$SS" "$PC" get | jq -c '[.units[].ext_deps]')"
+check "a PR not read yet is not reported missing" "0" "$(printf '%s\n' "$err" | grep -c 'acme/app')"
 rm -rf "$L2"
 
 # approve-plan saves a byte-for-byte .approved.md copy beside the plan (plan-approval-view revisions U1).

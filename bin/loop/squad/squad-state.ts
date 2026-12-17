@@ -35,6 +35,7 @@ import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, unitParts, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
 import { holdOf, prRef } from "./running-hold.ts";
+import { EXT_REF_FORMS, extStatusDone, parseExtRef, prRefState, prState } from "./ext-ref.ts";
 import { approvalOf } from "./approval.ts";
 import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
 import { RISKS, afkSpell, recordDecision } from "./afk.ts";
@@ -63,16 +64,16 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   mark-member-restarting <wt>   (restart-role.sh, before it stops the member: its stop is no crash)
   set-member-wait <wt> <epoch>   (a stopped member waiting for a restart pick)
   add-worktree     <worktree_id>    (legacy; prefer add-member)
-  add-unit         <slug> [builder_worktree_id] [plan|-] [deps] [--hold] [--tier standard|hard] [--about <text>] [--link <url>]... [--ext-dep <squad>/<slug>]...   (--link = an http(s) page with more on the unit; --about = what the unit does, shown in the board overlay; deps = comma-separated unit slugs it waits on; --hold = minor follow-up, never auto-dispatched; --tier = the Thinker's Builder tier; --ext-dep = another squad's unit it waits on)
-  register-plan    <plan>    (takes exactly these two arguments; a relative <plan> that exists from the current directory is read there; register every unit line of an approved plan — \`U<n> — <title> — deps: U<m>… | none — Tier: standard|hard [— ext-deps: <squad>/<slug>[, …]] [— Lane: light|normal [(rule: <id>)]] [— HELD]\` —
+  add-unit         <slug> [builder_worktree_id] [plan|-] [deps] [--hold] [--tier standard|hard] [--about <text>] [--link <url>]... [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>]...   (--link = an http(s) page with more on the unit; --about = what the unit does, shown in the board overlay; deps = comma-separated unit slugs it waits on; --hold = minor follow-up, never auto-dispatched; --tier = the Thinker's Builder tier; --ext-dep = another squad's unit, or a GitHub PR (as here or its URL), it waits on)
+  register-plan    <plan>    (takes exactly these two arguments; a relative <plan> that exists from the current directory is read there; register every unit line of an approved plan — \`U<n> — <title> — deps: U<m>… | none — Tier: standard|hard [— ext-deps: <squad>/<slug>|<owner>/<repo>#<n>[, …]] [— Lane: light|normal [(rule: <id>)]] [— HELD]\` —
                    with plan, deps as slugs, tier; all-or-nothing (exit 1 names the bad line, writes nothing); idempotent.
                    A unit keeps its slug across re-runs (matched by plan + U<n>); a new one's slug is a backticked \`u<n>-…\` in the
                    title, else u<n>- + the title in kebab case, first 4 words, max 32 chars (-2, -3 on a clash).
                    Prints <slug>\\t<added|updated|unchanged|adopted>\\t<tier>\\t<deps>)
-  wait-on          <slug> [<dep-slug>] [--ext-dep <squad>/<slug>]... --why <text>   (a started unit now waits on another unit: adds the dep and the reason; the loop pauses its Builder until the dep merges; refused for a done/cancelled/unknown unit, itself or a cycle; idempotent)
-  wait-off         <slug> [<dep-slug>] [--ext-dep <squad>/<slug>]...   (remove the wait; the loop clears the pause it made)
-  drop-ext-dep     <slug> <squad>/<slug>    (stop waiting on it, e.g. a missing peer unit)
-  ext-deps-status  <slug>    (per ext dep: <squad>/<slug>\\t<done|dispatched|planned|closed-done|missing>)
+  wait-on          <slug> [<dep-slug>] [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>]... --why <text>   (a started unit now waits on another unit or a GitHub PR: adds the dep and the reason; the loop pauses its Builder until the dep merges; refused for a done/cancelled/unknown unit, itself or a cycle; idempotent)
+  wait-off         <slug> [<dep-slug>] [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>]...   (remove the wait; the loop clears the pause it made)
+  drop-ext-dep     <slug> <squad>/<slug>|<owner>/<repo>#<n>    (stop waiting on it, e.g. a missing peer unit or a PR that was closed)
+  ext-deps-status  <slug>    (per ext dep: <squad>/<slug>\\t<done|dispatched|planned|closed-done|missing>, or <owner>/<repo>#<n>\\t<merged|open|closed|missing|not read yet>)
   unit-tier        <slug>    (prints the unit's Builder tier; untagged or unknown = hard)
   set-unit-tier    <slug> <standard|hard>    (standard -> hard also marks it escalated)
   ready-units         (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
@@ -230,11 +231,13 @@ function cliPlanPath(p: string): string {
   return canonPath(p);
 }
 
-// ext_deps are "<squad>/<slug>" refs to another squad's unit in the same label dir.
-function needExtRef(r: string): void {
-  const ok = r.includes("/") && !/\/.*\//.test(r) && !r.startsWith("/") && !r.endsWith("/") && !r.startsWith(".") && !r.includes("/.");
-  if (!ok) die(2, `squad-state: invalid ext dep '${r}' (want <squad>/<slug>)`);
+// ext_deps are refs to another squad's unit in the same label dir, or to a GitHub PR (ext-ref.ts); returns the
+// ref as it is stored, so a PR's URL and its short form are one.
+function needExtRef(r: string): string {
+  const x = parseExtRef(r);
+  return x ? x.text : die(2, `squad-state: invalid ext dep '${r}' (want ${EXT_REF_FORMS})`);
 }
+const EXT_DEP_VALUE = `squad-state: --ext-dep needs a value (${EXT_REF_FORMS})`;
 
 // --- backends --------------------------------------------------------------------------------------
 interface Backend {
@@ -405,7 +408,8 @@ function waitOn(us: J[], slug: string, dep: string, why: string, fail: (msg: str
   if (u.status === "done" || u.status === "cancelled") return fail(`unit '${interp(slug)}' is ${u.status}; nothing to wait for`);
   if (arr(u.deps).includes(dep) || arr(u.ext_deps).includes(dep)) return null;
   if (dep === slug) return fail(`unit '${interp(slug)}' cannot wait on itself`);
-  if (!dep.includes("/") ) {
+  const outside = !!parseExtRef(dep);
+  if (!outside) {
     if (!firstUnit(us, dep)) return fail(`no unit '${dep}' to wait on`);
     const seen = new Set<string>(), walk = (s: string): boolean => {
       if (s === slug) return true;
@@ -415,7 +419,7 @@ function waitOn(us: J[], slug: string, dep: string, why: string, fail: (msg: str
     };
     if (walk(dep)) return fail(`'${interp(slug)}' waiting on '${dep}' would make a dependency cycle`);
   }
-  const key = dep.includes("/") ? "ext_deps" : "deps";
+  const key = outside ? "ext_deps" : "deps";
   return us.map((x) => (x?.slug === slug ? { ...x, [key]: [...arr(x[key]), dep], wait_on: { ...(x.wait_on ?? {}), [dep]: why } } : x));
 }
 const waitOff = (us: J[], slug: string, dep: string): J[] => us.map((x) => {
@@ -536,7 +540,7 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
     let nu: J;
     if (old === null) nu = { slug: p.slug, status: "planned", builder_wt: "", plan: P, plan_unit: p.id, deps: p.deps, ...(p.ext.length ? { ext_deps: p.ext } : {}), hold: p.held, ...(p.held ? { hold_by: "plan" } : {}), tier: p.tier, ...laneFields(p), ...textFields(p) };
     else {
-      nu = { ...withoutText(withoutLane(old)), plan: P, plan_unit: p.id, deps: unique([...p.deps, ...Object.keys(old.wait_on ?? {}).filter((k) => !k.includes("/"))]), ...(p.ext.length || arr(old.ext_deps).length ? { ext_deps: unique([...arr(old.ext_deps), ...p.ext]) } : {}), tier: old.escalated === true ? "hard" : p.tier, ...laneFields(p), ...textFields(p), ...(p.text.about === undefined && p.how === "adopted" && old.about ? { about: old.about } : {}) };
+      nu = { ...withoutText(withoutLane(old)), plan: P, plan_unit: p.id, deps: unique([...p.deps, ...Object.keys(old.wait_on ?? {}).filter((k) => !parseExtRef(k))]), ...(p.ext.length || arr(old.ext_deps).length ? { ext_deps: unique([...arr(old.ext_deps), ...p.ext]) } : {}), tier: old.escalated === true ? "hard" : p.tier, ...laneFields(p), ...textFields(p), ...(p.text.about === undefined && p.how === "adopted" && old.about ? { about: old.about } : {}) };
       const bare = truthy(alt(old.hold, false)) && alt(old.hold_reason, "") === "";
       if (bare && alt(old.hold_by, "") === "" && p.how === "adopted") nu.hold_by = "parked";
       else if (bare && !p.held && !["done", "cancelled"].includes(String(old.status)) && (old.hold_by === "plan" || (alt(old.hold_by, "") === "" && p.how === "match"))) {
@@ -572,10 +576,13 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
   };
 }
 
-// Status of another squad's unit, from the sibling squad and that squad's archives (close-squad
+// Status of an ext dep. A GitHub PR: its state as the loop read it (a plain file state has no loop, so it reads
+// "not read yet"). Another squad's unit: from the sibling squad and that squad's archives (close-squad
 // writes archive/<squad>-<ts>.json with .topic). Fail-closed: absent = missing. done in the live
 // squad -> done; else done in an archive -> closed-done; else the live status.
 function extStatus(file: string, b: Backend, ref: string): string {
+  const x = parseExtRef(ref);
+  if (x?.kind === "pr") return b instanceof StoreBackend ? prRefState(b.store, b.project, x.ref) : prState(null);
   const squad = ref.slice(0, ref.indexOf("/")), slug = ref.slice(ref.indexOf("/") + 1);
   const sdir = dirname(file), ldir = basename(sdir) === "squads" ? dirname(sdir) : sdir;
   const live = b.sibling(squad);
@@ -593,7 +600,7 @@ function extStatus(file: string, b: Backend, ref: string): string {
   return st === "" ? "missing" : raw(st);
 }
 const extDone = (file: string, b: Backend, doc: Doc): string[] => unique(unitsOf(doc).filter((u) => u?.status === "planned").flatMap((u) => arr(u.ext_deps)))
-  .filter((r) => ["done", "closed-done"].includes(extStatus(file, b, r)));
+  .filter((r) => extStatusDone(extStatus(file, b, r)));
 
 // An open plan approval question belongs to its asker and the operator: another role closing it takes
 // the card off the board while the plan stays unapproved. A role is known by DS_MEMBER, else by the
@@ -814,7 +821,7 @@ function main(argv: string[]): void {
     case "add-unit": {
       // Upsert a plan unit by slug (idempotent). deps = comma-separated slugs it waits on (a DAG: it is
       // dispatchable once every dep is done). --hold marks a minor follow-up ready-units never surfaces;
-      // --tier is the Thinker's Builder tier (omitted = read as hard); --ext-dep another squad's unit.
+      // --tier is the Thinker's Builder tier (omitted = read as hard); --ext-dep another squad's unit or a GitHub PR.
       need(1);
       let hold = false, tier = "", slug = "", about = "";
       const pos: string[] = [];
@@ -825,7 +832,7 @@ function main(argv: string[]): void {
         else if (a[i] === "--tier") tier = value(i++, "squad-state: --tier needs a value (standard|hard)");
         else if (a[i] === "--about") about = squash(value(i++, "squad-state: --about needs a value (what the unit does)"), 1200);
         else if (a[i] === "--link") { const x = value(i++, "squad-state: --link needs a value (an http(s) URL)"); if (!links.includes(x)) links.push(x); }
-        else if (a[i] === "--ext-dep") { const x = value(i++, "squad-state: --ext-dep needs a value (<squad>/<slug>)"); needExtRef(x); ext = unique([...ext, x]); }
+        else if (a[i] === "--ext-dep") { const x = needExtRef(value(i++, EXT_DEP_VALUE)); ext = unique([...ext, x]); }
         else if (slug === "") slug = a[i];
         else pos.push(a[i]);
       }
@@ -871,7 +878,7 @@ function main(argv: string[]): void {
       for (const n of res.notes) warn(`squad-state: ${n}`);
       reopenNote(reopened);
       // U46: a ref to a squad or unit that does not exist is reported, not refused; the unit waits and the loop raises one card.
-      for (const x of res.ext) if (extStatus(file, b, x.ref) === "missing") warn(`squad-state: note: ${interp(x.slug)} waits on ${interp(x.ref)}, which is not a known squad unit — fix it with drop-ext-dep / add-ext-dep`);
+      for (const x of res.ext) if (extStatus(file, b, x.ref) === "missing") warn(`squad-state: note: ${interp(x.slug)} waits on ${interp(x.ref)}, which ${parseExtRef(x.ref)?.kind === "pr" ? "GitHub does not find" : "is not a known squad unit"} — fix it with drop-ext-dep / add-ext-dep`);
       for (const r of res.rows) say(r);
       return;
     }
@@ -881,15 +888,20 @@ function main(argv: string[]): void {
       const refs: string[] = [], pos: string[] = [];
       let why = "";
       for (let i = 1; i < a.length; i++) {
-        if (a[i] === "--ext-dep") { const x = value(i++, "squad-state: --ext-dep needs a value (<squad>/<slug>)"); needExtRef(x); refs.push(x); }
+        if (a[i] === "--ext-dep") refs.push(needExtRef(value(i++, EXT_DEP_VALUE)));
         else if (a[i] === "--why" && cmd === "wait-on") why = value(i++, `squad-state: ${cmd}: --why needs text`);
         else pos.push(a[i]);
       }
       if (pos.length > 1) usage();
-      const deps = unique([...pos, ...refs]);
+      const deps = unique([...pos.map((p) => parseExtRef(p)?.text ?? p), ...refs]);
       if (!deps.length) usage();
       if (cmd === "wait-on" && !why.trim()) die(2, "squad-state: wait-on requires --why <text>");
-      for (const x of refs) if (extStatus(file, b, x) === "missing") die(1, `squad-state: wait-on: no unit '${x}' in another squad`);
+      // A PR the loop has not read yet is taken; one GitHub does not find can still be dropped.
+      for (const x of refs) {
+        const isPr = parseExtRef(x)?.kind === "pr";
+        if ((isPr && cmd === "wait-off") || extStatus(file, b, x) !== "missing") continue;
+        die(1, isPr ? `squad-state: wait-on: GitHub does not find PR '${x}'` : `squad-state: wait-on: no unit '${x}' in another squad`);
+      }
       return set((d) => {
         let us = unitsOf(d), changed = false;
         if (!firstUnit(us, a[0])) die(1, `squad-state: ${cmd}: no unit '${a[0]}'`);
@@ -907,7 +919,7 @@ function main(argv: string[]): void {
     case "drop-ext-dep":
       // Edit a unit's ext_deps after add-unit; drop-ext-dep is how the Lead unblocks a unit whose peer is missing.
       need(2);
-      needExtRef(a[1]);
+      a[1] = needExtRef(a[1]);
       return set((d) => {
         if (!unitsOf(d).some((u) => u?.slug === a[0])) die(1, `squad-state: ${cmd}: no unit '${a[0]}'`);
         units(d, (u) => {
@@ -937,7 +949,7 @@ function main(argv: string[]): void {
       }));
     case "ready-units": {
       // Planned units whose EVERY dep is satisfied -> dispatchable now (the Lead fans them out each tick).
-      // An ext dep counts only when the peer unit is done (live or archived); missing blocks.
+      // An ext dep counts only when the peer unit is done (live or archived) or the PR is merged; missing blocks.
       const doc = b.load(), us = unitsOf(doc), xd = extDone(file, b, doc), t = Date.now() / 1000;
       const waits = b instanceof StoreBackend ? questions.waiting(b.store, b.project, b.topic).map(questions.entryOf) : arr(doc.waiting_on_you);
       const given = b instanceof StoreBackend ? slotted(b.store, b.project, t) : null;

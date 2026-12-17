@@ -60,6 +60,7 @@ import { envInt } from "../core/tick.ts";
 import { ROOT } from "../core/store.ts";
 import { feedbackRepo } from "../feedback/post.ts";
 import { budgetBackAt, budgetOf, budgetShare, hasBudget, isRateLimit, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
+import { parseExtRef } from "../squad/ext-ref.ts";
 import { runningHold } from "../squad/running-hold.ts";
 
 export type GhResult = { code: number; stdout: string; stderr: string };
@@ -449,7 +450,8 @@ export function buildQuery(asks: Ask[]): string {
 // --- one poll ----------------------------------------------------------------------------------
 
 export class RateLimited extends Error {}
-type RepoResult = { issues: Map<number, any>; ok: boolean; error: string | null; open: Map<number, any>; tracked: Map<number, any | null>; failed: Map<number, string>; total: number | null; defaultBranch: string | null };
+// `notFound`: GitHub says there is no such repo (or this host may not see it), not just a failed read.
+type RepoResult = { issues: Map<number, any>; ok: boolean; notFound?: boolean; error: string | null; open: Map<number, any>; tracked: Map<number, any | null>; failed: Map<number, string>; total: number | null; defaultBranch: string | null };
 // A merge read's outcome: the range it covered and its PR nodes, or why not. `skipped`: more merges
 // than search returns even in one hour, so the range is passed over (error says which).
 export type MergeResult = { from: number; to: number; nodes: any[]; error: string | null; skipped: boolean };
@@ -567,8 +569,10 @@ export async function poll(gh: Gh, repos: Nwo[], tracked: Map<Nwo, number[]>, me
       if (!a.tracked) continue;
       const res = out.repos.get(a.nwo)!, d = data[alias(a.nwo)];
       if (!d) {
+        const err = errOf([alias(a.nwo)]);
         res.ok = false;
-        res.error = errOf([alias(a.nwo)])?.message ?? "no data for this repo";
+        res.notFound = err?.type === "NOT_FOUND" && err.path.length === 1;
+        res.error = err?.message ?? "no data for this repo";
         continue;
       }
       for (const n of a.tracked ?? []) {
@@ -627,8 +631,9 @@ export async function poll(gh: Gh, repos: Nwo[], tracked: Map<Nwo, number[]>, me
 // --- what to ask about -----------------------------------------------------------------------
 
 // `lookup`: the refs (project|ref) asked once for how they ended (U58), not watched.
+// `ext`: the refs (project|ref) a unit waits on as an ext dep.
 // `merges`: the repos whose merge read is due, with its range.
-type Target = { repos: Map<Nwo, Set<string>>; tracked: Map<Nwo, number[]>; units: Map<string, string>; lookup: Set<string>; merges: Map<Nwo, MergeAsk>; issues: Map<Nwo, number[]> };
+type Target = { repos: Map<Nwo, Set<string>>; tracked: Map<Nwo, number[]>; units: Map<string, string>; lookup: Set<string>; ext: Set<string>; merges: Map<Nwo, MergeAsk>; issues: Map<Nwo, number[]> };
 const CFG = "github";
 const RETRY_UNRESOLVED_S = 3600;
 const READ_FAILING = "pr-read-failing";
@@ -646,7 +651,7 @@ function repoFor(store: Store, project: string, selector: string, at: number, re
 }
 
 export function targets(store: Store, at: number, resolve = repoOf): Target {
-  const t: Target = { repos: new Map(), tracked: new Map(), units: new Map(), lookup: new Set(), merges: new Map(), issues: new Map() };
+  const t: Target = { repos: new Map(), tracked: new Map(), units: new Map(), lookup: new Set(), ext: new Set(), merges: new Map(), issues: new Map() };
   const add = (nwo: Nwo, project: string) => { if (!t.repos.has(nwo)) t.repos.set(nwo, new Set()); t.repos.get(nwo)!.add(project); };
   const squads = store.db.query("SELECT project, topic, repo FROM squads WHERE COALESCE(status, '') != 'closed' ORDER BY project, topic").all() as { project: string; topic: string; repo: string | null }[];
   const repoOfSquad = new Map<string, Nwo | null>();
@@ -692,15 +697,16 @@ export function targets(store: Store, at: number, resolve = repoOf): Target {
   }
   // The PRs open dependency waits name (U119), whichever unit owns them or if none does: each is
   // asked once for how it ended, so a merge releases the wait. A final row, or one the open page
-  // still lists, needs no ask.
-  const watchRef = (project: string, given: string) => {
+  // still lists, needs no ask. `again` asks on about one that was closed or not found: it may be reopened or appear.
+  const watchRef = (project: string, given: string, again = false) => {
     const m = given.match(/^([^/#]+\/[^/#]+)#(\d+)$/);
     if (!m) return;
     const nwo = m[1] as Nwo, n = Number(m[2]), ref = `${nwo}#${n}`;
     const row = store.get("observed_prs", { project, ref });
-    if (row && (row.detail === "missing" || row.state === "MERGED" || row.state === "CLOSED")) return;
+    const ended = row?.detail === "missing" || row?.state === "CLOSED";
+    if (row?.state === "MERGED" || (ended && !again)) return;
     add(nwo, project);
-    if (row && row.gone_at == null) return;
+    if (row && row.gone_at == null && !ended) return;
     if (store.get("observed_github", { repo: nwo })?.ok_at == null) return;
     t.lookup.add(`${project}|${ref}`);
     if (!t.tracked.get(nwo)?.includes(n)) { if (!t.tracked.has(nwo)) t.tracked.set(nwo, []); t.tracked.get(nwo)!.push(n); }
@@ -715,6 +721,16 @@ export function targets(store: Store, at: number, resolve = repoOf): Target {
   // its merge releases the hold (reconcilers/unit-holds.ts).
   const held = store.db.query(`SELECT project, status, doc FROM units WHERE status = 'dispatched' AND doc LIKE '%"running_hold"%'`).all() as Row[];
   for (const u of held) { const pr = runningHold(u)?.pr; if (pr) watchRef(String(u.project), pr); }
+  // The PRs an unfinished unit waits on as an ext dep (squad/ext-ref.ts): the merge starts the unit, and a PR that is
+  // closed or not found is asked about again, because the unit keeps waiting on it.
+  const waiting = store.db.query(`SELECT u.project, u.ext_deps FROM units u JOIN squads s ON s.project = u.project AND s.topic = u.squad
+    WHERE COALESCE(s.status, '') != 'closed' AND u.status IN ('planned', 'dispatched') AND u.ext_deps LIKE '%#%'`).all() as { project: string; ext_deps: string }[];
+  for (const u of waiting) for (const text of JSON.parse(u.ext_deps) as string[]) {
+    const x = parseExtRef(text);
+    if (x?.kind !== "pr") continue;
+    t.ext.add(`${u.project}|${x.ref}`);
+    watchRef(u.project, x.ref, true);
+  }
   const fb = feedbackIssues(store);
   if (fb) {
     // The feedback repo is read like any watched repo; with no squad on it, no project owns its PR rows.
@@ -880,6 +896,12 @@ export function apply(store: Store, t: Target, p: Poll, at: number, held: Set<st
       store.upsert("observed_github", { repo: nwo }, res.ok
         ? { default_branch: res.defaultBranch, open_count: res.open.size, ok_at: at, error: null, observed_at: at }
         : { error: res.error, observed_at: at });
+      // No such repo: its PRs a unit waits on are missing, not just unread. A row that is there keeps its last reading.
+      if (res.notFound) for (const key of t.ext) {
+        const [project, ref] = key.split("|");
+        if (!ref.startsWith(`${nwo}#`) || store.get("observed_prs", { project, ref })) continue;
+        store.upsert("observed_prs", { project, ref }, { pr: Number(ref.slice(nwo.length + 1)), repo: nwo, unit: null, detail: "missing", gone_at: at, observed_at: at });
+      }
       if (!res.ok) continue;
       for (const project of t.repos.get(nwo) ?? []) {
         if (res.defaultBranch) store.upsert("config", { project, file: CFG, key: `default_branch:${nwo}` }, { value: res.defaultBranch, observed_at: at });

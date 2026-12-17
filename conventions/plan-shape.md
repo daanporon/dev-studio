@@ -79,7 +79,7 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   `Tier: standard (HELD)` also holds the unit. `deps:` is `none`/empty, or text naming
   whole-word `U<n>` ids (`deps: U1 (stacked on U1's branch)` works); a dep on another
   plan's unit resolves through the squad state, but never put an `E1`-shaped id or the
-  word `external` there — another squad's unit goes in the separate `ext-deps:` field (below). An id this plan also uses
+  word `external` there — another squad's unit or a GitHub PR goes in the separate `ext-deps:` field (below). An id this plan also uses
   always means this plan's own unit, and an id two other plans share refuses — so number
   the same squad's follow-on plan's units after the earlier plan's (U21 depending on U19), never restart
   at U1. A line missing `Tier:`, or with any other first word, **fails the handoff** —
@@ -110,12 +110,14 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   **Re-tagging open units:** edit the unit's plan line, then ask the Lead to re-run `register-plan` (the lane lands
   as `updated`; a dispatched unit counts the new lane from the next slot check). Retagging a dispatched unit helps only while its
   CPU-hours (`ds lanes`, the board's CPU-h column) are under `light_lane_cpu_h`; past it the unit counts as normal anyway.
-- **`ext-deps:`** (optional, U46) names another squad's unit **in the same project**:
-  `— ext-deps: other-squad/u7-slug[, squad/slug]`. `register-plan` records each ref as the unit's
-  `ext_deps`, so no Lead adds it by hand; the unit waits until the peer unit is `done`. A ref to a
-  squad or unit that does not exist is reported by `register-plan` (stderr), the rest of the plan
-  still registers, and the loop raises one Studio card naming the unit and the ref until it
-  resolves or is dropped (`drop-ext-dep`). A ref to another project is not supported. Re-registering
+- **`ext-deps:`** (optional, U46) names another squad's unit **in the same project**, or a GitHub PR:
+  `— ext-deps: other-squad/u7-slug[, acme/app#12]`; the PR's URL (`https://github.com/acme/app/pull/12`)
+  works too. `register-plan` records each ref as the unit's
+  `ext_deps`, so no Lead adds it by hand; the unit waits until the peer unit is `done` or the PR is merged. A ref to a
+  squad, unit or PR that does not exist is reported by `register-plan` (stderr; a PR only once the loop has
+  looked it up), the rest of the plan still registers, and the loop raises one Studio card naming the unit, the
+  ref and the reason until it resolves or is dropped (`drop-ext-dep`). A PR closed without merging raises the same
+  card. A ref to another project's unit is not supported. Re-registering
   never removes an ext dep (use `drop-ext-dep`); `add-ext-dep` and `drop-ext-dep` keep working.
 - **`blocks:`** (optional, after the title like the others) names the started units that wait on
   this one: `— blocks: U109, U105`. Use it on a fix-first unit; `register-plan` then runs

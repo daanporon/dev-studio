@@ -59,6 +59,7 @@ import { approvedPlans, readyLine } from "../loop/reconcilers/ready.ts";
 import { canonPath } from "../loop/squad/plan-approved.ts";
 import { unitWishes } from "../loop/squad/queued-builder.ts";
 import { holdOf } from "../loop/squad/running-hold.ts";
+import { extStatusDone, parseExtRef, prRefUrl, prState } from "../loop/squad/ext-ref.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
 import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts";
 import { crashCapped, lastStart, startInFlight } from "../loop/squad/member-state.ts";
@@ -621,7 +622,7 @@ function questionDoc(db: Db, label: string, x: any, units: any[] = []) {
     if (!doc) return none;
     if (!none.plan_approval) return { ...none, doc };
     const markdown = doc.markdown;
-    return { ...none, doc, ...planPlain(markdown), facts: planUnitFacts(markdown), ...revisionOf(db, label, docPath(x), markdown, units) };
+    return { ...none, doc, ...planPlain(markdown), facts: planUnitFacts(markdown, (ref) => !extOpenOf(extDepList(db, label, { ext_deps: [ref] })).length), ...revisionOf(db, label, docPath(x), markdown, units) };
   } catch { return none; }
 }
 
@@ -971,11 +972,15 @@ function tierLabel(u: any, builder: any, f: ReturnType<typeof crewFacts> | null)
 }
 
 const nid = (s: unknown) => "n" + String(s).replace(/[^A-Za-z0-9]/g, "_");
-// ext_deps ("<squad>/<unit>") resolved against the sibling squads' rows, then the closed squads
-// (documents rows of archive/<squad>-*.json). Fail-closed: absent -> "missing".
-function extDepList(db: Db, label: string, u: any) {
+// ext_deps (loop/squad/ext-ref.ts): a GitHub PR with its state as the loop read it and its page, or another squad's
+// unit resolved against the sibling squads' rows, then the closed squads (documents rows of
+// archive/<squad>-*.json). Fail-closed: absent -> "missing".
+type ExtDep = { ref: string; status: string; url?: string };
+function extDepList(db: Db, label: string, u: any): ExtDep[] {
   const raw = Array.isArray(u?.ext_deps) ? u.ext_deps : [];
-  return raw.map(String).map((ref: string) => {
+  return raw.map(String).map((ref: string): ExtDep => {
+    const x = parseExtRef(ref);
+    if (x?.kind === "pr") return { ref, status: prState(db.one("SELECT state, detail FROM observed_prs WHERE project = ? AND ref = ?", label, x.ref)), url: prRefUrl(x.ref) };
     const [sq, un] = ref.split("/");
     let status: string | null = null;
     if (sq && un) {
@@ -992,6 +997,11 @@ function extDepList(db: Db, label: string, u: any) {
     return { ref, status: status ?? "missing" };
   });
 }
+// The graph's colours know a unit's status: a merged PR is done, an open one runs, one that will not finish reads as cancelled.
+const extNodeState = (status: string) => (extStatusDone(status) ? "done" : status === "open" ? "dispatched" : ["closed", "missing"].includes(status) ? "cancelled" : status);
+const extOpenOf = (deps: ExtDep[]) => deps.filter((d) => !extStatusDone(d.status));
+// What a waiting unit's Flow card names: a PR that is not simply open says how it stands.
+const extNote = (d: ExtDep) => (d.url && d.status !== "open" ? `${d.ref} (${d.status})` : d.ref);
 
 // The closed squads of a project: documents rows of archive/*.json, parsed (st null when it won't).
 const archivedDocs = (db: Db, label: string) => db.memo(`archived:${label}`, () => readArchivedDocs(db, label));
@@ -2364,9 +2374,11 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   const heldN = fin ? fin.held.length : 0;
   const displayKey = String(shown).startsWith("parked · ") ? "held-only" : shown === "wrapping up" ? "wrapping-up" : shown;
   const phase = activity.state !== "active" ? { status: shown, note: null, stuck: false } : phaseFact(db, label, topic, st, status, shown, ready);
-  const nodes = u.map((x) => ({ id: nid(x?.slug ?? "?"), s: x?.slug ?? "?", st: x?.status ?? "planned", deps: depList(x) }));
+  const nodes = u.map((x) => ({ id: nid(x?.slug ?? "?"), s: x?.slug ?? "?", st: x?.status ?? "planned", deps: depList(x), ext: extDepList(db, label, x) }));
+  // What the units wait on outside the squad: one node per ref, however many units wait on it.
+  const extNodes = [...new Map(nodes.flatMap((n) => n.ext).map((d) => [d.ref, { id: nid(`ext:${d.ref}`), label: `${d.ref} · ${d.status}`, st: extNodeState(d.status) }])).values()];
   const cls = (name: string, pick: (s: string) => boolean) => {
-    const ids = nodes.filter((n) => pick(n.st)).map((n) => n.id);
+    const ids = [...nodes, ...extNodes].filter((n) => pick(n.st)).map((n) => n.id);
     return ids.length ? [`  class ${ids.join(",")} ${name}`] : [];
   };
   const env = String(st.devenv ?? "");
@@ -2482,7 +2494,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       const slug = x?.slug ?? "?";
       const deps = depList(x);
       const extDeps = extDepList(db, label, x);
-      const extOpen = extDeps.some((d) => d.status !== "done" && d.status !== "closed-done");
+      const extOpen = extOpenOf(extDeps);
       const bm = builderOf(x, members), bf = bm ? crewFacts(db, label, bm, accts) : null;
       const tier = tierLabel(x, bm, bf).replace(/^ /, "");
       const pr = (x?.pr ?? "") === "" ? null : prref(prNumber(x.pr));
@@ -2502,7 +2514,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       const waitTitle = waiting ? String(waiting.title || waiting.question || waiting.id)
         : leadHold ? holdTitle
         : us === "dispatched" && !pr && failedReport(db, label, topic, slug, x?.builder_wt) ? "Lead · ended with no PR" : null;
-      const depReady = deps.every((d) => satisfied(d, slug)) && !extOpen;
+      const depReady = deps.every((d) => satisfied(d, slug)) && !extOpen.length;
       // A dep-ready planned unit whose plan the operator has not approved reads `ready, plan not
       // approved` (the loop's ready_unapproved event is the alert) instead of plain planned.
       const planBlocked = us === "planned" && depReady && !approvedPlans(db.s.root, st.approved_plans, x?.plan ?? null);
@@ -2531,7 +2543,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
           resuming: !inactive && bm?.pause?.state === "resuming",
           paused: (!inactive && !!bm?.pause && bm.pause.state !== "active" && bm.pause.state !== "resuming") || leadHold,
           ...pausedFacts(db, label, topic, bm, !inactive ? bm?.pause : null, leadHold && holdTitle),
-          blocked_by: [...deps.filter((d) => !satisfied(d, slug)).map(blockedNote), ...extDeps.filter((d) => d.status !== "done" && d.status !== "closed-done").map((d) => d.ref)],
+          blocked_by: [...deps.filter((d) => !satisfied(d, slug)).map(blockedNote), ...extOpen.map(extNote)],
           deps, pick: picks.get(`${topic}/${slug}`) ?? null,
           question: ask ? { id: ask.id == null ? null : String(ask.id), since: Number.isFinite(askAt) ? Math.floor(askAt / 1000) : null } : null,
           pr: pr ? { ref: repo ? `${repo}#${pr.num}` : null, num: pr.num, url: pr.url, status: pr.status ?? null,
@@ -2582,9 +2594,10 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     role_tokens: roleTokens(members, u, toks),
     spent_since: squadSpentFor(db, label).get(topic) ?? null,
     unit_tokens: unitTokens(u, toks),
-    mermaid: u.length < 2 ? null : [
+    mermaid: nodes.length + extNodes.length < 2 ? null : [
       "flowchart LR",
-      ...nodes.flatMap((n) => [`  ${n.id}["${n.s}"]`, ...n.deps.map((d) => `  ${nid(d)} --> ${n.id}`)]),
+      ...extNodes.map((n) => `  ${n.id}["${n.label}"]`),
+      ...nodes.flatMap((n) => [`  ${n.id}["${n.s}"]`, ...n.deps.map((d) => `  ${nid(d)} --> ${n.id}`), ...n.ext.map((d) => `  ${nid(`ext:${d.ref}`)} --> ${n.id}`)]),
       "  classDef mdone fill:#14321f,stroke:#57d38c,color:#9fe6bd;",
       "  classDef mrun fill:#13233a,stroke:#7ab7ff,color:#cfe6ff;",
       "  classDef mplan fill:#1b1e24,stroke:#5a5f6a,color:#8a94a6;",
@@ -3462,7 +3475,7 @@ export function renderText(b: Board): string {
       const ut = (u as any).tokens ? `≈${compact((u as any).tokens.spent)}` : "";
       const cell = `${u.slug.padEnd(sw)} ${(u.tier ?? "").padEnd(tw)} ${ut.padStart(8)} ${cpuH((u as any).cpu).padStart(6)}`;
       const dep = u.state === "blocked" && u.deps.length ? ` · ${u.deps.length} deps` : "";
-      const waits = (u.ext_deps ?? []).filter((d) => d.status !== "done" && d.status !== "closed-done");
+      const waits = extOpenOf(u.ext_deps ?? []);
       const bbd = (u as any).blocked_by ?? [];
       const bb = bbd.length ? `blocked by ${bbd.join(", ")}` : "";
       const ustate = u.state === "red PR" && u.reasons ? `red PR: ${u.reasons}` : u.state;

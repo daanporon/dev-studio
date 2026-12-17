@@ -245,8 +245,8 @@ scenarios that passed. When there is truly nothing to try by hand, the section i
   fresh `ce-plan` call on the `thinker-deep` model; an easy one you plan yourself. Run **at most two** fix→retest rounds; if blockers remain after the second, **stop
   looping** and escalate to the operator (`~/.dev-studio/bin/role/ask-operator.sh`) rather than a third round (R9). You hold the round count yourself — there is no
   stored counter, so a restart may re-start it at zero; that costs at most one extra round.
-- **A unit that needs another squad's unit first** (same project): end its plan line with
-  `— ext-deps: <squad>/<slug>[, …]` (separate from `deps:`, which names this plan's own units).
+- **A unit that needs another squad's unit first** (same project), **or a GitHub PR**: end its plan line with
+  `— ext-deps: <squad>/<slug>[, <owner>/<repo>#<n>, …]` (separate from `deps:`, which names this plan's own units).
   `register-plan` records it; a mistyped ref is reported and shows up as one Studio card
   (`conventions/plan-shape.md`, `ext-deps:`).
 - **A fix that must land before a started unit can go on** (its PR is red because of another

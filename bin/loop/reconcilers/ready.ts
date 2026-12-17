@@ -3,8 +3,8 @@
 // 0fbb8be654cda578a94410017c6a1d8c63f2e3e3.
 //
 // Ready is `squad-state.sh ready-units`: planned, not held, not waiting, every dep satisfied (done,
-// or cancelled into this unit, a done unit or a merged PR) and every ext dep done in its squad,
-// live or archived. The loop writes one Builder member wish per ready unit — shaped like the
+// or cancelled into this unit, a done unit or a merged PR) and every ext dep done (squad/ext-ref.ts:
+// another squad's unit done, live or archived; a GitHub PR merged). The loop writes one Builder member wish per ready unit — shaped like the
 // Lead's `ds request builder --unit` (payload `request: true`, phase `build`) — and fulfil/member.ts
 // starts it on add-role.sh's prompt while reconcilers/requests.ts tells the Lead once it started,
 // failed or was rejected. No room or no `max_builders` slot leaves the wish idle (the pick's WAIT,
@@ -21,8 +21,7 @@
 // it in their own write. fulfil/member.ts checks the same rule again right before the spawn. A builder
 // wished gone that never got a worktree is settled gone (`builder_wish_settled`), so releasing its
 // unit wishes a fresh one.
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename } from "node:path";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import { alertId } from "../core/actuator.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -31,6 +30,7 @@ import { queue, slot } from "../capacity/slot.ts";
 import { liveSquads } from "./liveness.ts";
 import { blockingForUnit, entryOf, waiting } from "../messages/questions.ts";
 import { settleWithdrawn, withdrawRefused } from "../squad/queued-builder.ts";
+import { extDone, extProblem, parseExtRef } from "../squad/ext-ref.ts";
 import { approvedPlans, canonPath, planQuestionId, planQuestions } from "../squad/plan-approved.ts";
 
 type Unit = { id: number; slug: string; status: string | null; deps: string | null; ext_deps: string | null; hold: number | null;
@@ -53,29 +53,6 @@ function planApproved(store: Store, sq: Row, plan: string | null): boolean {
 }
 
 const list = (j: string | null): string[] => { try { const v = JSON.parse(j ?? "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
-
-// The archived squads' done units (squad-state.sh ext_status reads the same files).
-function archivedDone(root: string, project: string, squad: string, slug: string): boolean {
-  const dir = join(root, project, "archive");
-  if (!existsSync(dir)) return false;
-  for (const f of readdirSync(dir)) {
-    if (!f.startsWith(`${squad}-`) || !f.endsWith(".json")) continue;
-    try {
-      const a = JSON.parse(readFileSync(join(dir, f), "utf8")) as { topic?: string; units?: { slug?: string; status?: string }[] };
-      const mine = (a.topic ?? "") === squad || (!a.topic && /^\d{8}-\d{6}\.json$/.test(f.slice(squad.length + 1)));
-      if (mine && (a.units ?? []).some((u) => u.slug === slug && u.status === "done")) return true;
-    } catch { /* a torn archive counts for nothing */ }
-  }
-  return false;
-}
-
-function extDone(store: Store, project: string, ref: string): boolean {
-  const i = ref.indexOf("/");
-  if (i < 0) return false;
-  const squad = ref.slice(0, i), slug = ref.slice(i + 1);
-  const u = store.db.query("SELECT status FROM units WHERE project = ? AND squad = ? AND slug = ?").get(project, squad, slug) as { status: string | null } | null;
-  return u?.status === "done" || archivedDone(store.root, project, squad, slug);
-}
 
 // squad-state.sh ready-units, for one squad's units; depsDone is its dep half alone.
 export function readyUnits(store: Store, project: string, units: Unit[], now: number, questions: unknown[] = []): Unit[] {
@@ -173,16 +150,11 @@ function noteUnapproved(store: Store, project: string, topic: string, u: Unit, n
   return now;
 }
 
-// U46: a ref in a unit's ext_deps that names no unit (live, or done in an archive) is a typo or a squad
-// that never existed: one Studio card per unit names it, and it closes when every ref resolves, the ref
-// is dropped (drop-ext-dep) or the unit is no longer planned. The card is the unit's, not the tick's.
+// U46: a ref in a unit's ext_deps that will not get done by itself raises one Studio card per unit: a unit no
+// squad has (live, or done in an archive), a PR GitHub does not find, or one closed without merging. It closes
+// when every such ref resolves (the PR is reopened or merged), the ref is dropped (drop-ext-dep), or the unit
+// no longer waits. A PR the loop has not read yet raises nothing. The card is the unit's, not the tick's.
 const EXT_CARD = "extdep.missing|";
-function extMissing(store: Store, project: string, ref: string): boolean {
-  const i = ref.indexOf("/");
-  if (i < 0) return true;
-  const squad = ref.slice(0, i), slug = ref.slice(i + 1);
-  return !store.db.query("SELECT 1 FROM units WHERE project = ? AND squad = ? AND slug = ?").get(project, squad, slug) && !archivedDone(store.root, project, squad, slug);
-}
 type Card = { squad: string; key: string; payload: Record<string, unknown> };
 
 // The cards under one subject prefix, as wanted now: a new or changed `key` raises the card, one no
@@ -205,13 +177,24 @@ function cards(store: Store, project: string, prefix: string, want: Map<string, 
 
 export function extDepCards(store: Store, project: string, now = 0): Action[] {
   const want = new Map<string, Card>();
-  const rows = store.db.query("SELECT squad, slug, status, ext_deps FROM units WHERE project = ? AND ext_deps IS NOT NULL AND ext_deps != '[]'").all(project) as Row[];
+  const rows = store.db.query(`SELECT squad, slug, status, ext_deps FROM units u WHERE project = ? AND ext_deps IS NOT NULL AND ext_deps != '[]'
+    AND NOT EXISTS (SELECT 1 FROM squads s WHERE s.project = u.project AND s.topic = u.squad AND s.status = 'closed')`).all(project) as Row[];
   for (const u of rows) {
-    if (String(u.status) !== "planned") continue;
-    const refs = list(u.ext_deps as string | null).filter((r) => extMissing(store, project, r));
-    if (refs.length) want.set(`${EXT_CARD}${u.squad}/${u.slug}`, { squad: String(u.squad), key: refs.join(","), payload: {
-      title: `${u.squad}/${u.slug} waits on a unit that does not exist`, unit: u.slug,
-      text: `${u.slug} (${u.squad}) waits on ${refs.join(", ")}, which no squad has. Fix the ref (squad-state add-ext-dep) or drop it (drop-ext-dep ${u.slug} <ref>); the unit starts once its refs are done.`, card: "ext_dep_missing" } });
+    // A started unit's PR counts too: its Builder is paused until the PR merges (dependency-waits.ts).
+    const status = String(u.status);
+    if (status !== "planned" && status !== "dispatched") continue;
+    const bad = list(u.ext_deps as string | null).flatMap((ref) => {
+      const why = extProblem(store, project, ref), pr = parseExtRef(ref)?.kind === "pr";
+      return why && (pr || status === "planned") ? [{ ref, why, pr }] : [];
+    });
+    if (!bad.length) continue;
+    const prs = bad.filter((b) => b.pr), refs = bad.filter((b) => !b.pr).map((b) => b.ref);
+    const says = [...(refs.length ? [`${refs.join(", ")}, which no squad has`] : []),
+      ...prs.map((b) => (b.why === "closed" ? `${b.ref}, which was closed without merging` : `${b.ref}, which GitHub does not find (it does not exist, or this host cannot read the repo)`))];
+    const what = !prs.length ? "a unit that does not exist" : bad.length > 1 ? "work that will not finish" : prs[0].why === "closed" ? "a PR that was closed without merging" : "a PR that GitHub does not find";
+    want.set(`${EXT_CARD}${u.squad}/${u.slug}`, { squad: String(u.squad), key: bad.map((b) => (b.pr ? `${b.ref}:${b.why}` : b.ref)).join(","), payload: {
+      title: `${u.squad}/${u.slug} waits on ${what}`, unit: u.slug,
+      text: `${u.slug} (${u.squad}) waits on ${says.join("; and on ")}. ${prs.length ? "Reopen and merge the PR, name the right one" : "Fix the ref"} (squad-state add-ext-dep) or drop it (drop-ext-dep ${u.slug} <ref>); the unit ${status === "planned" ? "starts" : "goes on"} once its refs are done.`, card: "ext_dep_missing" } });
   }
   return cards(store, project, EXT_CARD, want, now);
 }

@@ -11,10 +11,6 @@ bin/board/board-data.ts: error TS7006: Parameter 'd' implicitly has an 'any' typ
 bin/board/board-data.ts: error TS7006: Parameter 'd' implicitly has an 'any' type.
 bin/board/board-data.ts: error TS7006: Parameter 'd' implicitly has an 'any' type.
 bin/board/board-data.ts: error TS7006: Parameter 'd' implicitly has an 'any' type.
-bin/board/board-data.ts: error TS7006: Parameter 'd' implicitly has an 'any' type.
-bin/board/board-data.ts: error TS7006: Parameter 'd' implicitly has an 'any' type.
-bin/board/board-data.ts: error TS7006: Parameter 'd' implicitly has an 'any' type.
-bin/board/board-data.ts: error TS7006: Parameter 'd' implicitly has an 'any' type.
 bin/board/board-data.ts: error TS7006: Parameter 'r' implicitly has an 'any' type.
 bin/board/board-data.ts: error TS7006: Parameter 'u' implicitly has an 'any' type.
 bin/board/board-data.ts: error TS7006: Parameter 'u' implicitly has an 'any' type.

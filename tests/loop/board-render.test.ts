@@ -141,6 +141,31 @@ test("paused-in-swimlanes: the lane header counts paused apart, its paused group
     expect(c.querySelector(".m").textContent).toContain("25h");
   } finally { r.window.close?.(); }
 });
+test("a unit that waits on GitHub PRs: its card sits under 'waiting on other work', and its window links each PR with a ✓ once merged", async () => {
+  const ext_deps = [
+    { ref: "acme/app#12", status: "open", url: "https://github.com/acme/app/pull/12" },
+    { ref: "acme/app#13", status: "merged", url: "https://github.com/acme/app/pull/13" },
+    { ref: "peer/api", status: "planned" },
+  ];
+  const r = await mount({ ...flowBoard,
+    squads: [{ ...flowBoard.squads[0], units: [{ slug: "u-wait", state: "blocked", title: "A waiting unit", deps: [], dependents: [], ext_deps }] }],
+    flow: { ...flowBoard.flow, merged: [], cards: [flowCard({ key: "fixture/live/u-wait", squad: "live", slug: "u-wait", stage: "queued", group: "waiting on other work", note: "waits on acme/app#12, peer/api" })],
+      counts: { ...flowBoard.flow.counts, building: 0, pr_open: 0, needs_you: 0, merging: 0, queued: 1, paused: 0 } } }, false);
+  const doc = r.window.document;
+  const click = async (el: any) => { el.dispatchEvent(new r.window.MouseEvent("click", { bubbles: true })); await new Promise((x) => setTimeout(x, 30)); };
+  try {
+    doc.getElementById("flow").open = true;
+    await new Promise((x) => setTimeout(x, 30));
+    const group = '#flow-col-queued [data-group="waiting on other work"]';
+    await click([...doc.querySelectorAll("#flow-col-queued button")].find((b: any) => b.textContent.includes("not ready"))); // the fold starts closed
+    expect(doc.querySelector(group + " .fgl").textContent).toBe("on other work");
+    expect(doc.querySelector(group + " .fcard").textContent).toContain("waits on acme/app#12, peer/api");
+    await click(doc.querySelector(group + " .fcard"));
+    const lines = [...doc.querySelectorAll(".ud-waits li")] as any[];
+    expect(lines.map((l) => l.textContent.replace(/\s+/g, " ").trim())).toEqual(["acme/app#12 · open", "✓ acme/app#13", "peer/api · planned"]);
+    expect(lines.map((l) => l.querySelector("a")?.getAttribute("href") ?? null)).toEqual(["https://github.com/acme/app/pull/12", "https://github.com/acme/app/pull/13", null]);
+  } finally { await r.window.happyDOM.close(); }
+});
 test("every Flow card opens a details window; a PR number opens the PR, not the window", async () => {
   const r = await mount(flowBoard, false);
   const w = r.window, doc = w.document;

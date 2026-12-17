@@ -81,9 +81,9 @@ test("the key line names all seven fills", () => {
 test("the Units left detail puts every card the number counts in one group", () => {
   const card = (stage: string, o: any = {}) => ({ stage, group: null, ...o });
   const cards = [card("building"), card("pr_open"), card("queued", { group: "waiting for a slot" }),
-    card("queued", { group: "waiting on another unit" }), // blocked on a working unit
+    card("queued", { group: "waiting on other work" }), // blocked on a working unit
     card("queued", { group: "held", parked: "held" }),
-    card("queued", { group: "waiting on another unit", parked: "behind" }), // blocked behind a held unit
+    card("queued", { group: "waiting on other work", parked: "behind" }), // blocked behind a held unit
     card("building", { paused: true }), card("queued", { group: "held" }), card("building", { stopped: true })];
   const c = { queued: 5, building: 2, pr_open: 1, needs_you: 0, merging: 0, paused: 1 };
   const t = mod.flowTiles({ counts: c, cards });

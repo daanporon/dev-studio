@@ -3,6 +3,8 @@
 // counts the same units the Lead later registers. A bad line throws PlanLineError; register-plan turns it
 // into its exit 1, planUnitFacts into null.
 
+import { EXT_REF_FORMS, parseExtRef } from "./ext-ref.ts";
+
 export type UnitText = { about?: string; done?: string; check?: string; links?: string[] };
 export type PlanUnit = { n: number; id: string; title: string; deps: string[]; ext: string[]; tier: string; held: boolean; blocks: string[]; lane: string | null; laneRule: string | null; person: boolean; text: UnitText };
 
@@ -68,13 +70,14 @@ export function parsePlanLine(n: number, line: string): PlanUnit {
   const bids = [...new Set([...bt.matchAll(/\bU[0-9]+[a-z]?\b(?!-)/g)].map((x) => x[0]))];
   if (f.blocks !== null && !bids.length) fail(`line ${n}: ${id} blocks: has no unit id: ${bt}`);
   if (bids.includes(id)) fail(`line ${n}: ${id} lists itself in blocks:`);
-  // `— ext-deps: <squad>/<slug>[, …]`: another squad's unit in this project (U46), recorded as ext_deps.
+  // `— ext-deps: <squad>/<slug>[, acme/app#12, …]`: another squad's unit in this project (U46) or a GitHub PR
+  // (ext-ref.ts), recorded as ext_deps.
   const ext: string[] = [];
   if (f.ext !== null) {
     for (const r of f.ext.split(/[\s,]+/).filter((x) => x !== "" && !/^none$/i.test(x))) {
-      const ok = r.includes("/") && !/\/.*\//.test(r) && !r.startsWith("/") && !r.endsWith("/") && !r.startsWith(".") && !r.includes("/.");
-      if (!ok) fail(`line ${n}: ${id} ext-deps: '${r}' is not <squad>/<slug> (another project's unit is out of scope)`);
-      if (!ext.includes(r)) ext.push(r);
+      const x = parseExtRef(r);
+      if (!x) fail(`line ${n}: ${id} ext-deps: '${r}' is not ${EXT_REF_FORMS} (another project's unit is out of scope)`);
+      if (!ext.includes(x.text)) ext.push(x.text);
     }
   }
   return { n, id, title, deps: ids, ext, tier: tw, held: f.held || /\(held\)/i.test(f.tier), blocks: bids, lane, laneRule, person: f.merge !== null, text: {} };
@@ -109,12 +112,13 @@ export function unitParts(lines: string[], at: number, onLink: (line: number, te
 }
 
 // {steps, hard, start_now} counted from a plan's unit lines; null when there are none or any line does not parse.
-// start_now = units with no deps that are not held (the ready-units rule).
-export function planUnitFacts(text: string): { steps: number; hard: number; start_now: number } | null {
+// start_now = units with no deps, no unfinished ext dep and no hold (the ready-units rule); `extDone` says which
+// refs are done, and without it every ref counts as unfinished.
+export function planUnitFacts(text: string, extDone: (ref: string) => boolean = () => false): { steps: number; hard: number; start_now: number } | null {
   try {
     const us = text.split("\n").flatMap((line, i) => (UNIT_LINE.test(line) ? [parsePlanLine(i + 1, line)] : []));
     if (!us.length) return null;
-    return { steps: us.length, hard: us.filter((u) => u.tier === "hard").length, start_now: us.filter((u) => !u.deps.length && !u.held).length };
+    return { steps: us.length, hard: us.filter((u) => u.tier === "hard").length, start_now: us.filter((u) => !u.deps.length && !u.held && u.ext.every(extDone)).length };
   } catch (e) { if (e instanceof PlanLineError) return null; throw e; }
 }
 
