@@ -370,7 +370,7 @@ describe("the Team tab's answers", () => {
   });
   page("an answer under its mail keeps a subject of its own", [n(1), re(2, 1, { subject: "New plan" })], async (t) => {
     await t.openTeam();
-    expect(t.bubble(2).querySelector(".chat-ms").textContent).toBe("New plan");
+    expect(t.bubble(2).querySelector(".chat-ms")?.textContent).toBe("New plan");
   });
   page("two mails in between: the answer still sits under its mail, above them", [n(1), n(2), n(3), re(4, 1)], async (t) => {
     await t.openTeam();
@@ -411,7 +411,7 @@ describe("the Team tab's answers", () => {
   });
   page("an answered mail that is not in the list gives a quote as text", [re(2, 1, { quote: { from: who("builder", "u5"), subject: "re: Old news" } })], async (t) => {
     await t.openTeam();
-    expect(t.bubble(2).querySelector("div.chat-mq").textContent.trim()).toBe("Builder U5 Old news");
+    expect(t.bubble(2).querySelector("div.chat-mq")?.textContent.trim()).toBe("Builder U5 Old news");
     expect(count(t, 2, "button.chat-mq")).toBe(0);
   });
   page("later mail does not move an answer that is shown", [n(1), n(2), n(3), re(4, 1)], async (t) => {
