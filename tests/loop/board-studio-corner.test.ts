@@ -23,7 +23,11 @@ async function page(asked: any[] = [], askStatus = 202, every: any[] = asked) {
   const $ = (s: string) => doc.querySelector(s) as any, n = (s: string) => doc.querySelectorAll(s).length;
   const click = async (s: string) => { (await until(() => $(s))).click(); await Bun.sleep(40); };
   const type = async (v: string) => { const t = $(".studio-in"); t.value = v; t.dispatchEvent(new w.Event("input", { bubbles: true })); await Bun.sleep(40); };
-  return { r, w, doc, posted, $, n, click, type };
+  const bot = () => String($(".studio-bot .robot")?.innerHTML ?? "");
+  const spark = () => bot().split('class="rb-ask"').length - 1, note = () => bot().split('class="rb-note"').length - 1;
+  const push = (e: string) => w.__streams[0].onmessage({ data: e });
+  const animEnd = () => { const ev = new w.Event("animationend", { bubbles: true }); Object.defineProperty(ev, "animationName", { value: "rb-hop" }); $(".studio-bot .robot").dispatchEvent(ev); };
+  return { r, w, doc, posted, $, n, click, type, bot, spark, note, push, animEnd };
 }
 
 test("the bubble opens with the text box focused; Ask posts to the Studio, closes the bubble at once and says I am on it", async () => {
@@ -39,8 +43,10 @@ test("the bubble opens with the text box focused; Ask posts to the Studio, close
     expect(t.posted).toEqual([["api/ask", { project: "fixture", squad: "_studio", role: "studio", text: "how are the squads?" }]]);
     expect(t.n(".studio-bub")).toBe(0);
     expect(t.$(".studio-say").textContent).toBe("I am on it");
+    expect(t.spark()).toBe(1);   // a gold spark beside him while "I am on it" shows
     await Bun.sleep(2700);
     expect(t.n(".studio-say")).toBe(0);
+    expect(t.spark()).toBe(0);
     await t.click(".studio-bot");
     expect(t.$(".studio-in").value).toBe("");
   } finally { await t.w.happyDOM.close(); }
@@ -56,6 +62,7 @@ test("a refused question keeps the bubble, its text and the reason", async () =>
     expect(t.$(".studio-in").value).toBe("still there?");
     expect(t.$(".studio-err").textContent).toBe("not sent: the Studio is not running");
     expect(t.n(".studio-say")).toBe(0);
+    expect(t.spark()).toBe(0);
   } finally { await t.w.happyDOM.close(); }
 });
 
@@ -174,4 +181,58 @@ test("a first visit with no chat reply yet marks nothing seen, so the first repl
     await until(() => r2.window.document.querySelectorAll(".studio-new-dot").length === 1);
     expect(r2.window.document.querySelector(".studio-bot")!.getAttribute("aria-label")).toBe("Studio, awake, new reply");
   } finally { await r2.window.happyDOM.close(); }
+});
+
+test("he holds up the note while an answer is unread, and puts it down once it is read", async () => {
+  const t = await page([answer(2, "what is next?", "Nothing.")]);
+  try {
+    await until(() => t.note() === 1);
+    expect(t.spark()).toBe(0);
+    await t.click(".studio-say-open");
+    await until(() => t.note() === 0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("he hops once when a new answer comes in: not for the answers the page loaded with, not twice for one answer", async () => {
+  const asked = [answer(1, "older one", "older answer")];
+  const t = await page(asked);
+  try {
+    await until(() => t.n(".studio-say-open") === 1);
+    await Bun.sleep(300);
+    expect(t.n(".studio-bot.hop")).toBe(0);
+    asked.unshift(answer(2, "what is next?", "Nothing."));
+    t.push('{"kind":"message_sent"}');
+    await until(() => t.n(".studio-bot.hop") === 1);
+    t.animEnd();   // the browser ends the .5s hop; happy-dom runs no animation
+    await until(() => t.n(".studio-bot.hop") === 0);
+    t.push('{"kind":"message_sent"}');
+    await Bun.sleep(400);
+    expect(t.n(".studio-say-open")).toBe(1);
+    expect(t.n(".studio-bot.hop")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("with reduced motion a new answer does not make him hop", async () => {
+  const asked: any[] = [];
+  const t = await page(asked);
+  try {
+    t.w.matchMedia = (q: string) => ({ matches: /reduce/.test(q), addEventListener: () => {}, removeEventListener: () => {} });
+    await Bun.sleep(300);
+    asked.unshift(answer(2, "what is next?", "Nothing."));
+    t.push('{"kind":"message_sent"}');
+    await until(() => t.n(".studio-say-open") === 1);
+    await Bun.sleep(200);
+    expect(t.n(".studio-bot.hop")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("a Studio that cannot take questions is switched off in the corner: no halo, grey dots standing still", async () => {
+  const r = await mount({ ...empty, project: "fixture", studio: [{ ...entry, adopted: false }] }, false);
+  try {
+    const bot = await until(() => r.window.document.querySelector(".studio-bot .robot"));
+    const s = String(bot.innerHTML);
+    expect(s.split("rb-halo").length - 1).toBe(0);
+    expect(s.split("rb-ox").length - 1).toBe(0);
+    expect(s.split('fill="#7d838f"').length - 1).toBe(6);
+  } finally { await r.window.happyDOM.close(); }
 });

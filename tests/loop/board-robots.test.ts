@@ -55,13 +55,73 @@ const own: Record<string, string[]> = {
   reviewer: ["rb-glass", "rb-el", "rb-er"], tester: ["rb-flask", "rb-bub"], researcher: ["rb-body", "rb-look"],
 };
 const styles = page.slice(page.indexOf("<style"), page.indexOf("</style>"));
-test("a working Studio bobs whole, hat on, blinking and glancing", () => {
-  const s = ROBOT.svg("studio", "work");
-  for (const c of ["rb-bob", "rb-blink", "rb-look"]) expect(count(s, `"${c}"`)).toBe(1);
-  expect(s.indexOf('"rb-bob"') < s.indexOf("#a0643c")).toBe(true);
-  expect(count(s, "rb-hat") + count(s, "rb-body")).toBe(0);
-  expect(count(styles, ".rb-bob{animation:rb-bob 1.1s ease-in-out infinite;transform-origin:24px 44px}")).toBe(1);
-  expect(count(styles, "rb-w-studio") + count(styles, "rb-tip")).toBe(0);
+const crew = roles.filter((r) => r !== "studio");
+const colour: Record<string, string> = { lead: "#6ea8fe", thinker: "#b99cff", builder: "#e59a6c", reviewer: "#5cc8c2", tester: "#a3cf6b", researcher: "#e58fc3" };
+test("the Studio is the centre: a white core with a dark screen, no feet or hat, that floats with a halo and his squads' dots", () => {
+  for (const st of ["awake", "work", "idle", "need", "stuck"]) {
+    const s = ROBOT.svg("studio", st);
+    expect(count(s, '<circle cx="24" cy="23" r="17" fill="#eef1f6"/>')).toBe(1);
+    expect(count(s, '<rect x="11.5" y="13.5" width="25" height="18" rx="7.5" fill="#12151b"/>')).toBe(1);
+    expect(count(s, '<g class="rb-hover"')).toBe(1);
+    expect(count(s, '<circle class="rb-halo" cx="24" cy="23" r="19" fill="#eef1f6" filter="url(#rb-glow)"/>')).toBe(1);
+    // six dots, one per crew colour, each circling in two moves
+    expect(count(s, 'class="rb-ox rb-o')).toBe(6);
+    expect(count(s, 'class="rb-oy rb-o')).toBe(6);
+    for (const role of crew) expect(count(s, `fill="${colour[role]}"`)).toBe(1);
+    // no feet, no hat, no body of a crew robot
+    expect(count(s, '<rect x="14.5" y="42"') + count(s, '<rect x="7" y="14.5"') + count(s, "rb-w")).toBe(0);
+  }
+  expect(count(ROBOT.svg("studio", "work"), '"rb-look"')).toBe(1);
+  expect(count(styles, "rb-w-studio") + count(styles, "rb-bob")).toBe(0);
+});
+
+test("the Studio's halo breathes and his dots circle him slowly, a quarter turn apart on each axis", () => {
+  // the halo clearly breathes: it grows and shrinks and gets brighter and dimmer, 3.2 s a breath (still, it rests at .55)
+  expect(count(styles, ".rb-halo{opacity:.55;transform-origin:24px 23px;animation:rb-halo 3.2s ease-in-out infinite}")).toBe(1);
+  expect(count(styles, "@keyframes rb-halo{0%,100%{opacity:.45;transform:scale(.9)}50%{opacity:.95;transform:scale(1.12)}}")).toBe(1);
+  expect(count(styles, ".rb-ox{animation:rb-ox 4.5s cubic-bezier(.37,0,.63,1) infinite alternate}")).toBe(1);
+  expect(count(styles, ".rb-oy{animation:rb-oy 4.5s cubic-bezier(.37,0,.63,1) infinite alternate}")).toBe(1);
+  const s = ROBOT.svg("studio", "awake");
+  const x = [0, 1, 2, 3, 4, 5].map((i) => Number(styles.match(new RegExp(`\\.rb-ox\\.rb-o${i}\\{animation-delay:-([\\d.]+)s`))![1]));
+  const y = [0, 1, 2, 3, 4, 5].map((i) => Number(styles.match(new RegExp(`\\.rb-oy\\.rb-o${i}\\{animation-delay:-([\\d.]+)s`))![1]));
+  expect(x).toEqual([0, 1.5, 3, 4.5, 6, 7.5]);
+  expect(y).toEqual(x.map((d) => d + 2.25));
+  // held still (a hold rule or reduced motion), each dot stands where its own transforms put it: on the ring, all six apart
+  const at = [...s.matchAll(/class="rb-ox rb-o\d" transform="translate\(([-\d.]+) 0\)"[^>]*><circle class="rb-oy rb-o\d" cx="24" cy="41"[^>]*transform="translate\(0 ([-\d.]+)\)"/g)]
+    .map((m) => [24 + Number(m[1]), 41 + Number(m[2])]);
+  expect(at.length).toBe(6);
+  for (const [px, py] of at) expect(Math.abs(((px - 24) / 21) ** 2 + ((py - 41) / 4.6) ** 2 - 1) < 0.08).toBe(true);
+  expect(new Set(at.map((q) => q.join())).size).toBe(6);
+  // the page carries the one blur the halos share
+  expect(count(page, '<filter id="rb-glow"')).toBe(1);
+});
+
+for (const st of ["pause", "broken"]) test(`a ${st} Studio is switched off: grey, no halo, his dots grey and still, two upright lines for a face`, () => {
+  const s = ROBOT.svg("studio", st);
+  const grey = '<g filter="grayscale(1)" opacity=".6">';
+  expect(count(s, grey)).toBe(1);
+  expect(count(s, "rb-")).toBe(0);
+  expect(count(s, "rb-glow") + count(s, "animation")).toBe(0);
+  const shell = s.slice(s.indexOf(grey), s.lastIndexOf("</g>"));
+  expect(count(shell, '<circle cx="24" cy="23" r="17"')).toBe(1);
+  expect(count(shell, 'fill="#7d838f"')).toBe(6);
+  for (const role of crew) expect(count(s, colour[role])).toBe(0);
+  const rect = (x: number, y: number, w: number, h: number, q: number, f: string) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${q}" fill="${f}"/>`;
+  expect(s.slice(s.lastIndexOf("</g>") + 4)).toBe(rect(11.5, 13.5, 25, 18, 7.5, "#12151b") + rect(17.6, 17, 4.6, 12.6, 1.6, "#969daa") + rect(25.8, 17, 4.6, 12.6, 1.6, "#969daa") + "</svg>");
+});
+
+test("the Studio shows a spark when he is asked and holds up a note when his answer is in", () => {
+  const spark = ROBOT.svg("studio", "awake", "spark"), up = ROBOT.svg("studio", "awake", "up");
+  expect(count(spark, '<g class="rb-ask">')).toBe(1);
+  expect(count(spark, "rb-note")).toBe(0);
+  expect(count(up, '<g class="rb-note">')).toBe(1);
+  expect(count(up, "rb-ask")).toBe(0);
+  expect(count(ROBOT.svg("studio", "awake"), "rb-ask") + count(ROBOT.svg("studio", "awake"), "rb-note")).toBe(0);
+  // switched off he does neither
+  for (const x of ["spark", "up"]) expect(count(ROBOT.svg("studio", "pause", x), "rb-")).toBe(0);
+  // with reduced motion both still show: only their movement stops
+  expect(count(styles, ".rb-ask{") + count(styles, ".rb-note{")).toBe(2);
+  expect(/\.rb-ask\{[^}]*opacity:0/.test(styles) || /\.rb-note\{[^}]*opacity:0/.test(styles)).toBe(false);
 });
 for (const role of roles.filter((r) => r !== "studio")) test(`a working ${role} has its own class, and its parts are animated for that role only`, () => {
   const s = ROBOT.svg(role, "work");
@@ -78,7 +138,9 @@ for (const state of ["awake", "idle", "need", "pause", "stuck", "broken"]) test(
 });
 
 test("with reduced motion no part of a working robot runs an animation", () => {
-  expect(count(styles, "@media (prefers-reduced-motion:reduce){.rb-breathe,.rb-blink,.rb-z,.rb-w *{animation:none!important}}")).toBe(1);
+  expect(count(styles, "@media (prefers-reduced-motion:reduce){.rb-breathe,.rb-blink,.rb-z,.rb-w *,.rb-centre *{animation:none!important}}")).toBe(1);
+  // the Studio's centre: no float, no breathing halo, the dots stand in their ring
+  for (const st of ["awake", "work", "idle"]) expect(count(ROBOT.svg("studio", st), '<svg viewBox="0 0 48 48" aria-hidden="true" class="rb-centre">')).toBe(1);
 });
 
 test("a working robot that is held still shows no rays, spark or bubbles, and the rules that hold it win", () => {
@@ -89,7 +151,7 @@ test("a working robot that is held still shows no rays, spark or bubbles, and th
 });
 
 test("the working animations move with transform and opacity only", () => {
-  const names = ["march", "foot", "flag", "hmm", "up", "bulb", "rays", "ham", "spark", "helmet", "glass", "scan", "el", "er", "flask", "bub", "lean", "far", "bob"];
+  const names = ["march", "foot", "flag", "hmm", "up", "bulb", "rays", "ham", "spark", "helmet", "glass", "scan", "el", "er", "flask", "bub", "lean", "far", "hover", "halo", "ox", "oy", "ask", "note"];
   for (const n of names) {
     const frames = styles.match(new RegExp(`@keyframes rb-${n}\\{((?:[^{}]*\\{[^}]*\\})*)\\}`))![1];
     const props = [...frames.matchAll(/\{([^}]*)\}/g)].flatMap((b) => b[1].split(";").map((d) => d.split(":")[0]));
@@ -104,7 +166,7 @@ test("idle sleeps: it breathes, has the z, and no open eyes", () => {
   expect(count(s, "rb-blink")).toBe(0);
 });
 
-for (const role of roles) test(`a paused ${role} is switched off: a grey shell, a dark screen with two upright lines, nothing else`, () => {
+for (const role of crew) test(`a paused ${role} is switched off: a grey shell, a dark screen with two upright lines, nothing else`, () => {
   const s = ROBOT.svg(role, "pause");
   const grey = '<g filter="grayscale(1)" opacity=".6">';
   expect(count(s, grey)).toBe(1);
@@ -117,9 +179,10 @@ for (const role of roles) test(`a paused ${role} is switched off: a grey shell, 
   expect(count(shell, '<rect x="14.5" y="42"') + count(shell, '<rect x="27" y="42"')).toBe(2);
   expect(count(s, "rb-") + count(s, "<ellipse") + count(s, "#aeb6c4") + count(s, "M34.6 30.6")).toBe(0);
 });
-test("the Studio's colour is cream, in the robot and in both message rules", () => {
-  expect(count(ROBOT.svg("studio", "awake"), "#f3e6c6") > 0).toBe(true);
-  for (const rule of [".chat-turn.mail[data-role=studio]{--rc:#f3e6c6}", ".chat-mq[data-role=studio]{--rc:#f3e6c6}"]) expect(count(styles, rule)).toBe(1);
+test("the Studio's colour is white, in the robot and in both message rules", () => {
+  expect(count(ROBOT.svg("studio", "awake"), "#eef1f6") > 0).toBe(true);
+  for (const rule of [".chat-turn.mail[data-role=studio]{--rc:#eef1f6}", ".chat-mq[data-role=studio]{--rc:#eef1f6}"]) expect(count(styles, rule)).toBe(1);
+  expect(count(page.toLowerCase(), "#f3e6c6")).toBe(0);
   expect(count(page.toLowerCase(), "#c3cbd8")).toBe(0);
 });
 

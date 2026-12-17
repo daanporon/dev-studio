@@ -1444,7 +1444,7 @@ keep typing in all of them.
 **Switch squads inside the Chat panel.** The title reads `Chat · <squad> ▾` (in full screen on a wide window just
 `Chat · <squad>`, because the squad column does the switching), followed by `· <member>`
 only when the squad has one member and so no tab row: the squad is a
-button that lists the project's Studio (each project's on a host-wide board) with its own robot (a sheriff: idle,
+button that lists the project's Studio (each project's on a host-wide board) with its own robot (the centre: idle,
 working, needs you or stopped) and a dot for a new reply, then, under a **Squads** heading, every squad with a
 running Thinker or Lead (a suspended squad is left out). A squad's row is two lines: its name, and below it its crew's
 robots, one per member, with a `?` for an open question at the right end; the button's border turns amber, with a `?`, when another
@@ -1557,15 +1557,17 @@ for secrets. A Codex or Muse member or a screen-only chat shows `this member may
 chip, and a Muse member or a screen-only chat also shows `this member may not see images`. Attachments stay
 in each member's draft across a switch.
 
-**The Studio's robot.** A robot with a sheriff hat sits in the board's bottom-right corner, on every page and on a
+**The Studio's robot.** The centre, a round white robot with a soft glow and six coloured dots circling him (your
+squads), sits in the board's bottom-right corner, on every page and on a
 phone too (there the robot slides half off the edge while you scroll). The robot shows the Studio's state: asleep when
-idle, at work during a turn (bobbing softly, hat on), grey (with a pause sign for a face) when the Studio is not
-available (not adopted, or its folder is gone), awake with an amber dot when an answer or a chat reply is new, broken
-when the Studio stopped. Pausing a project or a squad does not pause the Studio. A chat reply is what the Studio writes
+idle, at work during a turn, grey without glow (his dots grey and still, two lines for a face) when the Studio is not
+available (not adopted, or its folder is gone), awake with an amber dot when an answer or a chat reply is new, and
+grey the same way when the Studio stopped. Pausing a project or a squad does not pause the Studio. A chat reply is what the Studio writes
 after a line of yours; what it writes in a turn the loop started (such as after it answered your question) lights no dot. Click the robot for a speech bubble:
 
-- **Ask** sends your question to the Studio and closes the bubble; you do not wait for it. When the answer lands the
-  robot says `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
+- **Ask** sends your question to the Studio and closes the bubble; you do not wait for it. A gold spark beside the
+  robot shows it was sent. When the answer lands the robot hops once, holds up a note until you read it, and says
+  `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
   the Questions page, **Discuss in chat**, or ask a **New question**. With several new answers the newest shows first,
   with a count that opens Questions. A refused question stays in the box with the reason, and text you did not send
   stays there when you close the bubble (Esc or ✕). Under the box, **Your questions (N)** opens the Questions page on
