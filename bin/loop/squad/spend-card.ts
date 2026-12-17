@@ -3,7 +3,15 @@
 // dismiss acts on the answer (`answerSpend`):
 //   Resume    resumes the paused Builder, as the board's Resume on it does
 //   Pause it  pauses the Builder as the loop's own stop does, and tells the same roles
-// Keep paused, Keep going, Dismiss and any other text only clear the card.
+// Keep going, Dismiss and any other text on the first card close the question until the spend doubles; on the second
+// they only clear it.
+//
+// The `runaway-w` mark of a unit says where its spend question stands. Only the loop raises and clears cards; the
+// squad's Thinker (`ds spend rule`, spend-rulings.ts) and the operator's answers write the mark:
+//   asked   the Thinker was asked (`raised`: the spend then); no card is up
+//   card    the operator's card is up (`raised`: the spend when it went up)
+//   held    answered: the Builder goes on (`raised`: the spend at the answer, `from` too after a spend pause)
+//   paused  the Builder is paused for spend (`raised` as it was)
 import { sendMessage } from "../messages/messages.ts";
 import { pause, paused, resume, type PauseTarget } from "../pause/pause.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -15,13 +23,38 @@ export const KEEP_PAUSED = "Keep paused";
 export const KEEP_GOING = "Keep going";
 export const PAUSE_IT = "Pause it";
 
-// The `runaway-w` mark of a unit's card: the spend it was raised at, the spend last seen while up, whether the
-// Builder was paused for spend, and after such a pause the spend the Builder ran again from.
-export type RunawayMark = { raised: number; now: number; paused?: boolean; from?: number };
+export type SpendState = "asked" | "card" | "held" | "paused";
+/** What the squad's Thinker ruled on the question, `spent` at the ruling. */
+export type SpendRuling = { what: "keep" | "pause" | "operator"; why: string; recommend?: "keep" | "pause"; who: string; spent: number };
+/** `now`: the spend last seen while the question was open; `from`: the spend the Builder ran again from after a spend
+ *  pause. A mark from before the states has `paused` and no `state`: read it through `stateOf`. */
+export type RunawayMark = { state?: SpendState; raised: number; now: number; asked_at?: number; ruling?: SpendRuling; paused?: boolean; from?: number };
 export const markKey = (project: string, squad: string, slug: string) => ({ project, subject: `unit-tokens.${squad}.${slug}`, kind: "runaway-w" });
 export function runawayMark(r: Row | null): RunawayMark | null {
   if (!r) return null;
   try { return JSON.parse(String(r.state)) as RunawayMark; } catch { return null; }
+}
+/** Where the question stands. `open`: the operator's card is up, which tells an old mark's card from its answer. */
+export const stateOf = (m: RunawayMark, open: boolean): SpendState => m.state ?? (m.paused ? "paused" : open ? "card" : "held");
+/** The episodes row that stores a mark; `more` sets the row's other columns. */
+export function markRow(store: Store, project: string, squad: string, slug: string, m: RunawayMark & { state: SpendState }, now: number, more: Row = {}) {
+  const key = markKey(project, squad, slug), old = store.get("episodes", key);
+  return { table: "episodes", key, set: { squad, episode_key: String(old?.episode_key ?? "unit-spent"), count: Number(old?.count ?? 1), source: "loop", observed_at: now, ...more, state: JSON.stringify(m) } };
+}
+export function saveMark(...a: Parameters<typeof markRow>): void {
+  const r = markRow(...a);
+  a[0].upsert(r.table, r.key, r.set);
+}
+/** "ruled pause — why", "recommends keep — why". */
+export const rulingText = (r: SpendRuling) => `${r.what === "operator" ? `recommends ${r.recommend}` : `ruled ${r.what}`} — ${r.why}`;
+
+// A spend card from before the Builder's last spend pause: it counted from a figure the mark has left behind.
+export const beforePause = (spend: unknown, mark: RunawayMark | null) => mark?.from != null && (Number(spend) || 0) < mark.from;
+
+/** Is a unit's spend card on the board now? (the card keeps squad and unit as fields.) */
+export function runawayCard(store: Store, project: string, squad: string, slug: string, mark: RunawayMark | null): boolean {
+  const rows = store.db.query("SELECT doc FROM observed_alerts WHERE project = ?").all(project) as { doc: string | null }[];
+  return rows.some((r) => { try { const a = JSON.parse(String(r.doc)) as Row; return a.kind === RUNAWAY_KIND && a.squad === squad && a.unit === slug && !beforePause(a.spend, mark); } catch { return false; } });
 }
 
 /** The suffix of the unit's Builder that is not gone, or null when there is none. */
@@ -96,8 +129,12 @@ export function spendRefused(store: Store, project: string, c: SpendCard, answer
 
 /** Carries out a spend card's answer. `refused` = nothing was done and the card stays up. */
 export function answerSpend(store: Store, project: string, c: SpendCard, answer: string, now: number): { refused: string } | Record<string, unknown> {
-  const act = acting(c, answer.trim().toLowerCase());
-  if (!act) return {};
+  const act = acting(c, answer.trim().toLowerCase()), seen = runawayMark(store.get("episodes", markKey(project, c.squad, c.unit)));
+  if (!act) {
+    if (c.kind === RUNAWAY_KIND && seen && stateOf(seen, true) === "card" && !beforePause(c.spend, seen))
+      saveMark(store, project, c.squad, c.unit, { ...seen, state: "held", raised: seen.now, ruling: undefined }, now);
+    return {};
+  }
   const why = spendRefused(store, project, c, answer);
   if (why) return { refused: why };
   const suffix = targetSuffix(store, project, c)!, t = builderTarget(project, c.squad, suffix);
@@ -106,11 +143,9 @@ export function answerSpend(store: Store, project: string, c: SpendCard, answer:
   try {
     return store.tx(() => {
       if (act === "resume") { resume(store, t, now); return { spend_resumed: c.unit }; }
-      const key = markKey(project, c.squad, c.unit), mk = store.get("episodes", key), seen = runawayMark(mk);
-      const raised = seen && !seen.paused ? seen.raised : c.spend;
+      const raised = seen && stateOf(seen, true) !== "paused" ? seen.raised : c.spend;
       pauseForSpend(store, { project, squad: c.squad, slug: c.unit, suffix, raised, reason: "the operator paused it" }, now);
-      store.upsert("episodes", key, { squad: c.squad, episode_key: String(mk?.episode_key ?? "unit-spent"), count: Number(mk?.count ?? 1),
-        state: JSON.stringify({ raised, now: seen?.now ?? c.spend, paused: true }), source: "loop", observed_at: now });
+      saveMark(store, project, c.squad, c.unit, { now: c.spend, ...seen, state: "paused", raised, ruling: undefined }, now);
       return { spend_paused: c.unit };
     });
   } catch (e) {

@@ -4,14 +4,19 @@
 //   5. runaway unit: a dispatched unit whose Builder's weighted spend (tokens.ts `spentOf` over its
 //      observed_tokens rows, the board's mangled worktree path, never <synthetic>) is over
 //      unit_token_x x the median of the project's done units of its tier (untagged = hard; needs 3
-//      with spend), else over unit_spend_max, gets ONE alert on its squad (key
-//      unit-tokens.<topic>.<unit>, episode unit-spent). The `episodes` kinds unit-spend and runaway
-//      and the episode unit-tokens held cache_write figures (the retired unit_token_max): not read.
+//      with spend), else over unit_spend_max, gets ONE question, and a new one each time its spend doubles
+//      from the answer. Below unit_spend_max the squad's live Thinker gets it as one message (thinker_spend,
+//      squad/spend-rulings.ts) and no card goes up. The operator gets the card (key
+//      unit-tokens.<topic>.<unit>) at or over unit_spend_max, with no live Thinker or thinker_spend off, with
+//      no ruling within thinker_rule_min or before unit_spend_stop_x x the figure asked at, and when the
+//      Thinker ruled `operator`. Where a question stands is the unit's mark (squad/spend-card.ts). The
+//      `episodes` kinds unit-spend and runaway and the episode unit-tokens held cache_write figures (the
+//      retired unit_token_max): not read.
 //      While that card is unanswered and the spend reaches unit_spend_stop_x x the figure it was raised
 //      at (0 = off), the unit's Builder gets one manual member pause (by `runaway`), one card
-//      (runaway_pause) and one message each to the Lead and the squad's Thinkers. Both cards' answers act
-//      (squad/spend-card.ts). A resume restarts the mark from the spend at resume: the next card comes at
-//      twice that, and the next pause at unit_spend_stop_x x that card's figure.
+//      (runaway_pause) and one message each to the Lead and the squad's Thinkers; a Thinker's `pause` raises
+//      the same card. A question only the Thinker has never pauses. A resume restarts the mark from the spend
+//      at resume.
 //   8. picker entries: a source:"picker" entry (observed_pickers) whose picker is gone gets ONE
 //      `picker` request {op: resolve, id, squad, reason}, which the actuator (U11) carries out as
 //      `squad-state.sh resolve-question`. Gone: its picker closed (a tool_result in the transcript,
@@ -72,8 +77,6 @@ import type { Row, Store } from "../core/store.ts";
 import { limitInt } from "../settings/limits.ts";
 import { accountList } from "../capacity/pick.ts";
 import { cardGone, cardGrant, RESET_KIND } from "../capacity/reset-card.ts";
-import { mangle, wtPath } from "../observers/orca.ts";
-import { spentOf, type TokenRow } from "./tokens.ts";
 import { answer } from "../messages/questions.ts";
 import { liveCtx } from "./compaction.ts";
 import { skillsOf } from "./account-skills.ts";
@@ -81,7 +84,7 @@ import { STRAY_KIND } from "./members.ts";
 import { REFUSAL_KIND } from "../io/refusals.ts";
 import { pause, paused } from "../pause/pause.ts";
 import { sendMessage } from "../messages/messages.ts";
-import { headOf } from "../squad/pr-ready.ts";
+import { headOf, liveThinker } from "../squad/pr-ready.ts";
 import { approvalHolds } from "../squad/approval.ts";
 import { autoOn, reasonsOf } from "./lifecycle.ts";
 import { envInt } from "../core/tick.ts";
@@ -95,7 +98,9 @@ import { reviewOn } from "../squad/self-review.ts";
 import { dialogOpen } from "../squad/member-ready.ts";
 import { DIALOG_KIND } from "./liveness.ts";
 import { reality, UNKNOWN_KIND } from "../core/reality.ts";
-import { builderOf, KEEP_GOING, KEEP_PAUSED, markKey, PAUSE_IT, pauseForSpend, RESUME, RUNAWAY_KIND, RUNAWAY_PAUSE_KIND, runawayMark, type RunawayMark } from "../squad/spend-card.ts";
+import { beforePause, builderOf, KEEP_GOING, KEEP_PAUSED, markKey, PAUSE_IT, pauseForSpend, RESUME, RUNAWAY_KIND, RUNAWAY_PAUSE_KIND, runawayCard, runawayMark, saveMark, stateOf, type SpendState } from "../squad/spend-card.ts";
+import { askThinker, capText, spendMax, thinkerSpend } from "../squad/spend-rulings.ts";
+import { builderStart, mega, span, unitSpend, weightedSpend } from "../squad/unit-spend.ts";
 
 const PICKER_STALE_S = 120;
 
@@ -130,73 +135,37 @@ export function sweepAlerted(store: Store, project: string, key: string, episode
   try { return (JSON.parse(String(r.state)) as string[]).includes(episode); } catch { return r.episode_key === episode; }
 }
 
-// Each worker's weighted spend over its observed_tokens rows (one per model, weighed by `spentOf`, the
-// board's squad spend); a Builder worktree is its mangled path. The Builder's `<path>:review` row (its
-// headless review session and sub-agents, U102) counts with it.
-export function weightedSpend(store: Store): (wt: string) => number {
-  const by = new Map<string, number>();
-  for (const r of store.db.query("SELECT worker, model, input, cache_write, cache_read, output, cw_1h, cw_5m FROM observed_tokens WHERE model != '<synthetic>'").all() as ({ worker: string } & TokenRow)[])
-    by.set(r.worker, (by.get(r.worker) ?? 0) + spentOf(r));
-  return (wt) => { const k = mangle(wtPath(wt) ?? wt); return Math.trunc((by.get(k) ?? 0) + (by.get(`${k}:review`) ?? 0)); };
-}
-
-const mega = (n: number) => `${Math.floor(n / 1_000_000)}.${Math.floor(n / 100_000) % 10}M`;
 export const MERGE_CARD = "merge_card";
-const hours = (s: number) => (s >= 3600 ? `${(s / 3600).toFixed(1)}h` : `${Math.max(1, Math.round(s / 60))}min`);
 
-// U232: a unit's whole spend, or null when no full figure exists. observed_tokens only holds the
-// DS_TOKEN_DAYS window of session logs, so a figure counts as full only for a unit whose Builder started
-// inside that window. A dispatched unit's figure is written to an `episodes` row (kind unit-spent, the
-// highest seen, count 1 while full) so it outlives the session rows and the removed worktree; a done unit
-// reads that row, or the live rows when it never had one.
-export function unitSpend(store: Store, project: string, u: Row, now: number, record: boolean, spends = weightedSpend(store)): number | null {
-  const wt = String(u.builder_wt ?? "");
-  if (!wt) return null;
-  const live = spends(wt);
-  const key = { project, subject: `unit-spent:${u.squad}/${u.slug}`, kind: "unit-spent" };
-  const row = store.get("episodes", key);
-  const first = (store.db.query("SELECT MIN(since) AS s FROM members WHERE project = ? AND wt = ? AND since IS NOT NULL").get(project, wt) as { s: string | null } | null)?.s;
-  const started = first ? Math.floor(Date.parse(first) / 1000) : NaN;
-  const fullNow = Number.isFinite(started) && started >= now - envInt("DS_TOKEN_DAYS", 7) * 86400;
-  const full = row ? Number(row.count ?? 0) === 1 && (u.status !== "dispatched" || fullNow) : fullNow;
-  const figure = Math.max(live, Number(row?.state ?? 0) || 0);
-  if (record && u.status === "dispatched" && (live > 0 || row))
-    store.upsert("episodes", key, { squad: String(u.squad), episode_key: "unit-spent", count: full ? 1 : 0, state: String(figure), source: "loop", started_at: Number(row?.started_at ?? now), observed_at: now });
-  return full && figure > 0 ? figure : null;
-}
-
-// A spend card from before the Builder's last spend pause: it counted from a figure the mark has left behind.
-const beforePause = (a: Row, mark: RunawayMark | null) => mark?.from != null && (Number(a.spend) || 0) < mark.from;
-
-// Is a runaway card for this unit on the board now? (the card keeps squad and unit as fields.)
-function runawayCard(store: Store, project: string, squad: string, slug: string, mark: RunawayMark | null): boolean {
-  const rows = store.db.query("SELECT doc FROM observed_alerts WHERE project = ?").all(project) as { doc: string | null }[];
-  return rows.some((r) => { try { const a = JSON.parse(String(r.doc)) as Row; return a.kind === RUNAWAY_KIND && a.squad === squad && a.unit === slug && !beforePause(a, mark); } catch { return false; } });
+// The card of a spend pause: once per figure the question was raised at.
+function pauseCard(ctx: TickCtx, u: Row, suffix: string, raised: number, spent: number, did: string): Action[] {
+  const squad = String(u.squad), slug = String(u.slug);
+  return alertAction(ctx.store, { project: ctx.project, squad, key: `unit-stop.${squad}.${slug}`, episode: `unit-stop@${raised}`, title: "Builder paused for spend", unit: slug, card: RUNAWAY_PAUSE_KIND,
+    text: `The loop paused ${suffix ? `builder-${suffix}` : "builder"} of ${squad} (unit ${slug}): ${did}. Its journal checkpoint is taken first; the worktree and branch stay. ` +
+      `What you can do: check its terminal or journal, then answer ${RESUME}, or ${KEEP_PAUSED} to leave it paused.`,
+    option: "", why: "the Builder stays paused until you resume it", fields: { suffix, spend: spent, options: [RESUME, KEEP_PAUSED] } });
 }
 
 // An unanswered card on a unit that kept spending: pause its Builder once, say so on a card, tell the Lead and
 // the Thinkers. Null when there is no Builder member to pause.
 function stopRunaway(ctx: TickCtx, u: Row, raised: number, spent: number, x: number): Action[] | null {
-  const { store, project, now } = ctx, squad = String(u.squad), slug = String(u.slug);
+  const { store, project, now } = ctx, squad = String(u.squad);
   const suffix = builderOf(store, project, squad, String(u.builder_wt));
   if (suffix === null) return null;
-  const who = suffix ? `builder-${suffix}` : "builder";
-  const figures = `${mega(spent)} weighted tokens, ${x}x or more of the ${mega(raised)} its spend card was raised at`;
+  const figures = `it has spent ${mega(spent)} weighted tokens, ${x}x or more of the ${mega(raised)} its spend card was raised at`;
   try {
-    pauseForSpend(store, { project, squad, slug, suffix, raised, reason: `it has spent ${figures}, and the card was not answered` }, now);
+    pauseForSpend(store, { project, squad, slug: String(u.slug), suffix, raised, reason: `${figures}, and the card was not answered` }, now);
   } catch { return null; }                          // a suspended squad: nothing to pause
-  return alertAction(store, { project, squad, key: `unit-stop.${squad}.${slug}`, episode: `unit-stop@${raised}`, title: "Builder paused for spend", unit: slug, card: RUNAWAY_PAUSE_KIND,
-    text: `The loop paused ${who} of ${squad} (unit ${slug}): it has spent ${figures}, and that card was not answered. Its journal checkpoint is taken first; the worktree and branch stay. ` +
-      `What you can do: check its terminal or journal, then answer ${RESUME}, or ${KEEP_PAUSED} to leave it paused.`,
-    option: "", why: "the Builder stays paused until you resume it", fields: { suffix, spend: spent, options: [RESUME, KEEP_PAUSED] } });
+  return pauseCard(ctx, u, suffix, raised, spent, `${figures}, and that card was not answered`);
 }
 
 export function runawayUnits(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx, out: Action[] = [];
-  const x = limitInt(store, project, "unit_token_x", 3), max = limitInt(store, project, "unit_spend_max", 60_000_000);
-  const stopX = limitInt(store, project, "unit_spend_stop_x", 2);
+  const x = limitInt(store, project, "unit_token_x", 3), max = spendMax(store, project);
+  const stopX = limitInt(store, project, "unit_spend_stop_x", 2), ruleMin = limitInt(store, project, "thinker_rule_min", 60);
+  const ruled = thinkerSpend(store, project);
   // Live squads only, as the sweep reads squads/*.json and never the archive.
-  const units = store.db.query(`SELECT u.squad, u.slug, COALESCE(u.tier, 'hard') AS tier, u.builder_wt, u.status, u.pr FROM units u
+  const units = store.db.query(`SELECT u.squad, u.slug, COALESCE(u.tier, 'hard') AS tier, u.builder_wt, u.status, u.pr, u.plan, u.plan_unit FROM units u
     JOIN squads s ON s.project = u.project AND s.topic = u.squad
     WHERE u.project = ? AND s.doc IS NOT NULL AND COALESCE(s.status, '') NOT IN ('closed', 'gone') AND u.builder_wt IS NOT NULL AND u.builder_wt != ''
     ORDER BY u.squad, u.ord, u.slug`).all(project) as Row[];
@@ -204,57 +173,90 @@ export function runawayUnits(ctx: TickCtx): Action[] {
   if (!running.length) return out;
   const spends = weightedSpend(store); // one read of observed_tokens for the whole sweep (U242)
   for (const u of running) {
-    if (paused(store, { project, squad: String(u.squad), member: String(u.builder_wt) })) continue;
-    const spent = unitSpend(store, project, u, now, true, spends) ?? spends(String(u.builder_wt));
+    const squad = String(u.squad), slug = String(u.slug), wt = String(u.builder_wt);
+    const mark = markKey(project, squad, slug), key = mark.subject;
+    const mk = store.get("episodes", mark);
+    let seen = runawayMark(mk);
+    // `ds spend rule` and the board's answer write this mark from other processes: when it moved since it was read
+    // above, write nothing and decide from the new mark on the next tick.
+    const decide = (f: () => void) => store.tx(() => { if (store.get("episodes", mark)?.state === mk?.state) f(); });
+    if (paused(store, { project, squad, member: wt })) {
+      // `ds spend rule … pause` paused it: the card is the loop's to raise. The claim keeps it to one per pause.
+      const suffix = seen?.state === "paused" && seen.ruling?.what === "pause" ? builderOf(store, project, squad, wt) : null;
+      if (seen && suffix !== null) out.push(...pauseCard(ctx, u, suffix, seen.raised, seen.now, `it has spent ${mega(seen.now)} weighted tokens, and the squad's Thinker ruled pause`));
+      // No ruling is accepted while the Builder is paused: the Thinker's time starts again when it runs.
+      if (seen?.state === "asked") { const s = seen; decide(() => saveMark(store, project, squad, slug, { ...s, state: "asked", asked_at: now }, now)); }
+      continue;
+    }
+    const spent = unitSpend(store, project, u, now, true, spends) ?? spends(wt);
     if (spent <= 0) continue;
     // Only a done unit with a full figure counts toward the basis.
     const done = units.filter((d) => d.status === "done" && d.tier === u.tier).map((d) => unitSpend(store, project, d, now, false, spends) ?? 0).filter((n) => n > 0).sort((a, b) => a - b);
-    let lim = max, basis = `the ${Math.floor(max / 1_000_000)}M cap`;
+    let lim = max, basis = capText(max);
     if (done.length >= 3) {
       const n = done.length, med = n % 2 ? done[(n - 1) / 2] : Math.floor((done[n / 2 - 1] + done[n / 2]) / 2);
       lim = med * x;
       basis = `${x}x the median ${mega(med)} of ${n} done ${u.tier} units`;
     }
-    const mark = markKey(project, String(u.squad), String(u.slug)), key = mark.subject;
-    let mk = store.get("episodes", mark), seen = runawayMark(mk);
-    // The Builder runs again after a spend pause, however it was resumed: the mark restarts from the spend now,
-    // as a first answered card, so one more card comes at twice that and its pause still works.
-    if (mk && seen?.paused) {
-      seen = { raised: spent, now: spent, from: spent };
-      store.upsert("episodes", mark, { squad: String(u.squad), episode_key: String(mk.episode_key ?? "unit-spent"), count: 1, state: JSON.stringify(seen), source: "loop", observed_at: now });
-      mk = store.get("episodes", mark);
+    const open = runawayCard(store, project, squad, slug, seen);
+    if (open) seen ??= { raised: spent, now: spent };  // a card whose mark is lost counts from now
+    const state = seen && stateOf(seen, open);
+    // The Builder runs again after a spend pause, however it was resumed: the mark restarts from the spend now.
+    if (seen && state === "paused") {
+      seen = { state: "held", raised: spent, now: spent, from: spent };
+      const held = seen;
+      decide(() => saveMark(store, project, squad, slug, { ...held, state: "held" }, now));
+      continue;                                     // nothing to ask before it doubles from here
     }
-    const from = seen?.from != null ? { from: seen.from } : {};
-    const open = runawayCard(store, project, String(u.squad), String(u.slug), seen);
-    if (open) {                                     // the card is up: remember the spend it was last seen at
-      const raised = seen ? seen.raised : spent;
-      const save = (stopped: boolean) => store.upsert("episodes", mark, { squad: String(u.squad), episode_key: String(mk?.episode_key ?? "unit-spent"), count: Number(mk?.count ?? 1),
-        state: JSON.stringify({ raised, now: spent, ...from, ...(stopped ? { paused: true } : {}) }), source: "loop", observed_at: now });
-      if (stopX <= 0 || spent < stopX * raised) { save(false); continue; }
-      store.tx(() => {
-        const acts = stopRunaway(ctx, u, raised, spent, stopX);
-        save(!!acts);
+    const raiseCard = (reason: string): Action[] => {
+      const start = builderStart(store, project, wt);
+      const text = `${slug} in ${squad} has spent ${mega(spent)} weighted tokens, over ${basis}; its Builder has run ${start === null ? "an unknown time" : span(now - start)}${u.pr ? `, PR ${u.pr}` : ", no PR yet"}. ` +
+        `${reason ? `${reason} ` : ""}What you can do: open the Builder's terminal and check it is not looping, then answer ${KEEP_GOING} or ${PAUSE_IT}.` +
+        (stopX > 0 ? ` If nobody answers, the loop pauses the Builder at ${mega(stopX * spent)}.` : "");
+      // An action is claimed once per episode: every card after the first names its own figure.
+      return alertAction(store, { project, squad, key, episode: mk ? `unit-spent@${spent}` : "unit-spent", title: "Unit spending a lot", unit: slug, card: RUNAWAY_KIND, text,
+        option: "", why: "a Builder may be looping; check its terminal", fields: { spend: spent, options: [KEEP_GOING, PAUSE_IT] } });
+    };
+    const thinker = ruled ? liveThinker(store, project, squad) : null;
+    const noThinker = thinker || !ruled ? "" : "The squad has no live Thinker to rule on it.";
+    const overCap = `It is at or over ${capText(max)} (unit_spend_max), so you decide.`;
+
+    if (seen && state === "asked") {                // the Thinker has the question: what hands it to the operator?
+      const { raised, asked_at = now, ruling } = seen;
+      const reason = ruling?.what === "operator" ? `The squad's Thinker asks you and recommends ${ruling.recommend}.`
+        : spent >= max ? overCap
+        : !thinker ? noThinker
+        : now - asked_at >= ruleMin * 60 ? `The squad's Thinker was asked at ${mega(raised)} and did not rule within ${ruleMin} minutes.`
+        : stopX > 0 && spent >= stopX * raised ? `The squad's Thinker was asked at ${mega(raised)} and has not ruled.`
+        : null;
+      decide(() => {
+        saveMark(store, project, squad, slug, { ...seen!, now: spent, state: reason === null ? "asked" : "card", raised: reason === null ? raised : spent }, now);
+        if (reason !== null) out.push(...raiseCard(reason));
+      });
+      continue;
+    }
+    if (seen && state === "card" && open) {         // the card is up: remember the spend it was last seen at
+      const { raised } = seen;
+      decide(() => {
+        const acts = stopX > 0 && spent >= stopX * raised ? stopRunaway(ctx, u, raised, spent, stopX) : null;
+        saveMark(store, project, squad, slug, { ...seen!, now: spent, state: acts ? "paused" : "card" }, now);
         out.push(...(acts ?? []));
       });
       continue;
     }
-    // "looked at it" holds until the spend doubles from where it was answered; then once more.
-    let episode = "unit-spent";
-    if (mk) {
-      if (Number(mk.count ?? 1) >= 2 || spent < 2 * (seen?.now || spent)) continue;
-      // An action is claimed once per episode: the card after a resume names the spend it counts from.
-      episode = seen?.from != null ? `unit-spent@2x@${seen.from}` : "unit-spent@2x";
-    } else if (spent <= lim) continue;
-    const m = store.db.query("SELECT MIN(since) AS s FROM members WHERE project = ? AND wt = ? AND since IS NOT NULL").get(project, String(u.builder_wt)) as { s: string | null } | null;
-    const ran = m?.s && Number.isFinite(Date.parse(m.s)) ? hours(now - Math.floor(Date.parse(m.s) / 1000)) : "an unknown time";
-    const text = `${u.slug} in ${u.squad} has spent ${mega(spent)} weighted tokens, over ${basis}; its Builder has run ${ran}${u.pr ? `, PR ${u.pr}` : ", no PR yet"}. ` +
-      `What you can do: open the Builder's terminal and check it is not looping, then answer ${KEEP_GOING} or ${PAUSE_IT}.` +
-      (stopX > 0 ? ` If nobody answers, the loop pauses the Builder at ${mega(stopX * spent)}.` : "");
-    const acts = alertAction(store, { project, squad: String(u.squad), key, episode, title: "Unit spending a lot", unit: String(u.slug), card: RUNAWAY_KIND, text,
-      option: "", why: "a Builder may be looping; check its terminal", fields: { spend: spent, options: [KEEP_GOING, PAUSE_IT] } });
-    if (!acts.length) continue;
-    store.upsert("episodes", mark, { squad: String(u.squad), episode_key: episode, count: mk ? 2 : 1, state: JSON.stringify({ raised: spent, now: spent, ...from }), source: "loop", started_at: now, observed_at: now });
-    out.push(...acts);
+    // "looked at it" holds until the spend doubles from where it was answered, or passes the cap on a Thinker's word.
+    // A card that went away without an answer counts from the spend it was last seen at, and so does an old mark.
+    if (seen) {
+      const base = (seen.state === "held" ? seen.raised : seen.now || seen.raised) || spent;
+      if (spent < 2 * base && !(seen.ruling?.what === "keep" && spent >= max)) continue;
+    } else if (spent <= lim || sweepAlerted(store, project, key, "unit-spent")) continue;
+    decide(() => {
+      if (thinker) askThinker(store, { project, squad, u, suffix: String(thinker.suffix ?? ""), spent, basis, last: seen }, now);
+      const next: SpendState = thinker && spent < max ? "asked" : "card";
+      saveMark(store, project, squad, slug, { state: next, raised: spent, now: spent, ...(thinker ? { asked_at: now } : {}), ...(seen?.from != null ? { from: seen.from } : {}) }, now,
+        { episode_key: mk ? `unit-spent@${spent}` : "unit-spent", count: Number(mk?.count ?? 0) + 1, started_at: now });
+      if (next === "card") out.push(...raiseCard(spent >= max ? overCap : noThinker));
+    });
   }
   return out;
 }
@@ -581,7 +583,8 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
     if (store.get("units", { project, squad: runaway[0], slug: runaway[1] })?.status !== "dispatched") return "the unit is no longer running";
     // One card per unit: a spend pause has its own card.
     const mark = runawayMark(store.get("episodes", markKey(project, runaway[0], runaway[1])));
-    return mark?.paused || beforePause(a, mark) ? "the Builder was paused" : false;
+    if (mark?.state === "held" && mark.ruling?.what === "keep") return "the Thinker ruled keep";
+    return (mark && stateOf(mark, true) === "paused") || beforePause(a.spend, mark) ? "the Builder was paused" : false;
   }
   if (a.kind === "review_stopped" || (!a.kind && /^review-stopped:/.test(id))) return reviewStopGone(store, project, a);
   if (/^(sweep|loop)-studio\.early-/.test(id)) return "early switching removed";

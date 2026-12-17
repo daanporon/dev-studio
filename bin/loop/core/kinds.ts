@@ -284,6 +284,8 @@ export const FACTS = {
   retest_decided: obj({ key: str, decision: str, why: str, units: arr(str), by: opt(str) }),
   // review-thread-gate-routing U2 (squad/thread-rulings.ts): a Thinker's ruling on an answered review thread.
   thread_ruled: obj({ id: num, repo: str, pr: num, thread: str, round: num, ruling: str, recommend: opt(str), why: str, head: str, replaced: opt(str) }),
+  // builder-spend-pausing U1 (squad/spend-rulings.ts): a Thinker's ruling on a unit's spend, `raised` the figure it was asked at.
+  spend_ruled: obj({ ruling: str, recommend: opt(str), why: str, spent: num, raised: num, replaced: opt(str) }),
   // review-thread-gate-routing U3 (squad/thread-route.ts): the loop routed a batch of answered threads to the Thinker, and
   // sent a rejected answer back to the Builder (`to`: the member poked). A round whose thread changed is voided with U4's
   // thread_void (error changed).
