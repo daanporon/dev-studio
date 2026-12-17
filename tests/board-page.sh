@@ -657,7 +657,7 @@ jt "all-projects view: the breakdown names every project, so projects + host + k
 jt "all-projects view: a member row reads <project> · <squad> / <role>, a leftover <project> · left over · <worktree>, kind leftover (U8)" "$TMP/call.json" '[.machine.consumers[] | [.label, .kind]] | sort == ([["'"$HL"' · sqc / builder-u1","squad"],["zzother · left over · oW9","leftover"]] | sort)'
 cseed '{"procs":false,"host_procs":false,"machine":{"groups":[{"comm":"u1grp","procs":1,"rss_kb":777,"cpu_pct":null}]}}' > "$TMP/c5.json"
 mp="$(sed -n '/id="machine"/,/<${EventLog}/p' "$ROOT/web/board.html")"
-tiles_fn="$(sed -n '/^function MachineTiles(/,/^}/p' "$ROOT/web/board.html")"
+tiles_fn="$(sed -n '/^function MachineCols(/,/^}/p' "$ROOT/web/board.html")"
 host_fn="$(sed -n '/^function MachineHost(/,/^}/p' "$ROOT/web/board.html")"
 has "web page: the Machine section renders main as a folded host" "$mp" '<${MachineHost} name="main"'
 has "web page: the Machine section renders the shared tiles" "$host_fn" '<${MachineTiles} M=${M} />'
@@ -665,7 +665,7 @@ for l in Load Memory Swap Disk Orca; do has "web page: Machine section renders $
 for l in Load Memory Swap Disk; do has "web page: Machine $l tile passes a bar" "$(grep -F "<\${Tile} label=\"$l\"" "$ROOT/web/board.html")" ' bar=${'; done
 eq "web page: Pressure, Orca and header tiles pass no bar" "$(grep -F '<${Tile} label=' "$ROOT/web/board.html" | grep -F ' bar=${' | grep -cvE 'label="(Load|Memory|Swap|Disk)"')" "0"
 eq "web page: Tile caps the bar fill at 100" "$(grep -cF 'Math.min(100, bar)' "$ROOT/web/board.html")" "1"
-has "web page: Machine section stats sit in a .tiles grid" "$tiles_fn" 'class="tiles mach-tiles"'
+has "web page: Machine section stats sit in a four-column grid" "$tiles_fn" 'class="mcols"'
 mt="$(sed -n '/^function MachineTop/,/^}/p' "$ROOT/web/board.html")"
 has "web page: the table switch is a two-button control with aria-pressed" "$mt" 'aria-pressed=${sort === "cpu"}'
 has "web page: the switch choice is stored under b:machine-sort" "$mt" 'sortKey = "b:machine-sort"'
