@@ -29,7 +29,7 @@ export function rounds(s: Store, f: { project?: string | null; pr?: number | nul
 export function thinkerAt(s: Store, top: string | null, env: Record<string, string | undefined> = process.env): (Sender & { project: string; squad: string; member: string }) | { error: string } {
   const who = senderAt(s, top, env);
   const { project, squad, member } = who;
-  if (who.role !== "thinker" || !project || !squad || !member) return { error: `only a squad's Thinker rules on a thread; this is ${who.role === "unknown" ? "no squad member" : `the ${roleName(who.role, who.suffix)}`}` };
+  if (who.role !== "thinker" || !project || !squad || !member) return { error: `only a squad's Thinker gives this ruling; this is ${who.role === "unknown" ? "no squad member" : `the ${roleName(who.role, who.suffix)}`}` };
   for (const src of identitySources(s, top, env)) {
     const hit = src.tries.map((t) => caller(s, t, {})).find((c) => !("error" in c));
     if (!hit || "error" in hit || hit.owner_wt !== member) return { error: `${src.name} does not name the Thinker of ${project}/${squad}` };
@@ -43,15 +43,21 @@ export function thinkerAt(s: Store, top: string | null, env: Record<string, stri
   return { ...who, project, squad, member };
 }
 
-// The squad's unit PR row for a number, as the lifecycle finds it: by the squad's repo, else the unit's own ref.
+/** A unit PR's observed row, as the lifecycle finds it: by the squad's repo (`nwo`, "" when unknown), else the unit's own ref. */
+export function prRow(s: Store, project: string, squad: string, slug: string, pr: number): { row: Row | null; nwo: string } {
+  const sq = s.get("squads", { project, topic: squad });
+  const nwo = sq?.repo ? String(s.get("config", { project, file: "github", key: `repo:${sq.repo}` })?.value ?? "") : "";
+  const row = (nwo ? s.get("observed_prs", { project, ref: `${nwo}#${pr}` }) : null)
+    ?? (s.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(project, `${squad}/${slug}`, pr) as Row | null);
+  return { row, nwo };
+}
+
+// The squad's unit PR row for a number.
 function unitPr(s: Store, project: string, squad: string, pr: number): { unit: string; repo: string; row: Row } | { error: string } {
   const unit = (s.db.query("SELECT slug, pr FROM units WHERE project = ? AND squad = ? AND pr IS NOT NULL ORDER BY id DESC").all(project, squad) as Row[])
     .find((u) => prNumber(u.pr) === pr);
   if (!unit) return { error: `#${pr} is no unit PR of squad ${squad}` };
-  const sq = s.get("squads", { project, topic: squad });
-  const nwo = sq?.repo ? String(s.get("config", { project, file: "github", key: `repo:${sq.repo}` })?.value ?? "") : "";
-  const row = (nwo ? s.get("observed_prs", { project, ref: `${nwo}#${pr}` }) : null)
-    ?? (s.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(project, `${squad}/${unit.slug}`, pr) as Row | null);
+  const { row, nwo } = prRow(s, project, squad, String(unit.slug), pr);
   const repo = String(row?.repo || nwo);
   if (!row || !repo) return { error: `the loop has not read PR #${pr} yet` };
   if (row.gone_at != null || ["MERGED", "CLOSED"].includes(String(row.state ?? ""))) return { error: `PR #${pr} is not open` };
