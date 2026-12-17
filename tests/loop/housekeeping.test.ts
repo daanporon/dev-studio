@@ -459,7 +459,12 @@ describe("step 5: runaway unit", () => {
       await tick(T + 60);
       await tick(T + 120);
       expect((s.db.query("SELECT to_role || ':' || to_suffix AS r FROM messages ORDER BY r").all() as Row[]).map((r) => r.r)).toEqual(["lead:", "thinker:", "thinker:b"]);
-      expect(new Set(mail().map((m) => m.body)).size).toBe(1);
+      // The Lead is told who resumes it, the Thinkers how.
+      const told = (role: string) => (s.db.query("SELECT DISTINCT body FROM messages WHERE to_role = ?").all(role) as Row[]).map((m) => String(m.body));
+      expect(told("lead").length).toBe(1);
+      expect(told("lead")[0]).toContain("Do not restart or replace it; its Thinker or the operator resumes it.");
+      expect(told("thinker").length).toBe(1);
+      expect(told("thinker")[0]).toContain('ds spend resume u2 "<why>"');
     });
 
     test("the spend card clears once the Builder is paused for spend", async () => {
@@ -561,7 +566,8 @@ describe("step 5: runaway unit", () => {
       const t = up(docs.spending);
       expect(await t.answer("Pause it")).toMatchObject({ dismissed: "c1", spend_paused: "u2" });
       expect(t.s.db.query("SELECT scope, role, suffix, source, requested_by FROM pause_intents WHERE cleared_at IS NULL").all()).toEqual([{ scope: "member", role: "builder", suffix: "u2", source: "manual", requested_by: "runaway" }]);
-      expect(t.mark()).toEqual({ state: "paused", raised: 7_000_000, now: 7_000_000 });
+      const pausedBy = (t.s.db.query("SELECT generation FROM pause_intents WHERE cleared_at IS NULL").get() as Row).generation;
+      expect(t.mark()).toEqual({ state: "paused", raised: 7_000_000, now: 7_000_000, operator: pausedBy });
       expect(t.mail().map((m) => m.to_role)).toEqual(["lead", "thinker"]);
       expect(String(t.mail()[0].body)).toContain("the operator paused it. Do not restart or replace it");
       expect(t.up()).toBe(0);
