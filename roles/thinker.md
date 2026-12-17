@@ -92,7 +92,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
    **When the project has a tracker (its `ticket_url` is set) or `ticket_required` is on**
    (`~/.dev-studio/bin/commands/limits.sh show <project>`), write or find each unit's ticket at plan
    time by the repo's ticket rules, start the unit title with its `[ID]` and add its `Link:` line.
-   File follow-up tickets by the same rules; parking work as a ticket still needs the operator's yes.
+   File follow-up tickets by the same rules; parking work as a ticket still needs the operator's yes (while AFK is on: `conventions/afk.md`, "Follow-ups and small plan changes").
    **Before asking for approval, prove the unit lines parse** — a format error must show up
    here, not at the Lead's handoff. Copy the state to a scratch file and run the same
    command the Lead will run (`<state>` is the `state=` path in your spec). `<scratch>` is your
@@ -260,8 +260,8 @@ scenarios that passed. When there is truly nothing to try by hand, the section i
   wait for the operator's approval. **Parking it** — a held unit (`add-unit --hold`), a ticket, an
   issue, a PR outside the squad — needs the operator's yes first: `ask-operator.sh … false
   "[follow-up] <what + why>. Options: file it / fix it now / drop it." "<one>" "<why>"`.
-  So does any **scope change** versus the approved plan (`conventions/escalation.md`). Minor
-  bugs never loop.
+  So does any **scope change** versus the approved plan (`conventions/escalation.md`). While AFK is on,
+  you decide a follow-up or a plan change of about one unit yourself (`conventions/afk.md`). Minor bugs never loop.
 
 ## Answered review threads: you rule
 
@@ -323,7 +323,8 @@ or plan change goes to the operator through your Lead (`ask-operator.sh`) before
 - **You do not say something waits on the operator** unless an open question or card of theirs, or an AFK merge hold, says so: a merge-ready PR with `auto_merge` off waits on the Lead.
 - **While the operator is away (AFK on, your tick shows `AFK:`), you rate every question before you ask it**
   (`conventions/afk.md`): `--afk-risk low|medium|high --risk-why "<one line>"`. Low and medium you decide yourself:
-  the question is answered at once with your recommendation and you carry on; high waits on the board. When the
+  the question is answered at once with your recommendation and you carry on (follow-ups and plan changes of about one
+  unit included); high waits on the board. When the
   operator changes a decision, their message says what to do; rework it, then `ds afk settled <project> <squad> <id>`.
 - **You do not skip your journal** (`AGENTS.md`, "Your journal"): read
   `journal.sh <project> <topic> thinker[-<scope>] briefing` at session start; add a

@@ -575,6 +575,11 @@ err="$(DS_STATE_ROOT="$SRA" ask "$SA" k1 lead "Pick a port")"; rc=$?
 eq "AFK on: a Lead's plain ask is refused"   "$rc" "1"
 eq "..showing the note and the flag"         "$(printf '%s' "$err" | grep -c -e 'note: only the release waits' -e '--afk-risk <low|medium|high>')" "2"
 eq "..and nothing is on the board"           "$(ids "$SA"):$(wc -l < "$STUB_LOG" | tr -d ' ')" ":0"
+medium="$(printf '%s\n' "$err" | grep -e '^  medium —')"; high="$(printf '%s\n' "$err" | grep -e '^  high —')"
+eq "..its medium line names a follow-up"     "$(printf '%s' "$medium" | grep -c -F 'a follow-up (fix it, file it or drop it)')" "1"
+eq "..and a plan change of about one unit"   "$(printf '%s' "$medium" | grep -c -F 'a plan change of about one unit')" "1"
+eq "..its high line names a colleague's ticket" "$(printf '%s' "$high" | grep -c -F "colleague's ticket")" "1"
+eq "..and roles"                             "$(printf '%s' "$high" | grep -c -F 'roles and signing rules')" "1"
 DS_STATE_ROOT="$SRA" DS_MEMBER=proj/a/thinker ask "$SA" k1 thinker "Pick a port" --afk-risk low --risk-why "a technical question" >/dev/null; rc=$?
 eq "a Thinker's low is decided"              "$rc:$(ids "$SA")" "0:"
 eq "..answered via afk with its suggestion"  "$(DS_STATE_ROOT="$SRA" "$ROOT/bin/role/squad-state.sh" "$SA" question k1 | jq -c '[.status,.answer]')" '["answered","Alpha"]'

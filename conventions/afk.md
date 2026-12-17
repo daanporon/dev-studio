@@ -21,17 +21,39 @@ The Thinker rates every question it would ask, before asking it. Start at the to
 
 | Risk | When | What happens |
 |---|---|---|
-| **High** | Any one of these. It cannot be undone, or is on "Never decide alone" (`conventions/escalation.md`). "Cannot be undone" means a real effect (a deploy, a sent post, a live chain transaction), not merging code a revert undoes. It touches other people: their ticket, their work, a post, who does it, which release. A pick that keeps the plan and leaves another person's ticket alone does not touch them; new work on a colleague's ticket, or widening it, does. It changes who may do what (security, roles, access, signing rules). It starts a new squad. The operator said they want to choose it, or already declined it ("report only", "not now"). It adds something nobody asked for, or reverses a deliberate choice. It is the third round on the same problem. Redoing an approach would cost more than about one unit | Waits for the operator |
-| **Medium** | A plan, after the Thinker reviewed its own plan once more. An approach, or how something looks or works, that is redone in about one unit. A fix in code for security, roles, stored data or contracts | The Thinker decides; the PR merges after the usual review |
+| **High** | Any one of these. It cannot be undone, or is on "Never decide alone" (`conventions/escalation.md`). "Cannot be undone" means a real effect (a deploy, a sent post, a live chain transaction), not merging code a revert undoes. It touches other people: their ticket, their work, a post, who does it, which release. A pick that keeps the plan and leaves another person's ticket alone does not touch them; new work on a colleague's ticket, or widening it, does. It changes who may do what (security, roles, access, signing rules). It starts a new squad. The operator said they want to choose it, or already declined it ("report only", "not now"). It adds something nobody asked for outside the plan's goal (the two kinds under "Follow-ups and small plan changes" are the exceptions), or reverses a deliberate choice. It is the third round on the same problem. Redoing an approach would cost more than about one unit | Waits for the operator |
+| **Medium** | A plan, after the Thinker reviewed its own plan once more. An approach, or how something looks or works, that is redone in about one unit. A fix in code for security, roles, stored data or contracts. A follow-up (fix, file or drop) or a plan change of about one unit (below) | The Thinker decides; the PR merges after the usual review |
 | **Low** | **A fix** that restores what was meant to work or finishes the approved plan: bug confirmed (reproduced, or the cause found with file and line), built in this squad, undone by a revert; how hard it is does not matter. **A swap or drop** of a step that has not started, because somebody already built it or a real bug covers it better, with the goal unchanged (another person's ticket is left alone). A technical or test question | The Thinker decides; the PR merges as usual |
 
 - Rate what happens if your recommended option is taken, not the options you reject.
 - Between two levels, take the higher one. If the operator's last answer in this squad went against the
   recommendation, go one level up.
-- "Fix it now or file it?" is answered with fix it, when the fix rates low or medium.
-- A swap or drop and a medium plan are the only exceptions to "change scope" on the never list.
 - The operator's note is shown word for word. It may raise a level or answer a question in advance; it never lowers
   a High.
+
+### Follow-ups and small plan changes
+
+Two kinds a Thinker decides as medium, only while AFK is on:
+
+1. **A follow-up:** fix it in this squad, file it, or drop it. Recommend the fix when it rates low or medium and is
+   about one unit or less; file it when it is larger or its cause is not found yet; drop it when nothing a user would
+   notice is lost.
+   - Search the tracker first. File by the repo's own ticket rules. Assign it to the operator only when work on it
+     starts now or those rules say so.
+   - A held unit counts as filing.
+2. **A plan change:** adding or cutting about one unit that serves the approved plan's goal. All such additions in one
+   squad during one AFK spell together stay about one unit; the next one is high. The plan gets its `## Revisions` note
+   and goes through the `plan-*` approval as medium.
+
+Every such decision names its work, as any medium one: `--unit <the follow-up's slug>` (it may not exist yet), or
+`--doc <plan>` for a plan change.
+
+**Still high,** also when it comes as a follow-up or a plan change: anything that cannot be undone; access, secrets,
+cost, roles, signing rules; a colleague's ticket (widening, moving, commenting on it) or a post in the operator's name;
+a new squad; a stop the operator asked for; something the operator declined, parked or said they want to choose;
+releasing or cancelling held work; the third round on one problem.
+
+These two, a swap or drop and a medium plan are the only exceptions to "park work" and "change scope" on the never list.
 
 ## How to ask
 

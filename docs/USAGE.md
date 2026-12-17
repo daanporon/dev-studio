@@ -1234,7 +1234,11 @@ low and medium ones and leaves the high ones for you. Pickers, permission prompt
 low or medium one it decides itself: the question is answered at once with its recommendation (via `afk`, in the
 board's question history) and the work goes on; nothing lands under **Needs you**. A high one waits on the board as
 always, and the work that rests on it waits too; its card (the question window, the chat's question card and `ds board`) shows a **Rated high risk** line with
-the reason. A Lead only asks high ones. A squad also does not ask what its approved plan or your earlier answers in it
+the reason. Two questions that wait for you when you are here are medium while you are away: a follow-up (the Thinker
+decides to fix it, file it or drop it) and a plan change of about one unit that serves the approved plan's goal
+(additions in one squad during one AFK spell together stay about one unit). Access, secrets, cost, roles, a
+colleague's ticket, a new squad, held work and anything that cannot be undone still wait for you. A Lead only asks
+high ones. A squad also does not ask what its approved plan or your earlier answers in it
 already settle: it acts and tells you (say "ask me again about X" to be asked again). While AFK is on, a done squad
 and the morning brief leave **Needs you** (its count and ping too) and wait under **What happened** in the AFK line;
 they are back under Needs you when AFK ends. Questions about a PR, pickers and permission

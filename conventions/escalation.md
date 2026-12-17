@@ -59,7 +59,8 @@ and medium ones itself (`conventions/afk.md`); only a high one reaches the board
 
 **Ask the operator before parking work or changing scope.** Fixing a bug or gap inside this
 squad's work needs no approval — just fix it. But two things go on the board first, and wait
-for the answer:
+for the answer (while AFK is on, a Thinker decides a follow-up or a plan change of about one unit itself:
+`conventions/afk.md`, "Follow-ups and small plan changes"):
 - When a question blocks a particular unit, pass `--unit <slug>` to `ask-operator.sh`.
   The board shows that unit waiting on the question, and the loop pauses its PR repair
   and merge prompts until the answer reaches its recipient (including delivery retries). Mirrored asks with
@@ -211,7 +212,8 @@ Some calls are the operator's, in every mode — `lfg` included. Ask with
 - **merge or close a PR** (except a merge-ready unit PR the loop tells you to merge,
   `auto_merge` off, KTD17), or **force-push**;
 - **delete a branch or worktree** outside the normal retire flow;
-- **park work for later or outside the squad**, or **change scope** (above);
+- **park work for later or outside the squad**, or **change scope** (above; the AFK exceptions are in
+  `conventions/afk.md`);
 - touch anything about **cost, secrets or access**;
 - do anything you are **not sure you can undo**.
 

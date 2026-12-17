@@ -210,7 +210,8 @@ becomes a fix unit the loop dispatches now (the Thinker runs at most two fix→r
 operator).
 
 - **Parking** a follow-up (a held unit, a ticket, an issue, a PR outside the squad) and any **scope
-  change** need the operator's yes on the board first (`conventions/escalation.md`). A repo with its own
+  change** need the operator's yes on the board first (`conventions/escalation.md`; while AFK is on they go to your
+  Thinker, who decides the small ones: `conventions/afk.md`). A repo with its own
   finding rules sets the options (`conventions/project-rules.md`; a "separate fix PR now" is a unit added
   now, not held). By default, only after "file it" record a held follow-up:
   `bin/role/squad-state.sh <state> add-unit --hold <slug>`. It stays off `ready-units`.
@@ -224,7 +225,7 @@ operator).
   `--about "<what the unit does>"` so the board's unit overlay has text for it.
 - Never tell a started Builder in chat to hold for another unit: it would sit idle on a Builder slot (use
   `wait-on`). Never leave a hold only in a message. Cancelling a unit is a scope change: operator's yes
-  first, unless the operator directed it.
+  first, unless the operator directed it or your Thinker decided the cut while AFK is on.
 
 **When a unit must wait, be held or be cancelled, when it depends on another squad's unit, when a poke
 from `dev-studio board: operator:` releases or cancels a unit, or when a message says a plan's approval

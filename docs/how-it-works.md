@@ -110,6 +110,9 @@ never answers, a "Squad at rest: Lead did not answer" card goes to you.
 | Up to two fix and retest rounds on blocking bugs | A blocking bug still open after two rounds |
 | Nudging or restarting a stuck Builder | Closing the squad |
 
+While you are [away](USAGE.md#say-you-are-away), the Thinker also decides two things from the right column itself: what
+happens to a follow-up (fix, file or drop) and a plan change of about one unit. You see each in the list and can change it.
+
 ## Models and accounts
 
 Models are configuration, not code: `../conventions/roles.conf` holds the shared default (one
