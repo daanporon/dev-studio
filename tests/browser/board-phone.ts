@@ -2360,9 +2360,10 @@ for (const w of [390]) {
     await p.keyboard.press("Escape");
     await p.waitForTimeout(400);
     m.esc = await p.evaluate(() => !document.querySelector(".chat-modal") ? "chat closed" : document.querySelector(".chat-modal .chat-mctl .amenu:not([hidden])") ? "menu open" : "menu closed");
-    await click(p, ".chat-modal .chat-mctl .acts-btn");
-    await p.locator(".chat-modal .chat-mctl .amenu button", { hasText: "Restart" }).click();
-    await p.waitForTimeout(500);
+    if (m.esc === "menu closed" && (await click(p, ".chat-modal .chat-mctl .acts-btn"))) {
+      await p.locator(".chat-modal .chat-mctl .amenu button", { hasText: "Restart" }).click();
+      await p.waitForTimeout(500);
+    }
     const fromChat = posts.splice(0);
     await click(p, ".chat-modal .mhd .mclose");
     await p.waitForTimeout(500);
