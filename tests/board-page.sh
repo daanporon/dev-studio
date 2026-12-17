@@ -658,12 +658,15 @@ jt "all-projects view: a member row reads <project> · <squad> / <role>, a lefto
 cseed '{"procs":false,"host_procs":false,"machine":{"groups":[{"comm":"u1grp","procs":1,"rss_kb":777,"cpu_pct":null}]}}' > "$TMP/c5.json"
 mp="$(sed -n '/id="machine"/,/<${EventLog}/p' "$ROOT/web/board.html")"
 tiles_fn="$(sed -n '/^function MachineCols(/,/^}/p' "$ROOT/web/board.html")"
-host_fn="$(sed -n '/^function MachineHost(/,/^}/p' "$ROOT/web/board.html")"
-has "web page: the Machine section renders main as a folded host" "$mp" '<${MachineHost} name="main"'
-has "web page: the Machine section renders the shared tiles" "$host_fn" '<${MachineTiles} M=${M} />'
-for l in Load Memory Swap Disk Orca; do has "web page: Machine section renders $l with the Tile component" "$tiles_fn" "<\${Tile} label=\"$l\""; done
-for l in Load Memory Swap Disk; do has "web page: Machine $l tile passes a bar" "$(grep -F "<\${Tile} label=\"$l\"" "$ROOT/web/board.html")" ' bar=${'; done
-eq "web page: Pressure, Orca and header tiles pass no bar" "$(grep -F '<${Tile} label=' "$ROOT/web/board.html" | grep -F ' bar=${' | grep -cvE 'label="(Load|Memory|Swap|Disk)"')" "0"
+host_fn="$(sed -n '/^function MachineHosts(/,/^}/p' "$ROOT/web/board.html")"
+cols_fn="$(sed -n '/^function machineCols(/,/^}/p' "$ROOT/web/board.html")"
+more_fn="$(sed -n '/^function MachineMore(/,/^}/p' "$ROOT/web/board.html")"
+has "web page: the Machine section renders the hosts, one at a time" "$mp" '<${MachineHosts} M=${M}'
+has "web page: the Machine section renders the shared columns" "$host_fn" '<${MachineCols} M=${S} />'
+for l in Load Memory Swap Disk; do has "web page: Machine section has a $l column with a bar" "$(printf '%s' "$cols_fn" | grep -F "name: \"$l\"")" ' bar: '; done
+has "web page: a Machine column draws its bar" "$tiles_fn" '<span class="bar">'
+has "web page: Machine section names the Orca worktrees and terminals" "$more_fn" 'Orca: '
+eq "web page: Pressure, Orca and header tiles pass no bar" "$(grep -F '<${Tile} label=' "$ROOT/web/board.html" | grep -F ' bar=${' | grep -c '')" "0"
 eq "web page: Tile caps the bar fill at 100" "$(grep -cF 'Math.min(100, bar)' "$ROOT/web/board.html")" "1"
 has "web page: Machine section stats sit in a four-column grid" "$tiles_fn" 'class="mcols"'
 mt="$(sed -n '/^function MachineTop/,/^}/p' "$ROOT/web/board.html")"
@@ -677,7 +680,7 @@ has "web page: the outside block is under the table" "$mt" 'Outside this project
 if grep -qF 'studio-moved' "$ROOT/web/board.html"; then fail=$((fail+1)); echo "  FAIL: web page: no Studio moved line" >&2; else pass=$((pass+1)); fi
 rc="$(sed -n '/^function ResourceCard/,/^}/p;/^function UtilBar/,/^}/p' "$ROOT/web/board.html")"
 has "web page: the card is titled Resource utilization with the project" "$rc" 'Resource utilization${project ? " · " + project : ""}'
-has "web page: the card sits inside the host's fold, above the tiles" "$(printf '%s' "$host_fn" | sed -n '/<summary/,/<${MachineTiles}/p')" '<${ResourceCard} M=${M} project=${project} />'
+has "web page: the card sits under the columns, above the small text" "$(printf '%s' "$host_fn" | sed -n '/<${MachineCols}/,/<${MachineMore}/p')" '<${ResourceCard} M=${S} project=${project} />'
 has "web page: the card figures read project / in use / of" "$rc" '>in use <b>'
 has "web page: the project's stall figure sits under the bars" "$rc" 'class="ustall mut"'
 has "web page: the loop's line sits in the card's corner, outside any share" "$rc" 'not in any project'"'"'s share'
