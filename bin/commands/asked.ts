@@ -19,7 +19,7 @@ export async function run(args: string[]): Promise<number> {
     if (p.flag.has("json")) { print(r); return 0; }
     if (!r.asked.length) console.log("no questions asked");
     for (const q of r.asked) {
-      console.log(`#${q.id} [${q.state}] ${q.project}/${q.squad}/${q.to} — ${q.subject}`);
+      console.log(`#${q.id} [${q.state}] ${q.project}/${q.squad === "_studio" ? "Studio" : `${q.squad}/${q.to}`} — ${q.subject}`);
       const show = (as: typeof q.answers) => { for (const a of as) { console.log(`  answer #${a.id}`); console.log(a.body.replace(/^/gm, "    ")); } };
       show(q.answers);
       for (const f of q.follow_ups) { console.log(`  follow-up #${f.id} [${f.state}] — ${f.text.split("\n")[0]}`); show(f.answers); }

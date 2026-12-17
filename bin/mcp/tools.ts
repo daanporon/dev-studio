@@ -19,7 +19,7 @@ import { existsSync } from "node:fs";
 import { dbPath, now, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { redact, redactDeep } from "../loop/core/redact.ts";
 import { buildBoard, messagesJson } from "../board/board-data.ts";
-import { NAME, OperatorRefusal, answerCore, askCore, chatCore, startCore } from "../board/operator-writes.ts";
+import { NAME, isAskSquad, OperatorRefusal, answerCore, askCore, chatCore, startCore } from "../board/operator-writes.ts";
 import { clientProposals, fileProjectProposal } from "../loop/squad/project-proposals.ts";
 import { STATES, askedList, markSeen, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
 
@@ -144,7 +144,7 @@ export const TOOLS: Tool[] = [
   {
     name: "ask", title: "Ask a squad member", write: true,
     description: "Ask a running squad member (the Thinker unless role says otherwise) a question as the operator. It is kept as a message the agent "
-      + "answers with `ds msg reply`, even after a busy spell or a restart; nothing is typed into a terminal. Returns the question's id: "
+      + "answers with `ds msg reply`, even after a busy spell or a restart; nothing is typed into a terminal. A project's running Studio is asked with squad _studio. Returns the question's id: "
       + `read the answer later with asked. ${RELAY}`,
     inputSchema: obj({
       project: PROJECT, squad: SQUAD,
@@ -202,6 +202,8 @@ function checkName(v: unknown, what: string): string | undefined {
   if (typeof v !== "string" || !NAME.test(v)) no(`no ${what} ${String(v)}`);
   return v as string;
 }
+// ask and asked also take the Studio (`_studio`), which is no squad name.
+const checkAskSquad = (v: unknown): string | undefined => (v && isAskSquad(v) ? v as string : checkName(v, "squad"));
 function read<T>(root: string, fn: (s: Store) => T): T {
   const s = openReadOnly(root);
   try { return fn(s); } finally { s.close(); }
@@ -357,14 +359,14 @@ function proposeSquad(a: Record<string, unknown>, c: ToolCtx, root: string) {
 
 function ask(a: Record<string, unknown>, c: ToolCtx, root: string) {
   const fu = a.follow_up ?? undefined;
-  const project = fu === undefined ? checkName(a.project, "project")! : checkName(a.project, "project"), squad = fu === undefined ? checkName(a.squad, "squad")! : checkName(a.squad, "squad");
+  const project = fu === undefined ? checkName(a.project, "project")! : checkName(a.project, "project"), squad = fu === undefined ? checkAskSquad(a.squad)! : checkAskSquad(a.squad);
   const r = write(root, (s) => askCore(s, { project, squad, role: a.role, text: a.text, ...(fu !== undefined ? { follow_up: fu } : {}) }, c.via));
-  return { ok: true, id: Number(r.id), to: fu !== undefined ? `${r.squad}/${r.to_role}${r.to_suffix ? `-${r.to_suffix}` : ""}` : `${squad}/${a.role ?? "thinker"}`, via: c.via };
+  return { ok: true, id: Number(r.id), to: fu !== undefined ? `${r.squad}/${r.to_role}${r.to_suffix ? `-${r.to_suffix}` : ""}` : `${squad}/${a.role ?? (squad === "_studio" ? "studio" : "thinker")}`, via: c.via };
 }
 
 // A client that may write marks the answers on the page seen, as the board does once the page loaded; a read-only one does not.
 function asked(a: Record<string, unknown>, c: ToolCtx, root: string) {
-  const project = checkName(a.project, "project"), squad = checkName(a.squad, "squad");
+  const project = checkName(a.project, "project"), squad = checkAskSquad(a.squad);
   const o = { ...(project ? { project } : {}), ...(squad ? { squad } : {}), ...(s_(a.state) ? { state: s_(a.state) as AskState } : {}), ...(s_(a.before) ? { before: s_(a.before) } : {}) };
   const page = (s: Store) => askedList(s, o);
   const r = c.readOnly ? read(root, page) : (() => {

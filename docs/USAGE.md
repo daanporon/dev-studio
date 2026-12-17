@@ -1562,6 +1562,11 @@ answer, a member that ended).
 The Questions page lists the questions **you** asked agents. Questions that squads ask you are under
 [Answer questions](#answer-questions).
 
+- **Ask the Studio:** the ask box's picker lists each project's **Studio** after the squads. A question to it works like
+  one to a squad member: the Studio is woken once it sits idle (it waits while the Studio works), and its answer lands
+  here, with follow-ups, clear and "Ask again". A Studio that is not running, or whose terminal the loop has not adopted,
+  is refused in the box with your text kept. The squad filter has a **Studio** entry. From a terminal: `ds ask _studio studio "<question>"`;
+  over MCP: `ask` with squad `_studio`.
 - **Quick Ask:** the ⋯ menu on a squad's row has "Ask Thinker…" (the Lead when it has no Thinker), a crew member's ⋯ menu
   has "ask…" (in the chat, use the title's **Ask** button instead). A small box opens; type, send, and walk away. The question is at most 4000 characters.
 - **Questions:** the Questions button in the Squads row (`#questions`) lists every question you asked, across squads,

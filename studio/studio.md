@@ -156,6 +156,11 @@ Rules:
 
 ## Answering
 
+**A question from the operator to you** (asked on the board's Questions page) is a message row, `[question, needs reply] from
+operator`. Answer it with `~/.dev-studio/bin/ds msg reply <id> "<answer>"` (a long answer: `--body-file -` from stdin). The operator
+reads only that reply, on the Questions page, not your terminal, so put the whole answer in it. It is a question: answer it, and
+start no work on it unless it asks for that. A follow-up is a new row quoting the thread; answer it the same way.
+
 While the operator is away (AFK on), Thinkers decide their low and medium questions themselves
 (`conventions/afk.md`). Their list of those is a report: nothing waits for a Keep. When the operator wants
 one different, change it for them with `~/.dev-studio/bin/ds afk change <project> <squad> <id> "<text>"`.
