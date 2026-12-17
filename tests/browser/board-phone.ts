@@ -2189,6 +2189,56 @@ for (const w of [375, 1280]) {
   else if (m.title < m.row * 0.3) breaks.push(`${key}: the row's title is only ${m.title}px of ${m.row} ${JSON.stringify(m)}`);
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
 }
+// The chat's squad list (column at 1280, menu at 390) with a short name, a 27-character name, five robots, an open question and a
+// new reply on the Studio: every squad row's robots start at the same x, every ? ends at the same x, nothing scrolls sideways.
+for (const w of [390, 1280]) {
+  const key = `${w}/squad-list`;
+  if (!mine(key)) continue;
+  const ctx = await browser.newContext({ viewport: { width: w, height: 844 }, deviceScaleFactor: 2, isMobile: w < 500, hasTouch: w < 500 });
+  const p = await ctx.newPage();
+  await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  if (w > 500) await p.addInitScript(() => { try { localStorage.setItem("chat:full", "true"); } catch {} });
+  let reply = Math.floor(Date.now() / 1000) - 3600;
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    const from = (j.squads ?? []).find((s: any) => (s.members ?? []).some((m: any) => m.wt && (m.role === "lead" || m.role === "thinker")));
+    if (from) {
+      const m = from.members.find((x: any) => x.wt && (x.role === "lead" || x.role === "thinker"));
+      const crew = (roles: string[]) => roles.map((role, i) => ({ ...m, role, suffix: null, label: role + i, wt: i ? m.wt + "-" + i : m.wt }));
+      const make = (name: string, roles: string[], ask: boolean) => ({ ...from, topic: name, name, status: "active", members: crew(roles), questions: ask ? [{ id: "q-" + name }] : [] });
+      j.squads = [make("fixes", ["lead", "thinker"], true), make("example-invoice-export-page", ["lead", "thinker", "builder", "reviewer", "tester"], true), make("search-filters", ["lead", "thinker", "builder"], true), make("report-headers", ["lead"], false)];
+      const label = j.project || from.label;
+      j.studio = [{ label, wt: "wt-studio-row", adopted: true, state: "running", working: false, unread: 0, reply_due: 0, reply_at: reply }];
+    }
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  let opened = await openChat(p);
+  if (opened) {
+    reply += 1800;   // newer than the mark the first poll left: the Studio's new-reply dot
+    await p.waitForTimeout(6500);
+    if (w < 500) opened = await click(p, ".chat-sqbtn");
+  }
+  let m: any = null;
+  if (opened) {
+    m = await p.evaluate((sel: string) => {
+      const list = document.querySelector(sel) as HTMLElement | null;
+      if (!list) return null;
+      const rows = [...list.querySelectorAll(".chat-sq")], x = (e: Element) => e.getBoundingClientRect();
+      return { rows: rows.length, robots: rows.map((r) => Math.round(x(r.querySelector(".chat-robots")!).left - x(r).left)),
+        below: rows.filter((r) => x(r.querySelector(".chat-robots")!).top >= x(r.querySelector(".chat-swlabel")!).bottom - 1).length,
+        asks: [...list.querySelectorAll(".chat-sq .chat-ask")].map((e) => Math.round(x(e).right)),
+        dot: list.querySelectorAll(".chat-top .chat-new").length, studio: list.querySelectorAll('.chat-top .robot[data-role="studio"] svg').length,
+        short: [...list.querySelectorAll(".chat-mi")].filter((e) => x(e).height < 44).length,
+        over: list.scrollWidth - list.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    }, w < 500 ? ".chat-sqmenu" : ".chat-side");
+    await p.screenshot({ path: join(OUT, `${w}-squad-list.png`) });
+  }
+  await ctx.close();
+  if (!m) breaks.push(`${key}: the squad list did not open`);
+  else if (m.rows < 4 || m.below !== m.rows || m.asks.length !== 3 || new Set(m.robots).size !== 1 || new Set(m.asks).size !== 1 || !m.dot || !m.studio || m.over > 0 || m.page > 0 || (w < 500 && m.short)) breaks.push(`${key}: ${JSON.stringify(m)}`);
+  else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
+}
 if (LIST) process.exit(0);
 // calmer-squads-table: on a phone only tappable things are 44 px. A label (the backend chip of a squad on another backend than its project,
 // the "Resuming" flag beside the buttons) stays small and centred; the buttons stay 44 px.
