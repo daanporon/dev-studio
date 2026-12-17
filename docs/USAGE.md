@@ -1395,6 +1395,9 @@ something and a blue dot at its end when it wrote a reply you have not seen in t
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
 typed for each member stays with it (per browser tab, kept across a switch, a close and a reload) until you send it.
 
+A working robot moves in its role's own way: the Lead marches and waves the flag, the Thinker looks up and the bulb lights
+up, the Builder hammers, the Reviewer moves the magnifying glass from eye to eye, the Tester shakes the flask, the Researcher
+leans out to look left and right, and the Studio tips the hat. With reduced motion it stands still.
 The same robot starts each row of an opened squad's Crew list and the member's box in the full-screen chat's right panel;
 a role with no robot keeps the state dot.
 At the bottom of the chat, above the divider over the message box, the member's robot stays in place while the messages
