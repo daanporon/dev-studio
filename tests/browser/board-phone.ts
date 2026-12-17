@@ -1642,7 +1642,8 @@ for (const w of [375, 402, 414]) for (const [name, project] of [["public", "dev-
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(m)}`); };
   need(m.h < 110, "the header is more than two rows");
   need(!m.crumb && m.mcrumb, "the dev-studio crumb is not moved to the meta line");
-  need(m.btns.length === (on ? 4 : 3), "wrong header buttons");
+  // The Studio has no header button: it is the robot in the corner.
+  need(m.btns.map((b: any) => b.label).join(" | ") === ["AFK", ...(on ? ["Feedback, 3 drafts to review"] : []), "Settings"].join(" | "), "wrong header buttons");
   const a = m.btns.find((b: any) => b.afk);
   need(!!a && m.btns.every((b: any) => b === a || a.left + a.w <= b.left), "AFK is not the leftmost header button");
   need(m.btns.every((b: any) => m.metaTop >= b.bottom - 0.5), "the meta line is not below the header buttons");

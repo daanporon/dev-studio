@@ -114,3 +114,27 @@ test("the notice can be closed; the dot stays", async () => {
     expect(t.posted).toEqual([]);
   } finally { await t.w.happyDOM.close(); }
 });
+
+// Unread, the body of a refused answer keeps the request open in Chromium and the page never goes network idle.
+test("a refused answers list has its body read, and the robot shows no answer and no error", async () => {
+  let refused = 0, read = 0;
+  const r = await mount({ ...empty, project: "fixture", studio: [entry] }, false, {}, (w) => {
+    const inner = w.fetch;
+    w.fetch = async (url: any) => {
+      const u = String(url);
+      if (!u.startsWith("api/asked?") || !u.includes("squad=_studio")) return inner(url);
+      refused++;
+      return { ok: false, status: 403, json: async () => { read++; return { error: "project is outside this board's scope", asked: [answer(2, "what is next?", "Nothing.")] }; } };
+    };
+  });
+  const n = (s: string) => r.window.document.querySelectorAll(s).length;
+  try {
+    await until(() => refused > 0 && read === refused);
+    await Bun.sleep(100);
+    expect(read).toBe(refused);
+    expect(n(".studio-bot")).toBe(1);
+    expect(n(".studio-new-dot")).toBe(0);
+    expect(n(".studio-say")).toBe(0);
+    expect(n(".studio-err")).toBe(0);
+  } finally { await r.window.happyDOM.close(); }
+});
