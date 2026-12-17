@@ -82,7 +82,7 @@ import { liveCtx } from "./compaction.ts";
 import { skillsOf } from "./account-skills.ts";
 import { STRAY_KIND } from "./members.ts";
 import { REFUSAL_KIND } from "../io/refusals.ts";
-import { pause, paused } from "../pause/pause.ts";
+import { intents, pause, paused } from "../pause/pause.ts";
 import { sendMessage } from "../messages/messages.ts";
 import { headOf, liveThinker } from "../squad/pr-ready.ts";
 import { approvalHolds } from "../squad/approval.ts";
@@ -574,7 +574,8 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   // The card of a spend pause clears once that Builder runs again, or its unit is not running.
   if (a.kind === RUNAWAY_PAUSE_KIND) {
     if (store.get("units", { project, squad: String(a.squad ?? ""), slug: String(a.unit ?? "") })?.status !== "dispatched") return "the unit is no longer running";
-    return paused(store, { project, squad: String(a.squad), role: "builder", suffix: String(a.suffix ?? "") }) ? false : "the Builder was resumed";
+    // A resumed Builder still reads as paused until it is placed again; no open pause is what ends the card.
+    return intents(store, { project, squad: String(a.squad), role: "builder", suffix: String(a.suffix ?? "") }).length ? false : "the Builder was resumed";
   }
   // U232: a runaway card (or one from before it had a kind, by its text) clears once its unit is not running.
   const old = text.match(/^unit (\S+) of (\S+) has spent/);
