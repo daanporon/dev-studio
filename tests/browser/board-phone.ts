@@ -2332,6 +2332,87 @@ for (const w of [390, 1280]) {
   else if (m.rows < 4 || m.below !== m.rows || m.asks.length !== 3 || new Set(m.robots).size !== 1 || new Set(m.asks).size !== 1 || !m.dot || !m.studio || m.over > 0 || m.page > 0 || (w < 500 && m.short)) breaks.push(`${key}: ${JSON.stringify(m)}`);
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
 }
+// The phone chat's header ⋯ for the shown role, on a squad with a long name: a 44 px button between Ask and ×, a header that
+// does not overflow, a menu inside the screen without its "chat" entry, and a Restart that posts what the Crew row's Restart posts.
+for (const w of [390]) {
+  const key = `${w}/chat-member-menu`;
+  if (!mine(key)) continue;
+  const ctx = await browser.newContext({ viewport: { width: w, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const p = await ctx.newPage();
+  const posts: string[] = [];
+  p.on("dialog", (d: any) => d.accept());
+  await p.route("**/api/**", (r: any) => {
+    if (r.request().method() === "GET") return r.continue();
+    posts.push(new URL(r.request().url()).pathname.replace(/^.*\/api\//, "") + " " + r.request().postData());
+    return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: 1 }) });
+  });
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    const from = (j.squads ?? []).find((s: any) => (s.members ?? []).some((m: any) => m.wt && m.role === "lead"));
+    if (from) {
+      const m = from.members.find((x: any) => x.wt && x.role === "lead");
+      j.squads = [{ ...from, topic: "example-invoice-export-page-with-a-very-long-name", name: "example-invoice-export-page-with-a-very-long-name", status: "active", pause: null,
+        members: [{ ...m, pause: null, down: null, wish: null, stop_checkpoint: null }] }];
+    }
+    await r.fulfill({ response: res, json: j });
+  });
+  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  // The fixture squad has no question card to open the chat from: the Crew row's own "chat" entry opens it.
+  const fromRow = (await click(p, ".row.squad")) && await p.evaluate(async () => {
+    const t = document.querySelector(".crew .acts-btn") as HTMLElement | null;
+    if (!t) return false;
+    t.click();
+    await new Promise((r) => setTimeout(r, 300));
+    const b = t.parentElement!.querySelector(".amenu .chat-btn") as HTMLElement | null;
+    b?.click();
+    return !!b;
+  });
+  await p.waitForTimeout(1500);
+  const opened = fromRow && (await click(p, ".chat-modal .chat-mctl .acts-btn"));
+  let m: any = null;
+  if (opened) {
+    await p.waitForTimeout(400);
+    m = await p.evaluate(() => {
+      const box = (sel: string) => document.querySelector(".chat-modal " + sel)!.getBoundingClientRect();
+      const b = box(".chat-mctl .acts-btn"), ask = box(".chat-askbtn"), x = box(".mhd .mclose"), menu = box(".chat-mctl .amenu");
+      const hd = document.querySelector(".chat-modal .mhd") as HTMLElement;
+      const items = [...document.querySelectorAll(".chat-modal .chat-mctl .amenu button")];
+      const who = document.querySelector(".chat-modal .mhd .chat-who") as HTMLElement | null;
+      return { cut: who ? who.scrollWidth - who.clientWidth : -1, size: [Math.round(b.width), Math.round(b.height)], between: ask.right <= b.left + 1 && b.right <= x.left + 1,
+        over: hd.scrollWidth - hd.clientWidth, closeRight: Math.round(x.right),
+        menu: [Math.round(menu.left), Math.round(menu.top), Math.round(menu.right), Math.round(menu.bottom)],
+        inside: menu.width > 0 && menu.left >= 0 && menu.top >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight,
+        chat: items.filter((e) => e.textContent!.trim() === "chat").length, restart: items.filter((e) => e.textContent!.trim() === "Restart").length };
+    });
+    await p.screenshot({ path: join(OUT, `${w}-chat-member-menu.png`) });
+    await p.keyboard.press("Escape");
+    await p.waitForTimeout(400);
+    m.esc = await p.evaluate(() => !document.querySelector(".chat-modal") ? "chat closed" : document.querySelector(".chat-modal .chat-mctl .amenu:not([hidden])") ? "menu open" : "menu closed");
+    if (m.esc === "menu closed" && (await click(p, ".chat-modal .chat-mctl .acts-btn"))) {
+      await p.locator(".chat-modal .chat-mctl .amenu button", { hasText: "Restart" }).click();
+      await p.waitForTimeout(500);
+    }
+    const fromChat = posts.splice(0);
+    await click(p, ".chat-modal .mhd .mclose");
+    await p.waitForTimeout(500);
+    // The Crew row may sit in a closed part of the page: its buttons are pressed from the page.
+    const crew = await p.evaluate(async () => {
+      const t = document.querySelector(".crew .acts-btn") as HTMLElement | null;
+      if (!t) return false;
+      t.click();
+      await new Promise((r) => setTimeout(r, 300));
+      const b = [...t.parentElement!.querySelectorAll(".amenu button")].find((e) => e.textContent!.trim() === "Restart") as HTMLElement | undefined;
+      b?.click();
+      return !!b;
+    });
+    await p.waitForTimeout(500);
+    m = { ...m, fromChat, crew, fromCrew: posts.splice(0) };
+  }
+  await ctx.close();
+  if (!m) breaks.push(`${key}: the chat or its member menu did not open`);
+  else if (m.esc !== "menu closed" || m.cut !== 0 || m.size[0] < 44 || m.size[1] < 44 || !m.between || m.over > 0 || m.closeRight > w || !m.inside || m.chat || m.restart !== 1 || m.fromChat.length !== 1 || JSON.stringify(m.fromChat) !== JSON.stringify(m.fromCrew)) breaks.push(`${key}: ${JSON.stringify(m)}`);
+  else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
+}
 if (LIST) process.exit(0);
 // calmer-squads-table: on a phone only tappable things are 44 px. A label (the backend chip of a squad on another backend than its project,
 // the "Resuming" flag beside the buttons) stays small and centred; the buttons stay 44 px.
