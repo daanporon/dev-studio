@@ -136,7 +136,7 @@ describe("deciding a Studio move (limits.ts)", () => {
     await loop.tick(T);
     const moves = got.filter((a) => a.kind === "studio-move");
     expect(moves).toHaveLength(1);
-    expect(moves[0]).toMatchObject({ subject: MOVE, member: STUDIO, payload: { handle: "term_s", agent: "claude", model: "sonnet", account: "acct-b", from: "claude:acct-a" } });
+    expect(moves[0]).toMatchObject({ subject: MOVE, member: STUDIO, payload: { handle: "term_s", agent: "claude", model: "opus", account: "acct-b", from: "claude:acct-a" } });
   });
 
   test("no second move while one is claimed or just made", async () => {
