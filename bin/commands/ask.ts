@@ -6,8 +6,9 @@ import { dsLabel } from "../lib/shared";
 import { askQuestion, askTarget, askText, followUpThread } from "../loop/messages/asked.ts";
 import { roleName, senderAt } from "../loop/messages/messages.ts";
 import { toplevel } from "../loop/squad/exposed.ts";
+import { STUDIO_SQUAD } from "../loop/squad/studio.ts";
 
-export const help = "<squad> <role[-suffix]> <text> [--project <label>] | --follow-up <answer id> <text> — the operator asks a running squad member a question, or follows up on its answer (the id `ds asked` prints); the answer is its `ds msg reply`, read with `ds asked`";
+export const help = "<squad> <role[-suffix]> <text> [--project <label>] | --follow-up <answer id> <text> — the operator asks a running squad member a question, (`_studio studio` is the project's Studio), or follows up on its answer (the id `ds asked` prints); the answer is its `ds msg reply`, read with `ds asked`";
 export async function run(args: string[]): Promise<number> {
   const usage = (why: string) => { console.error(`ds ask: ${why}\nusage: ds ask ${help}`); return 2; };
   let p: ReturnType<typeof parse>;
@@ -37,7 +38,8 @@ export async function run(args: string[]): Promise<number> {
     }
     let project = p.opt.project ? dsLabel(p.opt.project) : "";
     if (!project) {
-      const ps = s.db.query("SELECT DISTINCT project FROM squads WHERE topic = ?").all(squad) as { project: string }[];
+      const ps = s.db.query(squad === STUDIO_SQUAD ? "SELECT label AS project FROM projects WHERE COALESCE(studio_wt, '') != '' AND ? != ''"
+        : "SELECT DISTINCT project FROM squads WHERE topic = ?").all(squad) as { project: string }[];
       if (ps.length !== 1) return usage("can't tell the project — pass --project <label>");
       project = ps[0].project;
     }

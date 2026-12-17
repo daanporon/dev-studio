@@ -541,3 +541,32 @@ test("a restore that pushes a card off the first page does not repeat it on the 
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });
+
+test("the Studio reads as Studio: its card, the squad filter, the ask box pick, a refusal inline with the text, then a question to it", async () => {
+  const s = store(), q = askQuestion(s, { to: { project: "fx", squad: "_studio", role: "studio", suffix: "", member: "x" }, text: "what is next?", via: "board" });
+  const studio = { project: "fx", squad: "_studio", role: "studio", suffix: "" };
+  reply(s, studio, Number(q.id), "the release");
+  askQuestion(s, { to: thinker, text: "why X?", via: "board" });
+  s.db.run("UPDATE members SET handle = NULL WHERE squad = '_studio'");
+  s.db.run("DELETE FROM observed_terminals WHERE project = 'fx'");
+  const t = await page(s, { squads: [squad("fx", "demo", crewT)] });
+  try {
+    t.w.location.hash = "#questions"; await t.until(() => t.rows().length === 2);
+    const card = () => t.q(`#questions [data-q="qa-${q.id}"]`);
+    expect(card().querySelector(".qa-who").textContent).toBe("Studio");
+    expect(t.q("#questions").textContent).not.toContain("_studio");
+    expect(t.qa("#questions .qf-squad option").map((o: any) => o.textContent)).toContain("Studio");
+    await t.pick(t.q("#questions .qf-squad"), "_studio");
+    await t.until(() => t.rows().length === 1);
+    expect(t.rows()).toEqual([String(q.id)]);
+    expect(t.gets.at(-1)).toContain("squad=_studio");
+    expect(t.q("#questions textarea").placeholder).toContain("Ask the Studio a question");
+    expect(t.qa("#questions .ask-member")).toHaveLength(0);
+    await t.type(t.q("#questions textarea"), "and then?");
+    await t.click(t.q("#questions .ask-send"));
+    await t.until(() => t.q("#questions").textContent.includes("the Studio of 'fx'") || t.q("#questions").textContent.includes("has no Studio"));
+    expect(t.q("#questions textarea").value).toBe("and then?");
+    expect(t.posts.filter((p) => p.url === "api/ask").map((p) => p.body)).toEqual([{ project: "fx", squad: "_studio", role: "studio", text: "and then?" }]);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});

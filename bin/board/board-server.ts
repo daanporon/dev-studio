@@ -166,7 +166,7 @@ import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
 import { openRename, renameRefusal, squadName } from "../loop/squad/display-name.ts";
-import { MAX_BODY, NAME, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, clearCore, clearFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, reviewCore, reviewFields, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
+import { MAX_BODY, NAME, isAskSquad, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, clearCore, clearFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, reviewCore, reviewFields, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, now, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
 import { checkExportText, exportTransfer, IMPORT_FILES, planImport, readGet, SettingsError, type ImportSource } from "../loop/settings/settings.ts";
 import { canRestartRole } from "../loop/pause/restart-roles.ts";
@@ -1707,7 +1707,7 @@ function questionsGet(url: URL) {
 // questions with their answers (agent-question-inbox U1); a read, it never marks anything seen.
 function askedGet(url: URL) {
   const q = url.searchParams, project = q.get("project") || scope.project, squad = q.get("squad") ?? "";
-  if ((project && !NAME.test(project)) || (squad && !NAME.test(squad))) return json(400, { error: "bad project or squad" });
+  if ((project && !NAME.test(project)) || (squad && !isAskSquad(squad))) return json(400, { error: "bad project or squad" });
   if (scope.project && scope.project !== project) return json(403, { error: "project is outside this board's scope" });
   if (q.get("limit") != null && intParam(q, "limit") == null) return json(400, { error: "bad limit" });
   const r = askedJson({ ...(project ? { project } : {}), ...(squad ? { squad } : {}), state: q.get("state") || undefined, before: q.get("before") || undefined, limit: intParam(q, "limit") ?? 50 });
