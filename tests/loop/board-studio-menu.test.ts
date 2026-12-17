@@ -150,7 +150,8 @@ async function studioChat(st: any, full: boolean) {
   const delayed = w.fetch;
   w.fetch = async (url: any, o?: any) => (String(url) === "api/request" ? (posted.push(JSON.parse(o.body)), { ok: true, status: 202, json: async () => ({ ok: true }) }) : delayed(url));
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await Bun.sleep(40); };
-  await click(await until(() => r.root.querySelector(".hdr .studio-btn")));
+  await click(await until(() => r.root.querySelector(".studio-bot")));
+  await click(await until(() => r.root.querySelector(".studio-chat")));
   await until(() => doc.querySelector(".chat-turn"));
   return { r, w, doc, posted, click, menus: () => doc.querySelectorAll(".chat-modal .chat-acts .acts-btn").length };
 }
