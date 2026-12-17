@@ -7403,7 +7403,8 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     if (!has) return;
     const g = ++gen.current, q = new URLSearchParams({ squad: "_studio", state: "new", limit: "50" });
     if (project) q.set("project", project);
-    fetch("api/asked?" + q, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null))
+    // A refused answer's body is read too: unread, Chromium keeps the request open.
+    fetch("api/asked?" + q, { cache: "no-store" }).then((r) => r.json().then((j) => (r.ok ? j : null)))
       .then((b) => { if (b && Array.isArray(b.asked) && g === gen.current) setRows(b.asked.map(studioAnswerOf).filter(Boolean)); }, () => {});
   };
   useEffect(load, [project, has, newAnswers]);
