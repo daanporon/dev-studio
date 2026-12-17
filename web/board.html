@@ -299,7 +299,6 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .asof{font:11px var(--mono);color:var(--dim);font-weight:400;margin-left:8px}
 /* ===== Brief ===== */
 .brief-panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px 18px;line-height:1.5;font-size:14px;margin:0 0 10px}
-.brief-panel .bhead{font:11px var(--mono);color:var(--mut);margin-bottom:8px}
 .brief-panel .blead{color:var(--fg);margin:0 0 12px}
 .brief-panel .blabel{font:11px var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:12px 0 4px}
 .brief-panel .bsec.needs{border-left:3px solid var(--amber);padding-left:10px}
@@ -310,10 +309,21 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 .brief-panel .bpct{font-family:var(--mono);color:var(--fg)}
 .brief-panel .barrow{color:var(--mut)}
 .brief-panel a{color:var(--blue)}
-.brief-week{margin:10px 0 0}
-.brief-day{cursor:pointer;color:var(--blue);padding:3px 0;font-size:13px}
-.brief-day.on{color:var(--fg);font-weight:600}
-.brief-latest{margin-bottom:10px}
+.brief-nav{position:relative;display:flex;align-items:center;gap:6px;margin:0 0 10px}
+.brief-nav .btn{min-height:34px;min-width:34px}
+.brief-nav .btn:disabled{opacity:.4;cursor:default}
+.brief-nav .brief-date{min-width:118px}
+.brief-cal{position:absolute;top:calc(100% + 4px);left:0;z-index:5;box-sizing:border-box;width:272px;max-width:100%;padding:8px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px rgba(0,0,0,.35)}
+.brief-cal .bcal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px}
+.brief-cal .bcal-head b{font-size:13px}
+.brief-cal .bcal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
+.brief-cal .bcal-wd{font:11px var(--mono);color:var(--mut);text-align:center;padding:2px 0}
+.brief-cal .bcal-day{min-height:34px;padding:0;border:1px solid transparent;border-radius:6px;background:var(--panel);color:var(--blue);font:inherit;font-size:13px;cursor:pointer}
+.brief-cal .bcal-day:hover:not(:disabled){border-color:#3a4458}
+.brief-cal .bcal-day:disabled{background:none;color:var(--mut);opacity:.4;cursor:default}
+.brief-cal .bcal-day.on{border-color:var(--blue);color:var(--fg);font-weight:600}
+.brief-err{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px}
+@media (max-width:600px){.brief-nav .btn{min-height:44px;min-width:44px}.brief-nav .brief-date{min-width:0;flex:1}.brief-cal{width:100%}.brief-cal .bcal-day{min-height:44px}.brief-err .btn{min-height:44px}}
 .nodebrief{font-size:12px}
 /* ===== Event log and archive ===== */
 .evlog{margin:22px 0 0}
@@ -1072,7 +1082,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .tab.on{background:#283040;border-color:#3a4458;color:var(--fg)}
 .tab.blk{color:var(--red)}
 .tab.on.blk{color:#ff7b72}
-.docs .plan:focus-visible,.qrow[role=button]:not(.pa):focus-visible,.qnote[role=button]:focus-visible,.brief-day:focus-visible,.lnrow:focus-visible,.sqnotes:focus-visible,.c-open[role=button]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.docs .plan:focus-visible,.qrow[role=button]:not(.pa):focus-visible,.qnote[role=button]:focus-visible,.brief-nav button:focus-visible,.lnrow:focus-visible,.sqnotes:focus-visible,.c-open[role=button]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .tab.done{color:var(--green)}
 .qbody{padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:12px}
 .qbody .top{display:flex;align-items:center;gap:8px;font:12px var(--mono);color:var(--mut)}
@@ -2413,7 +2423,6 @@ const EV_SEVS = [["bad", "problems"], ["wait", "waiting"], ["ok", "done"]];
 // Briefs: the Studio's morning briefs. The latest rides in board.json; older days load on click.
 const nextAt = (t) => { const d = new Date(t * 1000); return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + " " + d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); };
 const wkday = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-const weekOf = (d) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return "Week of " + wkday(x.toISOString().slice(0, 10)).replace(",", ""); };
 // The brief's own small renderer (mdToHtml stays for plans and docs): a lead paragraph, `##` labels,
 // bullets, plain lines, **bold**, `NN% → NN%` pairs and `#<n>` PR links from the `prs` map.
 function briefHtml(md, prs) {
@@ -2475,31 +2484,118 @@ function briefHtml(md, prs) {
   }
   return out;
 }
+// The brief without its first heading when that heading is the brief's own date, which the row above it
+// already shows. Stored briefs write "Thu 17 Dec" or "Thursday, 17 December": compare the day, not the text.
+function briefBody(md, date) {
+  const text = String(md || ""), h = /^#{1,6}[ \t]+(.*)$/m.exec(text);
+  if (!h || !date) return text;
+  const m = /^([a-z]+),?\s+(\d{1,2})\s+([a-z]+)\.?(?:,?\s+(\d{4}))?$/i.exec(h[1].trim());
+  if (!m) return text;
+  const d = new Date(date + "T12:00:00");
+  const is = (t, opt) => ["short", "long"].some((k) => d.toLocaleDateString("en-GB", { [opt]: k }).toLowerCase() === t.toLowerCase());
+  const month = is(m[3], "month") || (d.getMonth() === 8 && /^sept?$/i.test(m[3]));
+  if (!is(m[1], "weekday") || +m[2] !== d.getDate() || !month || (m[4] && +m[4] !== d.getFullYear())) return text;
+  return text.slice(0, h.index) + text.slice(h.index + h[0].length);
+}
 function BriefPanel({ date, md, prs }) {
-  return html`<div class="brief-panel">${date && html`<div class="bhead">${wkday(date)}</div>`}<div dangerouslySetInnerHTML=${{ __html: md ? briefHtml(md, prs) : "<span class='bmut'>No brief yet.</span>" }}></div></div>`;
+  return html`<div class="brief-panel"><div dangerouslySetInnerHTML=${{ __html: md ? briefHtml(briefBody(md, date), prs) : "<span class='bmut'>No brief yet.</span>" }}></div></div>`;
+}
+// The month calendar under the brief row's date: only a day in `dates` (newest first) can be picked.
+function BriefCal({ dates, shown, onPick }) {
+  const [month, setMonth] = useState(shown.slice(0, 7));
+  const box = useRef(null);
+  useLayoutEffect(() => { const b = box.current.querySelector(".bcal-day.on"); if (b) b.focus({ preventScroll: true }); }, []);
+  // The arrow that reaches its end is disabled and would drop the focus: hand it to the other one.
+  useLayoutEffect(() => {
+    const a = document.activeElement, o = box.current.querySelector(".bcal-head .btn:not([disabled])");
+    if (o && a && a.disabled && box.current.contains(a)) o.focus({ preventScroll: true });
+  }, [month]);
+  const first = dates[dates.length - 1].slice(0, 7), last = dates[0].slice(0, 7);
+  const [y, mo] = month.split("-").map(Number);
+  const move = (by) => {
+    const x = new Date(y, mo - 1 + by, 1), to = x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0");
+    setMonth(to);
+  };
+  const has = new Set(dates);
+  const lead = (new Date(y, mo - 1, 1).getDay() + 6) % 7, n = new Date(y, mo, 0).getDate();
+  const day = (i) => {
+    const d = month + "-" + String(i).padStart(2, "0"), ok = has.has(d);
+    return html`<button type="button" key=${d} class=${"bcal-day" + (d === shown ? " on" : "")} data-date=${d} disabled=${!ok} aria-current=${d === shown ? "date" : undefined}
+      aria-label=${new Date(d + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} onClick=${() => onPick(d)}>${i}</button>`;
+  };
+  return html`<div class="brief-cal" role="dialog" aria-label="Choose a day with a brief" ref=${box}>
+    <div class="bcal-head">
+      <button type="button" class="btn" data-cal="prev" aria-label="Previous month" disabled=${month <= first} onClick=${() => move(-1)}>‹</button>
+      <b aria-live="polite">${new Date(y, mo - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" })}</b>
+      <button type="button" class="btn" data-cal="next" aria-label="Next month" disabled=${month >= last} onClick=${() => move(1)}>›</button>
+    </div>
+    <div class="bcal-grid">
+      ${["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((w) => html`<span key=${w} class="bcal-wd" aria-hidden="true">${w}</span>`)}
+      ${Array.from({ length: lead }, (_, i) => html`<span key=${month + "-pad" + i}></span>`)}
+      ${Array.from({ length: n }, (_, i) => day(i + 1))}
+    </div>
+  </div>`;
 }
 function Briefs({ list, project, schedule }) {
   const [open, setOpen] = useState(() => lstore.get("b:briefs", false));
-  const [got, setGot] = useState({}), [shown, setShown] = useState(null), [err, setErr] = useState(null);
+  const fresh = { project, pick: null, got: {}, errs: {} };
+  const [kept, setKept] = useState(fresh);
+  const st = kept.project === project ? kept : fresh;
+  if (kept !== st) setKept(st);
+  // An answer for a project that is no longer shown is dropped.
+  const put = (f) => setKept((s) => (s.project === project ? { ...s, ...f(s) } : s));
+  const [cal, setCal] = useState(false);
+  const wrap = useRef(null), dateBtn = useRef(null), asked = useRef(new Set());
   const latest = list[0];
-  const load = (date) => {
-    if (shown === date) { setShown(null); return; }
-    setShown(date); setErr(null);
-    if (got[date] != null) return;
-    fetch("api/briefing?project=" + encodeURIComponent(project) + "&date=" + date, { cache: "no-store" })
+  const at = Math.max(0, list.findIndex((b) => b.date === st.pick)), cur = list[at];
+  const shown = at > 0 ? cur.date : null;   // the older day on show; null is the newest, which rides in board.json
+  const got = shown && st.got[shown], err = shown && st.errs[shown];
+  useEffect(() => {
+    if (!shown || got || err) return;
+    const k = project + "\n" + shown;
+    if (asked.current.has(k)) return;
+    asked.current.add(k);
+    fetch("api/briefing?project=" + encodeURIComponent(project) + "&date=" + shown, { cache: "no-store" })
       .then((r) => r.json().then((b) => { if (!r.ok) throw new Error(b.error || "HTTP " + r.status); return b; }))
-      .then((b) => setGot((g) => ({ ...g, [date]: { markdown: b.markdown, prs: b.prs || {} } })), (e) => setErr(String(e.message || e)));
-  };
-  const older = list.slice(1), weeks = [];
-  older.forEach((b) => { const w = weekOf(b.date), last = weeks[weeks.length - 1]; if (last && last.w === w) last.items.push(b); else weeks.push({ w, items: [b] }); });
+      .then((b) => put((s) => ({ got: { ...s.got, [shown]: { markdown: b.markdown, prs: b.prs || {} } } })), (e) => put((s) => ({ errs: { ...s.errs, [shown]: String(e.message || e) } })))
+      .finally(() => asked.current.delete(k));
+  }, [project, shown, !!got, err]);
+  useEffect(() => { setCal(false); }, [project]);
+  useEffect(() => {
+    const newest = () => { setCal(false); setKept((s) => ({ ...s, pick: null })); };
+    window.addEventListener("ds-briefs-newest", newest);
+    return () => window.removeEventListener("ds-briefs-newest", newest);
+  }, []);
+  useEffect(() => {
+    if (!cal) return;
+    const away = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setCal(false); };
+    const key = (e) => { if (e.key === "Escape") { setCal(false); if (dateBtn.current) dateBtn.current.focus(); } };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key); };
+  }, [cal]);
   if (schedule && !schedule.on) return null; // off: no Briefs section, older briefs included
   const next = schedule && schedule.next != null ? (schedule.next * 1000 <= Date.now() ? " · next due now" : " · next " + nextAt(schedule.next)) : "";
+  // Reaching the newest clears the pick, so a brief that arrives later shows by itself.
+  const go = (i) => {
+    put(() => ({ pick: i > 0 ? list[i].date : null }));
+    setCal(false);
+    // An arrow at its end is disabled and Latest goes away: the focus goes to the date.
+    if (dateBtn.current) dateBtn.current.focus({ preventScroll: true });
+  };
+  const step = (e, i) => { const b = e.currentTarget; if (i <= 0 || i >= list.length - 1) go(i); else { put(() => ({ pick: list[i].date })); setCal(false); b.focus({ preventScroll: true }); } };
   return html`<details class="evlog" id="briefs" open=${open} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== open) { setOpen(o); lstore.set("b:briefs", o); } }}>
     <summary>${(latest ? "Briefs — latest " + wkday(latest.date) : "Briefs — none yet") + next}<small>the Studio's morning briefs</small></summary>
-    ${latest ? html`<div class="brief-latest"><${BriefPanel} date=${latest.date} md=${latest.markdown} prs=${latest.prs} /></div>` : html`<div class="mut">No brief yet.</div>`}
-    ${weeks.map((w) => html`<div key=${w.w} class="brief-week"><div class="mut">${w.w}</div>
-      ${w.items.map((b) => html`<div key=${b.date}><div class=${"brief-day" + (shown === b.date ? " on" : "")} role="button" tabindex="0" onKeyDown=${rowKey} onClick=${() => load(b.date)}>${shown === b.date ? "▾" : "›"} ${wkday(b.date)}</div>
-        ${shown === b.date && html`<div>${got[b.date] != null ? html`<${BriefPanel} date=${b.date} md=${got[b.date].markdown} prs=${got[b.date].prs} />` : err ? html`<div class="err">${err}</div>` : html`<span class="mut">loading…</span>`}</div>`}</div>`)}</div>`)}
+    ${latest ? html`<div class="brief-nav" ref=${wrap} onBlur=${(e) => { if (cal && e.relatedTarget && !wrap.current.contains(e.relatedTarget)) setCal(false); }}>
+      <button type="button" class="btn" data-brief="prev" aria-label="Previous brief" disabled=${at >= list.length - 1} onClick=${(e) => step(e, at + 1)}>‹</button>
+      <button type="button" class="btn brief-date" data-brief="date" ref=${dateBtn} aria-haspopup="dialog" aria-expanded=${cal ? "true" : "false"} onClick=${() => setCal(!cal)}>${wkday(cur.date).replace(",", "")} ▾</button>
+      <button type="button" class="btn" data-brief="next" aria-label="Next brief" disabled=${at <= 0} onClick=${(e) => step(e, at - 1)}>›</button>
+      ${at > 0 && html`<button type="button" class="btn" data-brief="latest" onClick=${() => go(0)}>Latest</button>`}
+      ${cal && html`<${BriefCal} key=${project} dates=${list.map((b) => b.date)} shown=${cur.date} onPick=${(d) => go(list.findIndex((b) => b.date === d))} />`}
+    </div>
+    ${!shown ? html`<${BriefPanel} date=${latest.date} md=${latest.markdown} prs=${latest.prs} />`
+      : got ? html`<${BriefPanel} date=${shown} md=${got.markdown} prs=${got.prs} />`
+      : err ? html`<div class="brief-err"><span class="err">${err}</span><button type="button" class="btn" data-brief="retry" onClick=${() => put((s) => { const { [shown]: _, ...rest } = s.errs; return { errs: rest }; })}>Try again</button></div>`
+      : html`<div class="mut">loading…</div>`}` : html`<div class="mut">No brief yet.</div>`}
   </details>`;
 }
 
@@ -4807,6 +4903,7 @@ function ActBtn({ n, toast, pri }) {
 // in b:briefs), scroll to it, and dismiss the card through the same _studio answer path as Dismiss.
 function openBriefs() {
   lstore.set("b:briefs", true);
+  window.dispatchEvent(new CustomEvent("ds-briefs-newest"));
   // Later: a phone sheet open at the click keeps the page pinned until it is gone.
   scrollSoon("briefs", { open: true });
 }

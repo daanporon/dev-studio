@@ -131,9 +131,11 @@ test("the Exposed count opens its squad from the keyboard", async () => {
 test("an older brief opens from the keyboard", async () => {
   const t = await open(board({}, { briefing_schedule: null, briefings: [{ date: "2026-01-09", markdown: "Made up" }, { date: "2026-01-08" }] }), { "b:briefs": true });
   try {
-    const row = await until(() => t.q(".brief-day"));
-    t.key(row, "Enter");
-    await until(() => t.q(".brief-day.on"));
+    // The row's controls are native buttons: a browser turns Enter and Space on them into a click.
+    const prev = await until(() => t.q('button[data-brief="prev"]:not([disabled])'));
+    expect(prev.tabIndex).toBe(0);
+    prev.click();
+    await until(() => t.qa('button[data-brief="latest"]').length === 1);
   } finally { t.close(); }
 });
 
