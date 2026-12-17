@@ -1282,6 +1282,15 @@ action, that button comes first, before **Show squad** and **Dismiss**.
 with unread mail has sat on one for 10 minutes, a **Claude dialog open** card appears under **Needs you**:
 answer the dialog in that Lead's terminal. The card goes once the dialog is closed.
 
+**A unit spending a lot.** When a unit's Builder has spent much more than done units of its tier, a **Unit spending
+a lot** card appears under **Needs you** with **Keep going** and **Pause it**, and names the spend at which the loop
+pauses the Builder if nobody answers. **Keep going** (or Dismiss) closes the card; it comes back once, at twice the
+spend. **Pause it** pauses that Builder. When the loop paused it because the card was not answered, a **Builder paused
+for spend** card offers **Resume** and **Keep paused** (Dismiss is Keep paused). The Lead and the squad's Thinkers are
+told of either pause. When an answer cannot run (the squad is paused, the Builder is gone) the card stays and says why.
+A Builder that runs again after such a pause, however it was resumed, gets the next card at twice the spend it had then.
+The two settings are in [`settings.md`](settings.md): `unit_token_x` and `unit_spend_stop_x`.
+
 **Answered review threads.** When a Builder has answered a review bot's thread on a unit PR (fixed, or
 disputed) and nothing else on the PR is left for it, the squad's Thinker rules first (`thinker_threads`, on by
 default, [`settings.md`](settings.md)). It agrees, and the loop replies on the thread as your `gh` login

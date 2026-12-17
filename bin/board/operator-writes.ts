@@ -9,6 +9,7 @@
 // `lfg` start, attached files and a backend choice.
 import type { Row, Store } from "../loop/core/store.ts";
 import { cardGrant, useRefused, USE_NOW } from "../loop/capacity/reset-card.ts";
+import { spendCard, spendRefused } from "../loop/squad/spend-card.ts";
 import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, briefError, topicOk } from "../loop/squad/start-rules.ts";
 import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
 import { isHidden } from "../loop/chat/permission.ts";
@@ -92,6 +93,12 @@ export function answerCore(s: Store, b: any, via: string): Row {
       const reset = cardGrant(JSON.parse(String(one(s, "SELECT doc FROM observed_alerts WHERE project = ? AND id = ?", project, id)?.doc ?? "{}")));
       const why = reset && useRefused(s, reset, Math.floor(Date.now() / 1000));
       if (why) no(409, `free reset not used: ${why}`);
+    }
+    // And so is a spend card's Resume or Pause it.
+    if (isMcp(via) && ans) {
+      const spend = spendCard(JSON.parse(String(one(s, "SELECT doc FROM observed_alerts WHERE project = ? AND id = ?", project, id)?.doc ?? "{}")));
+      const why = spend && spendRefused(s, project, spend, ans);
+      if (why) no(409, `the card stays up: ${why}`);
     }
     // U264: the answer goes along; only the card's own suggestion ("move it") approves a Studio move.
     return file(s, "dismiss", { id, ...(ans ? { answer: ans } : {}) }, via, { project });

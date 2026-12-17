@@ -9,8 +9,9 @@
 //      and the episode unit-tokens held cache_write figures (the retired unit_token_max): not read.
 //      While that card is unanswered and the spend reaches unit_spend_stop_x x the figure it was raised
 //      at (0 = off), the unit's Builder gets one manual member pause (by `runaway`), one card
-//      (runaway_pause) naming Resume and one message to the Lead; a resume re-bases the mark, so the
-//      next pause needs that multiple of the spend at resume.
+//      (runaway_pause) and one message each to the Lead and the squad's Thinkers. Both cards' answers act
+//      (squad/spend-card.ts). A resume restarts the mark from the spend at resume: the next card comes at
+//      twice that, and the next pause at unit_spend_stop_x x that card's figure.
 //   8. picker entries: a source:"picker" entry (observed_pickers) whose picker is gone gets ONE
 //      `picker` request {op: resolve, id, squad, reason}, which the actuator (U11) carries out as
 //      `squad-state.sh resolve-question`. Gone: its picker closed (a tool_result in the transcript,
@@ -93,6 +94,7 @@ import { cancellationReality, cancellationRepository, sharedBuilder, sharedPr, p
 import { reviewOn } from "../squad/self-review.ts";
 import { dialogOpen } from "../squad/member-ready.ts";
 import { DIALOG_KIND } from "./liveness.ts";
+import { builderOf, KEEP_GOING, KEEP_PAUSED, markKey, PAUSE_IT, pauseForSpend, RESUME, RUNAWAY_KIND, RUNAWAY_PAUSE_KIND, runawayMark, type RunawayMark } from "../squad/spend-card.ts";
 
 const PICKER_STALE_S = 120;
 
@@ -138,8 +140,6 @@ export function weightedSpend(store: Store): (wt: string) => number {
 }
 
 const mega = (n: number) => `${Math.floor(n / 1_000_000)}.${Math.floor(n / 100_000) % 10}M`;
-const RUNAWAY_KIND = "runaway_unit";
-const RUNAWAY_PAUSE_KIND = "runaway_pause";
 export const MERGE_CARD = "merge_card";
 const hours = (s: number) => (s >= 3600 ? `${(s / 3600).toFixed(1)}h` : `${Math.max(1, Math.round(s / 60))}min`);
 
@@ -164,40 +164,30 @@ export function unitSpend(store: Store, project: string, u: Row, now: number, re
   return full && figure > 0 ? figure : null;
 }
 
-// The `runaway-w` mark of a unit's card: the spend it was raised at, the spend last seen while up, and
-// whether the loop paused the Builder on it (cleared, with a new `raised`, once the Builder runs again).
-type RunawayMark = { raised: number; now: number; paused?: boolean };
-function runawayMark(r: Row | null): RunawayMark | null {
-  if (!r) return null;
-  try { return JSON.parse(String(r.state)) as RunawayMark; } catch { return null; }
-}
+// A spend card from before the Builder's last spend pause: it counted from a figure the mark has left behind.
+const beforePause = (a: Row, mark: RunawayMark | null) => mark?.from != null && (Number(a.spend) || 0) < mark.from;
 
 // Is a runaway card for this unit on the board now? (the card keeps squad and unit as fields.)
-function runawayCard(store: Store, project: string, squad: string, slug: string): boolean {
+function runawayCard(store: Store, project: string, squad: string, slug: string, mark: RunawayMark | null): boolean {
   const rows = store.db.query("SELECT doc FROM observed_alerts WHERE project = ?").all(project) as { doc: string | null }[];
-  return rows.some((r) => { try { const a = JSON.parse(String(r.doc)) as Row; return a.kind === RUNAWAY_KIND && a.squad === squad && a.unit === slug; } catch { return false; } });
+  return rows.some((r) => { try { const a = JSON.parse(String(r.doc)) as Row; return a.kind === RUNAWAY_KIND && a.squad === squad && a.unit === slug && !beforePause(a, mark); } catch { return false; } });
 }
 
-// An unanswered card on a unit that kept spending: pause its Builder once, say so on a card, tell the Lead.
-// Null when there is no Builder member to pause.
+// An unanswered card on a unit that kept spending: pause its Builder once, say so on a card, tell the Lead and
+// the Thinkers. Null when there is no Builder member to pause.
 function stopRunaway(ctx: TickCtx, u: Row, raised: number, spent: number, x: number): Action[] | null {
   const { store, project, now } = ctx, squad = String(u.squad), slug = String(u.slug);
-  const m = store.db.query("SELECT suffix FROM members WHERE project = ? AND squad = ? AND wt = ? AND role = 'builder' AND COALESCE(want, '') != 'gone' ORDER BY id DESC LIMIT 1")
-    .get(project, squad, String(u.builder_wt)) as { suffix: string | null } | null;
-  if (!m) return null;
-  const suffix = String(m.suffix ?? ""), who = suffix ? `builder-${suffix}` : "builder";
+  const suffix = builderOf(store, project, squad, String(u.builder_wt));
+  if (suffix === null) return null;
+  const who = suffix ? `builder-${suffix}` : "builder";
   const figures = `${mega(spent)} weighted tokens, ${x}x or more of the ${mega(raised)} its spend card was raised at`;
   try {
-    pause(store, { scope: "member", project, squad, role: "builder", suffix }, { source: "manual", by: "runaway" }, now);
+    pauseForSpend(store, { project, squad, slug, suffix, raised, reason: `it has spent ${figures}, and the card was not answered` }, now);
   } catch { return null; }                          // a suspended squad: nothing to pause
-  sendMessage(store, { to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
-    subject: `Builder paused for spend: ${slug}`,
-    body: `The loop paused ${who} (unit ${slug}): it has spent ${figures}, and the card was not answered. Do not restart or replace it; the operator resumes it from the board.`,
-    key: `unit-stop:${squad}/${slug}:${raised}` }, now);
   return alertAction(store, { project, squad, key: `unit-stop.${squad}.${slug}`, episode: `unit-stop@${raised}`, title: "Builder paused for spend", unit: slug, card: RUNAWAY_PAUSE_KIND,
     text: `The loop paused ${who} of ${squad} (unit ${slug}): it has spent ${figures}, and that card was not answered. Its journal checkpoint is taken first; the worktree and branch stay. ` +
-      `What you can do: check its terminal or journal, then press Resume on that Builder on the board (or /ds-resume).`,
-    option: "got it", why: "the Builder stays paused until you resume it", fields: { suffix, spend: spent } });
+      `What you can do: check its terminal or journal, then answer ${RESUME}, or ${KEEP_PAUSED} to leave it paused.`,
+    option: "", why: "the Builder stays paused until you resume it", fields: { suffix, spend: spent, options: [RESUME, KEEP_PAUSED] } });
 }
 
 export function runawayUnits(ctx: TickCtx): Action[] {
@@ -224,14 +214,21 @@ export function runawayUnits(ctx: TickCtx): Action[] {
       lim = med * x;
       basis = `${x}x the median ${mega(med)} of ${n} done ${u.tier} units`;
     }
-    const key = `unit-tokens.${u.squad}.${u.slug}`, mark = { project, subject: key, kind: "runaway-w" };
-    const mk = store.get("episodes", mark), seen = runawayMark(mk);
-    const open = runawayCard(store, project, String(u.squad), String(u.slug));
+    const mark = markKey(project, String(u.squad), String(u.slug)), key = mark.subject;
+    let mk = store.get("episodes", mark), seen = runawayMark(mk);
+    // The Builder runs again after a spend pause, however it was resumed: the mark restarts from the spend now,
+    // as a first answered card, so one more card comes at twice that and its pause still works.
+    if (mk && seen?.paused) {
+      seen = { raised: spent, now: spent, from: spent };
+      store.upsert("episodes", mark, { squad: String(u.squad), episode_key: String(mk.episode_key ?? "unit-spent"), count: 1, state: JSON.stringify(seen), source: "loop", observed_at: now });
+      mk = store.get("episodes", mark);
+    }
+    const from = seen?.from != null ? { from: seen.from } : {};
+    const open = runawayCard(store, project, String(u.squad), String(u.slug), seen);
     if (open) {                                     // the card is up: remember the spend it was last seen at
-      // A mark still reading paused here was resumed: the next stop counts from the spend at resume.
-      const raised = seen && !seen.paused ? seen.raised : spent;
+      const raised = seen ? seen.raised : spent;
       const save = (stopped: boolean) => store.upsert("episodes", mark, { squad: String(u.squad), episode_key: String(mk?.episode_key ?? "unit-spent"), count: Number(mk?.count ?? 1),
-        state: JSON.stringify({ raised, now: spent, ...(stopped ? { paused: true } : {}) }), source: "loop", observed_at: now });
+        state: JSON.stringify({ raised, now: spent, ...from, ...(stopped ? { paused: true } : {}) }), source: "loop", observed_at: now });
       if (stopX <= 0 || spent < stopX * raised) { save(false); continue; }
       store.tx(() => {
         const acts = stopRunaway(ctx, u, raised, spent, stopX);
@@ -244,16 +241,18 @@ export function runawayUnits(ctx: TickCtx): Action[] {
     let episode = "unit-spent";
     if (mk) {
       if (Number(mk.count ?? 1) >= 2 || spent < 2 * (seen?.now || spent)) continue;
-      episode = "unit-spent@2x";
+      // An action is claimed once per episode: the card after a resume names the spend it counts from.
+      episode = seen?.from != null ? `unit-spent@2x@${seen.from}` : "unit-spent@2x";
     } else if (spent <= lim) continue;
     const m = store.db.query("SELECT MIN(since) AS s FROM members WHERE project = ? AND wt = ? AND since IS NOT NULL").get(project, String(u.builder_wt)) as { s: string | null } | null;
     const ran = m?.s && Number.isFinite(Date.parse(m.s)) ? hours(now - Math.floor(Date.parse(m.s) / 1000)) : "an unknown time";
     const text = `${u.slug} in ${u.squad} has spent ${mega(spent)} weighted tokens, over ${basis}; its Builder has run ${ran}${u.pr ? `, PR ${u.pr}` : ", no PR yet"}. ` +
-      `What you can do: open the Builder's terminal and check it is not looping.`;
+      `What you can do: open the Builder's terminal and check it is not looping, then answer ${KEEP_GOING} or ${PAUSE_IT}.` +
+      (stopX > 0 ? ` If nobody answers, the loop pauses the Builder at ${mega(stopX * spent)}.` : "");
     const acts = alertAction(store, { project, squad: String(u.squad), key, episode, title: "Unit spending a lot", unit: String(u.slug), card: RUNAWAY_KIND, text,
-      option: "looked at it", why: "a Builder may be looping; check its terminal", fields: { spend: spent } });
+      option: "", why: "a Builder may be looping; check its terminal", fields: { spend: spent, options: [KEEP_GOING, PAUSE_IT] } });
     if (!acts.length) continue;
-    store.upsert("episodes", mark, { squad: String(u.squad), episode_key: episode, count: mk ? 2 : 1, state: JSON.stringify({ raised: spent, now: spent }), source: "loop", started_at: now, observed_at: now });
+    store.upsert("episodes", mark, { squad: String(u.squad), episode_key: episode, count: mk ? 2 : 1, state: JSON.stringify({ raised: spent, now: spent, ...from }), source: "loop", started_at: now, observed_at: now });
     out.push(...acts);
   }
   return out;
@@ -571,7 +570,12 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   // U232: a runaway card (or one from before it had a kind, by its text) clears once its unit is not running.
   const old = text.match(/^unit (\S+) of (\S+) has spent/);
   const runaway = a.kind === RUNAWAY_KIND ? [String(a.squad ?? ""), String(a.unit ?? "")] : old ? [old[2], old[1]] : null;
-  if (runaway) return store.get("units", { project, squad: runaway[0], slug: runaway[1] })?.status === "dispatched" ? false : "the unit is no longer running";
+  if (runaway) {
+    if (store.get("units", { project, squad: runaway[0], slug: runaway[1] })?.status !== "dispatched") return "the unit is no longer running";
+    // One card per unit: a spend pause has its own card.
+    const mark = runawayMark(store.get("episodes", markKey(project, runaway[0], runaway[1])));
+    return mark?.paused || beforePause(a, mark) ? "the Builder was paused" : false;
+  }
   if (a.kind === "review_stopped" || (!a.kind && /^review-stopped:/.test(id))) return reviewStopGone(store, project, a);
   if (/^(sweep|loop)-studio\.early-/.test(id)) return "early switching removed";
   // U67: a failed restart (fulfil/request.ts giveUp) names its member; one from before names it in its text.

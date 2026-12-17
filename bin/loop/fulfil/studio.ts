@@ -46,6 +46,7 @@ import { reviewBlock, reviewStart } from "../squad/self-review.ts";
 import { setAccountEnabled } from "../capacity/accounts.ts";
 import { FIXED, SWITCH_OFF } from "../capacity/credits-card.ts";
 import { LOGGED_IN } from "../capacity/login-card.ts";
+import { answerSpend, spendCard, type SpendCard } from "../squad/spend-card.ts";
 import { answerReset, cardGrant, unreadable, USE_NOW, type CardGrant } from "../capacity/reset-card.ts";
 import { clearLogin } from "../capacity/login.ts";
 import { BACKEND_WANTED, boardStart, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, restartEpisode, restartTry, restartWish, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
@@ -394,7 +395,7 @@ const studio: Fulfiller = {
       const card = store.db.query("SELECT doc FROM observed_alerts WHERE project = ? AND id = ?").get(a.project, p.id) as Row | null;
       // A move card (studio_move ask) approves the move only when answered with its own suggestion
       // ("move it"); Dismiss (an empty answer) or any other text, e.g. after restarting it by hand, only clears it.
-      let askMove = false, moveUp = false, restart: string | null = null, start: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null, reset: CardGrant | null = null;
+      let askMove = false, moveUp = false, restart: string | null = null, start: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null, reset: CardGrant | null = null, spend: SpendCard | null = null;
       const said = (p.answer ?? "").trim().toLowerCase();
       // Self-review U4: the weekly card answered Start review. Any other answer (Skip) only clears it.
       const reviewDate = CARD_ID.exec(p.id)?.[1];
@@ -412,6 +413,7 @@ const studio: Fulfiller = {
         if (c && typeof c.agent === "string" && typeof c.account === "string" && (fixed || said === SWITCH_OFF.toLowerCase()))
           credits = { agent: c.agent, account: c.account, enabled: fixed };
         reset = cardGrant(doc);
+        spend = spendCard(doc);
         // claude-login-ended U3: a login-ended card (login-card.ts) answered Logged in ends the hold, Switch it off disables the account.
         const l = doc?.login;
         if (l && typeof l.agent === "string" && typeof l.account === "string") {
@@ -423,6 +425,12 @@ const studio: Fulfiller = {
       const blind = reset && said === USE_NOW.toLowerCase() ? unreadable(store, reset, at) : null;
       if (blind) {
         finishRequest(store, a, { ok: true, reset_refused: blind, kept: p.id }, at);
+        return { done: true };
+      }
+      // A spend card answered Resume or Pause it acts first: one that cannot run leaves the card up.
+      const spendDone = spend ? answerSpend(store, a.project, spend, said, at) : {};
+      if ("refused" in spendDone) {
+        finishRequest(store, a, { ok: true, spend_refused: spendDone.refused, kept: p.id }, at);
         return { done: true };
       }
       const o = await spawn([join(ROOT, "bin", "lib", "alerts.sh"), join(store.root, a.project, "alerts.json"), "resolve", p.id], {}, 30_000);
@@ -444,7 +452,7 @@ const studio: Fulfiller = {
         set: waiting ? { result: restart || waiting.handle, observed_at: at }
           : { episode_key: p.id, state: "approved", started_at: at, ended_at: null, result: restart || null, source: "board", observed_at: at } }],
         { project: a.project, squad: "_studio", payload: { alert: p.id, why: "restart", ...(restart ? { handle: restart } : {}) } });
-      finishRequest(store, a, { ok: true, dismissed: p.id, ...resetDone, ...(askMove ? { move: "approved" } : {}), ...(restart !== null ? { restart: "approved" } : {}),
+      finishRequest(store, a, { ok: true, dismissed: p.id, ...resetDone, ...spendDone, ...(askMove ? { move: "approved" } : {}), ...(restart !== null ? { restart: "approved" } : {}),
         ...(started ? { start: started } : {}),
         ...(credits && acct ? { account: `${credits.agent}/${credits.account}`, enabled: credits.enabled, cleared: acct.cleared === true } : {}) }, at);
       return { done: true };
