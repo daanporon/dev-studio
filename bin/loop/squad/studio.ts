@@ -363,6 +363,7 @@ export function studioRestartCmd(wt: string, model: string | null | undefined, a
 
 export { promptDraft } from "./member-ready.ts";
 
+// `mailOk`: the line typed carries mail (reconcilers/messages.ts), so unread mail does not hold it.
 // KTD7: may the loop type into the Studio now? Only into the adopted handle, and only when
 // memberReady() holds on it (member-ready.ts: quiet for `quietS`, an empty prompt read since the last
 // output, no picker or menu, no unread mail, no typed action ahead of `before`), plus the Studio's own:
