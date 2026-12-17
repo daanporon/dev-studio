@@ -1289,6 +1289,11 @@ spend. **Pause it** pauses that Builder. When the loop paused it because the car
 for spend** card offers **Resume** and **Keep paused** (Dismiss is Keep paused). The Lead and the squad's Thinkers are
 told of either pause. When an answer cannot run (the squad is paused, the Builder is gone) the card stays and says why.
 A Builder that runs again after such a pause, however it was resumed, gets the next card at twice the spend it had then.
+Both cards show how far the unit is (its stage, how long its Builder has run, its spend now and the spend the card was
+raised at), its PR with the checks' state or "no PR yet", and the Builder's last journal step with its age; a long step is
+whole under **Details**. The text board and the MCP `questions` tool show the same lines. While the Builder is paused for
+spend, its unit reads **paused for spend** and the squad's line names the unit and says what you can do, unless the squad
+is itself paused or suspended or has an open question.
 The two settings are in [`settings.md`](settings.md): `unit_token_x` and `unit_spend_stop_x`.
 
 **Answered review threads.** When a Builder has answered a review bot's thread on a unit PR (fixed, or

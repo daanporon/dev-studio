@@ -2,7 +2,7 @@
 // process on a fixture state (tests/loop/mcp-fixture.ts). The reads come from the board's code, the writes file
 // the board's requests with via mcp:<client>, a read-only client gets only the reads, and agent text is redacted.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Row, Store } from "../../bin/loop/core/store.ts";
@@ -54,6 +54,21 @@ describe("mcp tools", () => {
     expect(perm).toMatchObject({ answerable: false });
     expect(call(root, "questions", { squad: "sq" })).toMatchObject({ isError: true }); // squad needs project
     expect(call(root, "questions", { project: "other" }).structuredContent.questions).toEqual([]);
+  });
+
+  test("questions: a spend card carries its unit's facts, and another question none", () => {
+    const { s, root } = fx();
+    s.upsert("units", { project: "demo", squad: "sq", slug: "u-spend" }, { status: "dispatched", observed_at: 1, updated_at: 1 });
+    const doc = { id: "sweep-unit-stop.sq.u-spend-1", asker: "sweep", title: "sq: Builder paused for spend", question: "The loop paused it.", since: SINCE, kind: "runaway_pause", squad: "sq", unit: "u-spend", suffix: "u-spend", options: ["Resume", "Keep paused"] };
+    s.db.query("INSERT INTO observed_alerts (project, id, doc, observed_at) VALUES ('demo', ?, ?, 1)").run(doc.id, JSON.stringify(doc));
+    mkdirSync(join(root, "demo", "journals"), { recursive: true });
+    const step = "parsed half the file" + " and a row".repeat(25);
+    writeFileSync(join(root, "demo", "journals", "sq-builder-u-spend.md"), `- ${new Date().toISOString()} [decision] ${step}\n`);
+    const qs = call(root, "questions", { project: "demo" }).structuredContent.questions;
+    const card = qs.find((q: any) => q.id === doc.id);
+    expect(card.facts).toContain("PR: no PR yet");
+    expect(card.facts).toContain(`Last step in full: ${step}`);
+    expect(qs.find((q: any) => q.id === "plan-x").facts).toBeUndefined();
   });
 
   test("squad: units, open questions and the last messages, bodies redacted", () => {

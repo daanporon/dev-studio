@@ -52,6 +52,7 @@ const QUESTION_OUT = {
     title: agentText, question: agentText, recommendation: agentText, why: agentText,
     options: { type: "array", description: AGENT_TEXT }, choices: { type: "array", description: `the picker's choices; ${AGENT_TEXT}` },
     since: { type: ["string", "number", "null"], description: "when it was asked; pass it to answer so a re-asked question is not answered blind" },
+    facts: { type: "array", description: `a spend card only: how far its unit is, its PR and the Builder's last noted step; ${AGENT_TEXT}` },
     answerable: { type: "boolean", description: "false: answer it on the board or in the terminal (a safety-check prompt, or a terminal picker the board can't press)" },
   },
 };
@@ -227,6 +228,7 @@ function question(n: any) {
     options: Array.isArray(n.options) ? n.options : [],
     choices: Array.isArray(n.choices) ? n.choices.map((c: any) => (c && typeof c === "object" ? { label: c.label ?? null, does: c.does ?? null } : c)) : [],
     since: n.since ?? null, answerable: ok,
+    ...(n.spend_facts ? { facts: [...n.spend_facts.lines, ...(n.spend_facts.step ? [`Last step in full: ${n.spend_facts.step}`] : [])] } : {}),
     ...(ok ? {} : { answer_on: n.pending === true ? "already answered; the loop is pressing it" : "the board or the asker's terminal" }),
   });
 }

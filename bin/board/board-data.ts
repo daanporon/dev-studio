@@ -69,6 +69,7 @@ import { afkOthers, afkSpell, SCHEDULE } from "../loop/squad/afk.ts";
 import { nextOn, workingHours } from "../loop/squad/afk-hours.ts";
 import { awayViews } from "./away-view.ts";
 import { threadCard } from "../loop/squad/pr-ready.ts";
+import { spendCard, spendFacts, spendLine, spendPaused, type SpendCard, type SpendFacts } from "./spend-facts.ts";
 import { flowLine, flowOf, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
 import { retestDue, openPrUnits, type Retest } from "../loop/squad/retest.ts";
 import { reopened } from "../loop/squad/chat-reopen.ts";
@@ -1880,7 +1881,11 @@ export function pausedFacts(db: { s: any }, label: string, topic: string, bm: an
   if (pause?.state === "resuming") return { paused_at, paused_why: "resuming" };
   if (pause?.state === "pausing") return { paused_at, paused_why: "pausing" };
   const man = sources.find((x) => x.source === "manual");
-  if (man) return { paused_at, paused_why: "paused by you" };
+  if (man) {
+    // A pause the loop or a spend card's Pause it made, with no pause of the operator's own over it.
+    const spend = sources.every((x) => x.source !== "manual" || x.scope === "member") && spendPaused(db.s.db, label, topic).has(String(bm?.suffix ?? ""));
+    return { paused_at, paused_why: spend ? "paused for spend" : "paused by you" };
+  }
   const dep = sources.find((x) => x.source === "dependency");
   if (dep) {
     if ((dep.prerequisites ?? []).some((p: any) => p.kind === "plan")) return { paused_at, paused_why: "plan taken back" };
@@ -2373,9 +2378,20 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   const flowUnits: (FlowUnit & { order: number })[] = [];
   const parkRoots = new Set<string>(), notStarted = new Set<string>();
   const exposed = exposedFor(db, label, topic, st);
+  // The Builders paused for spend, as their units: the squad's line names them unless the squad has a line of its own.
+  const spendSuffixes = inactive ? new Set<string>() : spendPaused(db.s.db, label, topic);
+  const spendUnits = spendSuffixes.size ? u.filter((x) => {
+    const bm = (x?.status ?? "planned") === "dispatched" ? builderOf(x, members) : null;
+    return !!bm && spendSuffixes.has(String(bm.suffix ?? "")) && ["pausing", "paused"].includes(bm.pause?.state);
+  }).map((x) => String(x.slug)) : [];
+  const spendOwn = spendUnits.length > 0 && status === "running" && activity.state === "active" && !unitWaits.length && !arr(st.waiting_on_you).length;
+  const spendCardUp = spendOwn && db.all("SELECT doc FROM observed_alerts WHERE project = ?", label).some((r) => {
+    const d = parse(r.doc), c = spendCard(d);
+    return c?.kind === "runaway_pause" && c.squad === topic && spendUnits.includes(c.unit) && arr(d.options).length > 1;
+  });
   const out = {
     limits: { context_warn: dsLimit(db, label, "context_warn") ?? 100000, context_compact: dsLimit(db, label, "context_compact") ?? 150000 },
-    topic, label, status, display_status: phase.status, display_key: displayKey, explain: waitingNote(explainState(String(phase.status === shown ? displayKey : phase.status), !debriefOnDb(db, label)), displayKey === "held-only" ? fin?.waiting.length ?? 0 : 0), held: heldN, phase_note: phase.note ?? displayNote, phase_stuck: phase.stuck,
+    topic, label, status, display_status: phase.status, display_key: displayKey, explain: spendOwn ? spendLine(spendUnits, spendCardUp) : waitingNote(explainState(String(phase.status === shown ? displayKey : phase.status), !debriefOnDb(db, label)), displayKey === "held-only" ? fin?.waiting.length ?? 0 : 0), held: heldN, spend_paused: spendOwn ? spendUnits : [], phase_note: phase.note ?? displayNote, phase_stuck: phase.stuck,
     pause: { ...activity, descendants_paused: !inactive && members.some((m) => ["pausing", "paused"].includes(m.pause?.state)) },
     type: st.type ?? "feature", autonomy: st.autonomy ?? "checkpoints", ship_mode: shipMode(db, label, String(st.repo ?? "")),
     task_id: st.task_id ?? null, run_id: st.run_id ?? null, framing: st.framing ?? null, framing_line: framingLine(st.framing), name: displayName(st.name),
@@ -2533,7 +2549,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       return {
         slug, status: us, urgent: x?.urgent === true && us !== "done" && us !== "cancelled", focus: us === "cancelled" ? null : focusMark(db.s, label, topic, slug), ...unlockFacts(db.s, label, topic, slug, us), deps, ext_deps: extDeps, builder_wt: x?.builder_wt ?? null, tier: tier || null, builder: bf,
         waiting_on: waiting ? { id: waiting.id, title: waitTitle } : null,
-        wait_until: null, wait_label: waitTitle ? `waiting · ${waitTitle}` : heldPlanned ? (x.hold_reason ? `held · ${x.hold_reason}` : "held") : planBlocked ? "ready, plan not approved" : null,
+        wait_until: null, wait_label: spendUnits.includes(String(slug)) ? "paused for spend" : waitTitle ? `waiting · ${waitTitle}` : heldPlanned ? (x.hold_reason ? `held · ${x.hold_reason}` : "held") : planBlocked ? "ready, plan not approved" : null,
         reasons,
         threads: prRow ? threadCard(db.s, label, topic, prRow, NOW()) : null,
         state,
@@ -2897,6 +2913,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       options: [], choices: [], when: null, acts_on_answer: false, age_min: ageMin(step.stuck_at), place: "needs", host,
     };
   }) : [];
+  const spendCards = new Map<string, SpendCard>(); // by `<project>/<card id>`
   const allAlerts = (db ? labels.flatMap((l) => db.all("SELECT doc FROM observed_alerts WHERE project = ? ORDER BY rowid", l).map((r) => {
     const x = parse(r.doc) ?? {};
     const text = String(x.question ?? x.text ?? "");
@@ -2905,6 +2922,8 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     const dRepo = dTopic ? archivedDocs(db, l).filter((a) => a.st && typeof a.st === "object" && String(a.st.topic ?? "") === dTopic && a.st.repo).sort((p, q) => String(q.st.closed_at ?? "").localeCompare(String(p.st.closed_at ?? "")))[0]?.st.repo : null;
     const aslug = (dRepo && repoSlug(db, l, String(dRepo))) || slugOf(l, typeof x.squad === "string" ? x.squad : null);
     const acts = alertActs(x);
+    const sc = spendCard(x);
+    if (sc) spendCards.set(`${l}/${x.id}`, sc);
     return {
       debrief: dTopic, repo_slug: aslug, pr: cardPr(db, l, x.ref, aslug), act: cardAct(x.act),
       project: l, id: x.id ?? null, from: typeof x.asker === "string" && x.asker !== "sweep" ? x.asker : null, text, title: x.title ?? shortTitle(text, x),
@@ -3060,7 +3079,18 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   out.needs_count += heldRows.length;
   const header = headerSummary(db, label, squads, out.needs_you, loop);
   const afk = afkView(db, label);
-  return { ...out, ...(afk ? { afk } : {}), ...(away.length ? { away } : {}), doctor, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), terminal: hostWord(db?.s.db ?? null, "web_terminal") === "tailscale", accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flowFor(db, labels, squads), brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
+  const flow = flowFor(db, labels, squads);
+  // Both spend cards say where their unit stands, on the card and in the text board and the MCP questions tool.
+  if (db && spendCards.size) {
+    const facts = new Map<string, SpendFacts | null>();
+    for (const [k, c] of spendCards) {
+      const project = k.slice(0, k.indexOf("/"));
+      facts.set(k, redactDeep(spendFacts(db.s, project, c, flow.cards.find((f) => f.project === project && f.squad === c.squad && f.slug === c.unit) ?? null, NOW())));
+    }
+    for (const a of out.studio_alerts as any[]) { const f = facts.get(`${a.project}/${a.id}`); if (f) a.spend_facts = f; }
+    for (const n of out.needs_you as any[]) { const f = n.kind === "studio" ? facts.get(`${n.label}/${n.id}`) : null; if (f) n.spend_facts = f; }
+  }
+  return { ...out, ...(afk ? { afk } : {}), ...(away.length ? { away } : {}), doctor, ...(update ? { update } : {}), ...(disk.length ? { disk } : {}), feedback: feedbackSummary(db, label), terminal: hostWord(db?.s.db ?? null, "web_terminal") === "tailscale", accounts_summary: accountsSummary(db, label, accts), header, flow: { ...flow, brake: header.brake ?? null }, ...(machine ? { machine, as_of: { ...out.as_of, machine: machine.observed_at } } : {}) };
 }
 
 // A project board's AFK switch (afk-switch): none on the all-projects board, or on a loop.db an older loop has not migrated.
@@ -3354,6 +3384,7 @@ export function renderText(b: Board): string {
   for (const a of b.studio_alerts) {
     const ag = a.age_min == null || a.age_min < 0 ? "?" : a.age_min >= 60 ? `${Math.floor(a.age_min / 60)}h` : `${a.age_min}m`;
     o.push(`studio: ${(a.debrief ? a.text.split("\n")[0] : a.text).replace(/[\t\n]/g, " ")} (${ag}) — then ${a.card === "host-join" ? "accept or reject it" : a.card === "host-update" ? "press Update" : ["self-review", "runaway_unit", "runaway_pause"].includes(a.card) && (a.options ?? []).length >= 2 ? `answer it ${(a.options ?? []).join(" or ")}` : "dismiss it"} on the web board${a.suggestion ? ` ("${a.suggestion}")` : ""}`);
+    for (const l of (a as any).spend_facts?.lines ?? []) o.push(`   ${String(l).replace(/[\t\n]/g, " ")}`);
   }
   if (b.studio_alerts.length) o.push(RULE);
   for (const st of b.studio) {
