@@ -1405,6 +1405,7 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-panel .docs .plan .pl>svg{flex:none}
 .chat-acts{display:flex;flex:none;align-items:center;gap:8px}
 .mbox.chat>.mhd>.btn,.chat-askbtn{flex:none}
+.chat-mctl{display:inline-flex;flex:none;font-weight:400}
 .chat-panelbtn{flex:none}
 .mbox.chat .chat-panelbtn.on{background:var(--blue-bg);border-color:var(--blue);color:var(--blue)}
 .mbox.chat .chat-start{flex:none;color:var(--mut)}
@@ -1717,6 +1718,7 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .kb-open .mbox.chat>.chat-dock{min-height:0}
 /* ...and the chat is compact: no tabs, "Chat ·", agent text or Ask; the title names the role and the folded question is one line. */
 .kb-open .mbox.chat>.chat-tabs,.kb-open .mbox.chat .chat-lead,.kb-open .mbox.chat .chat-sub,.kb-open .mbox.chat .chat-askbtn{display:none}
+.kb-open .mbox.chat .chat-mctl:not(:has(.acts-btn[aria-expanded=true],.modal)){display:none}
 .kb-open .mbox.chat .chat-who-typing{display:inline;flex:none;max-width:60%}
 /* ...the squad name gives way first (the member's name above keeps its width) and the title's empty flex parts, whose gaps
    would keep that room from it, go too. */
@@ -1760,6 +1762,8 @@ html:has(.modal) .modal,html:has(.modal) .toast{visibility:visible}
 .units .u::after{content:"";order:4;flex:1 1 100%;height:0}
 .units .u>:nth-child(n+3):not(.acts){order:5;flex:0 1 auto;min-width:0;max-width:100%;font-size:12px} .units .u>.tier{margin-left:24px}
 .units .u .unit-open,.acts-btn{min-height:44px;min-width:44px}
+.mbox.chat>.mhd:has(.chat-mctl) .chat-lead{display:none}
+.mbox.chat>.mhd:has(.chat-mctl) .chat-who:not(.chat-who-typing){flex:none;max-width:30%}
 .units .u .ulink{min-height:44px;min-width:44px;justify-content:center} .units .u .ulink>span{max-width:9em}
 .ev{grid-template-columns:auto auto minmax(0,1fr);gap:0 10px;padding:6px 12px}
 .ev>.s,.ev.msg>.s{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}
@@ -6114,13 +6118,13 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
       if (e.key !== "Escape" || planOn.current || coveredOn.current || document.querySelector("#ask-dialog")) return;   // the Ask dialog (above) has its own Esc
       e.stopPropagation();
       // Only the topmost layer closes: the unit view and the squad ⋯ menu close themselves, the rest is closed here.
-      if (unitOn.current || document.querySelector(".chat-modal .squad-menu[aria-expanded=true], .chat-ov [aria-haspopup=menu][aria-expanded=true]:not(.plan-menu-btn)")) return;
+      if (unitOn.current || document.querySelector(".chat-modal .squad-menu[aria-expanded=true], .chat-modal .chat-mctl .acts-btn[aria-expanded=true], .chat-ov [aria-haspopup=menu][aria-expanded=true]:not(.plan-menu-btn)")) return;
       const pop = document.querySelector(".chat-status .chat-spop");   // the status bar's panel; its chip may have folded into +N or out of it
       if (pop) { const chip = document.querySelector(".chat-status .chat-chip[aria-expanded=true]"); pop.dispatchEvent(new Event("sbclose", { bubbles: true })); if (chip && chip.focus) chip.focus(); return; }
       if (inboxOn.current) return setInbox(null);
       const inner = document.querySelector(".chat-panel .modal .mclose, .chat-ov .modal .mclose") || document.querySelector(".chat-panel .plan-menu-btn[aria-expanded=true], .chat-ov .plan-menu-btn[aria-expanded=true]");
       if (inner) return inner.click();
-      if (document.querySelector(".chat-ov .modal")) return;   // a window with its own Esc
+      if (document.querySelector(".chat-ov .modal, .chat-mctl .modal")) return;   // a window with its own Esc
       if (menuOn.current) { setMenu(false); if (swBtn.current && swBtn.current.focus) swBtn.current.focus(); return; }   // closes only the member list
       onClose();   // the card behind it keeps its own Esc for the next press
     };
@@ -6645,7 +6649,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           ${menu && html`<div class="chat-menu chat-sqmenu" role="menu" aria-label="Squads">${sqList((e) => html`<button key=${e.key} class=${sqClass(e)} role="menuitemradio" aria-checked=${e === sqHere ? "true" : "false"}
             aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`, termItem, html`<div key="sqhd" class="chat-sqhd" aria-hidden="true">Squads</div>`)}${propList("menuitem")}${startBtn("menuitem")}</div>`}</span>`
         : html`<span class="chat-swlabel" title=${sqTip}>${sqName}</span>`}${topic !== "_studio" && html`<span class=${"chat-sep" + (tabbed ? " chat-who-typing" : "")}> · </span><span class=${"chat-who" + (tabbed ? " chat-who-typing" : "")}>${team ? "Team" : shown.label}</span>`}<span class="mut chat-sub">${!ov && !team && data && data.source === "screen" ? " · screen tail" : ""}</span>${!term && studioOff && studioSt.state !== "no-folder" && !studioSt.restart && html`<${StartStudio} project=${project} st=${studioSt} source="header" />`}${!term && studioSt && studioSt.adopted && studioSt.state === "running" && (full || phone) && html`<span class="chat-acts"><${StudioMenu} st=${studioSt} source="chat" toast=${toast} /></span>`}${squad && (full || phone) && html`<span class="chat-acts"><button type="button" class="btn sm chat-askbtn" title="Ask this squad a question, and read the answers" onClick=${askHere}>Ask${answers > 0 && html`<span class="msg-badge" title="answers you have not seen">${answers}</span>`}</button>${full && !phone && html`<${SquadMenu} key=${project + "/" + topic} s=${squad} noAsk=${true} toast=${toast} onChat=${(c) => openChat({ ...c, focus: true })} onLeave=${onClose} />`}</span>`}`}<span class="sp"></span>${view && !term && termLink(undefined, "sm chat-termlink")}${term && html`<button type="button" class=${"btn sm chat-panelbtn" + (termPanelOn ? " on" : "")} aria-expanded=${termPanelOn ? "true" : "false"}
-        title="The session and End beside the terminal" aria-label=${(termPanelOn ? "Hide" : "Show") + " the session beside the terminal"} onClick=${toggleTermPanel}>◨</button>`}${view && squad && !ov && !term && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title="Units and mail beside the chat" aria-label=${(panelOn ? "Hide" : "Show") + " units and mail beside the chat"} onClick=${togglePanel}>◨</button>`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${icon(full ? "minimize" : "maximize")}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
+        title="The session and End beside the terminal" aria-label=${(termPanelOn ? "Hide" : "Show") + " the session beside the terminal"} onClick=${toggleTermPanel}>◨</button>`}${view && squad && !ov && !term && html`<button type="button" class=${"btn sm chat-panelbtn" + (panelOn ? " on" : "")} aria-expanded=${panelOn ? "true" : "false"} title="Units and mail beside the chat" aria-label=${(panelOn ? "Hide" : "Show") + " units and mail beside the chat"} onClick=${togglePanel}>◨</button>`}${!view && !term && !team && squad && shownMember && html`<span class="chat-mctl" key=${project + "/" + topic + "/" + shownMember.wt}><${MemberActions} s=${squad} m=${shownMember} toast=${toast} /></span>`}${!phone && html`<button type="button" class="btn sm chat-fullbtn" aria-pressed=${full ? "true" : "false"} title=${full ? "Leave full screen" : "Full screen"} aria-label=${full ? "Leave full screen" : "Full screen"} onClick=${toggleFull}>${icon(full ? "minimize" : "maximize")}</button>`}<button class="btn sm mclose" onClick=${onClose}>✕</button></div>
       ${view && html`<nav class="chat-side" aria-label="Squads">${sqList((e) => html`<button key=${e.key} type="button" class=${sqClass(e)} aria-current=${!term && e === sqHere ? "true" : undefined} aria-label=${sqAria(e)} title=${e.tip || e.name} onClick=${() => switchSquad(e)}>${sqMarks(e)}</button>`, termSide, html`<div key="sqhd" class="chat-sqhd"><span>Squads</span>${startBtn()}</div>`)}${propList()}</nav>`}
       ${view && html`<div class="chat-sizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Squad list width" aria-valuenow=${sideW} aria-valuemin="160" aria-valuemax="400" title="Drag to resize; double-click to reset"
         onPointerDown=${sideDown} onPointerMove=${sideMove} onPointerUp=${sideUp} onPointerCancel=${sideUp} onLostPointerCapture=${sideUp} onKeyDown=${sideKey} onDoubleClick=${() => resizeSide(240)}></div>`}
