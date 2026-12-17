@@ -19,15 +19,16 @@ const CHECKS: Record<string, string> = { failing: "checks failing", running: "ch
 const mega = (n: number) => `${Math.floor(n / 1_000_000)}.${Math.floor(n / 100_000) % 10}M`;
 const span = (s: number) => s < 3600 ? `${Math.max(1, Math.round(s / 60))}min` : s < 172800 ? `${(s / 3600).toFixed(1)}h` : `${Math.round(s / 86400)}d`;
 
-// The newest entry of a journal: `- <ISO time> [decision|keep] <text>`, a checkpoint without its id.
+// The newest entry of a journal: `- <ISO time> [decision|keep] <text>`, a checkpoint without its id. The loop's own
+// `checkpoint failed` line is no step of the Builder's.
 function lastStep(path: string): { text: string; at: number } | null {
   let body = "";
   try { body = readFileSync(path, "utf8"); } catch { return null; }
   const lines = body.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     const m = lines[i].match(/^- (\S+) \[\w+\] (.+)$/);
-    if (!m) continue;
-    const text = m[2].replace(/^checkpoint (failed )?\S+: /, (_, failed) => (failed ? "checkpoint failed: " : "")).trim();
+    if (!m || m[2].startsWith("checkpoint failed ")) continue;
+    const text = m[2].replace(/^checkpoint \S+: /, "").trim();
     if (text) return { text, at: Math.floor(Date.parse(m[1]) / 1000) };
   }
   return null;

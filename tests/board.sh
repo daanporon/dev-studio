@@ -1619,6 +1619,7 @@ jt "spend cards: Builder paused for spend is Needs-you with Resume and Keep paus
 jt "spend cards: neither is a loop note" "$TMP/sp.json" '[.loop_notes[] | select(.id | startswith("sweep-unit-"))] | length == 0'
 "$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-tokens.sq.u1-1 >/dev/null
 "$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-stop.sq.u2-1 >/dev/null
+# (The journal ends with the loop's own `checkpoint failed` line, which is no step of the Builder's.)
 # Both cards say where their unit stands, and a squad with a Builder paused for spend says so on its line.
 printf '{"status":"running","members":[{"role":"lead","wt":"wl"},{"role":"builder","wt":"wtSa","suffix":"u1"},{"role":"builder","wt":"wtSb","suffix":"u2"}],"units":[{"slug":"u1","status":"dispatched","builder_wt":"wtSa","pr":"https://github.com/o/r/pull/41"},{"slug":"u2","status":"dispatched","builder_wt":"wtSb"}]}' > "$SD/spq.json"
 jq '.workers += [["wtSa","working","ds-spq",null,60,null,"completed",null],["wtSb","working","ds-spq",null,60,null,"completed",null]]' "$SEED" > "$TMP/seed-sp.json"
@@ -1636,7 +1637,7 @@ spq(){ # [who asked for the pause] [render args...]
 spq_card
 mkdir -p "$DBR/$LBL/journals"
 SPL="$(printf 'x%.0s' {1..230})"
-printf -- '- 2026-01-01T10:00:00Z [decision] an older step — why\n- %s [keep] checkpoint stop-abc123: wrote the parser %s\n' "$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)" "$SPL" > "$DBR/$LBL/journals/spq-builder-u2.md"
+printf -- '- 2026-01-01T10:00:00Z [decision] an older step — why\n- %s [keep] checkpoint stop-abc123: wrote the parser %s\n- 2026-01-02T10:00:00Z [keep] checkpoint failed stop-def456: no checkpoint within 5 minutes\n' "$(date -u -d '-3 hours' +%Y-%m-%dT%H:%M:%SZ)" "$SPL" > "$DBR/$LBL/journals/spq-builder-u2.md"
 spq runaway --json > "$TMP/spq.json"
 SPF='[.needs_you[] | select(.id=="sweep-unit-stop.spq.u2-1")][0].spend_facts'
 jt "spend facts: how far has the stage" "$TMP/spq.json" "$SPF"' | .lines[0] | startswith("How far: building · Builder has run 5.0h · spent 14.2M")'
