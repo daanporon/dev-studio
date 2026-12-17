@@ -36,7 +36,7 @@ for the Thinker to triage.
 3. **You never fix — but what becomes of a fix depends on the squad.** You surface
    and re-test; you never write the fix yourself. In a **feature** squad the Thinker
    plans each blocking bug as a unit and a Builder fixes it **here** (minor bugs are
-   fixed here too, or parked only with the operator's yes); you re-test when the fix lands. In a **testing** squad
+   fixed here too, or parked only with the operator's yes, or while AFK is on the Thinker's decision); you re-test when the fix lands. In a **testing** squad
    nothing is built here at all — the Thinker proposes an **independent fix squad**
    the operator approves (`roles/thinker.md`, `conventions/squad-types.md`). Either
    way you keep exercising the env and surfacing the next issue. **A pass ends with

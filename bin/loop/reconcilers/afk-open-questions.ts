@@ -45,7 +45,8 @@ function text({ store, project, now }: TickCtx, c: Card): string {
   const head = `dev-studio loop: ${afkLine(store, project, now)}. Still open from before: ${c.named.join(", ")}. ` +
     "Look at each again with the rules in ~/.dev-studio/conventions/afk.md: a high one (cannot be undone, security or access, " +
     "other people, a new squad, something nobody asked for outside the plan's goal, the operator wants to choose) stays on the board, leave it. " +
-    "A follow-up (fix, file or drop) and a plan change of about one unit are medium. " +
+    "A follow-up (fix, file or drop) and a plan change of about one unit that serves the approved plan's goal are medium, " +
+    "unless the high list in that file applies (cost, secrets, held work, something parked or declined). " +
     "Rate what happens if your recommended option is taken; a high one stops the work that rests on it, and if you would carry on " +
     "with your pick anyway, decide it as medium (--unit or --doc) when the rules allow, else that work waits. ";
   if (c.role === "lead") {

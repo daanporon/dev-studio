@@ -79,7 +79,7 @@ A stuck Builder or Tester asks the **Lead**, which decides who answers:
 - **routine** → the Lead answers right away;
 - **topic or design** → forwarded to the **Thinker's** inbox;
 - **a real decision, a scope change, or anything stored for later** → **you**, on the board,
-  with options and a recommendation.
+  with options and a recommendation (while you are away, the Thinker decides the small ones: see below the table).
 
 ```mermaid
 flowchart LR
