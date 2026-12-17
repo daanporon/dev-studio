@@ -596,6 +596,33 @@ jt "mermaid flowchart with a node per unit" "$TMP/e.json" "$D | .mermaid | start
 eq "two edges into u3" "$(jq -r "$D | .mermaid" "$TMP/e.json" | grep -c -- '--> nu3$')" "2"
 rm -f "$SD/deps-sq.json"
 
+# Waits outside the squad (ext_deps): a GitHub PR with its state and link as the loop read it, and another squad's
+# unit. Each is a node of the graph with an arrow to the unit, and the Flow card names it under "waiting on other work".
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"open","status":"planned","ext_deps":["acme/app#12"]},{"slug":"both","status":"planned","ext_deps":["acme/app#12","ext-peer/api"]},{"slug":"merged","status":"planned","ext_deps":["acme/app#13"]},{"slug":"closed","status":"planned","ext_deps":["acme/app#14"]},{"slug":"missing","status":"planned","ext_deps":["acme/app#15"]},{"slug":"unread","status":"planned","ext_deps":["acme/app#16"]}]}' > "$SD/ext-sq.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"one","status":"planned","ext_deps":["acme/app#12"]}]}' > "$SD/ext-one.json"
+printf '{"status":"running","type":"feature","members":[],"units":[{"slug":"api","status":"planned"}]}' > "$SD/ext-peer.json"
+jq '.prs = [{"repo":"acme/app","pr":12,"state":"OPEN"},{"repo":"acme/app","pr":13,"state":"MERGED"},{"repo":"acme/app","pr":14,"state":"CLOSED"},{"repo":"acme/app","pr":15,"state":null,"detail":"missing"}]' "$SEED" > "$TMP/seed-ext.json"
+SEED="$TMP/seed-ext.json" board "$LBL" > "$TMP/x.json"
+X='.squads[] | select(.topic=="ext-sq")'
+xu() { jq -r "$X | .units[] | select(.slug==\"$1\") | .state + \" \" + ([.ext_deps[] | .ref + \"=\" + .status] | join(\",\"))" "$TMP/x.json"; }
+eq "an open PR blocks the unit"          "$(xu open)"    "blocked acme/app#12=open"
+eq "a merged PR does not"                "$(xu merged)"  "ready acme/app#13=merged"
+eq "a closed PR blocks"                  "$(xu closed)"  "blocked acme/app#14=closed"
+eq "a missing PR blocks"                 "$(xu missing)" "blocked acme/app#15=missing"
+eq "a PR the loop has not read blocks"   "$(xu unread)"  "blocked acme/app#16=not read yet"
+eq "the waiting unit carries the PR's link, a peer unit has none" "$(jq -c "$X | .units[] | select(.slug==\"both\") | [.ext_deps[].url]" "$TMP/x.json")" '["https://github.com/acme/app/pull/12",null]'
+jq -r "$X | .mermaid" "$TMP/x.json" > "$TMP/x.mmd"
+eq "one graph node for the PR two units wait on" "$(grep -cF '["acme/app#12 · open"]' "$TMP/x.mmd")" "1"
+eq "with an arrow to each of them"       "$(grep -E '^  next_acme_app_12 --> ' "$TMP/x.mmd" | sort | paste -sd, -)" "  next_acme_app_12 --> nboth,  next_acme_app_12 --> nopen"
+eq "another squad's unit is a node with an arrow too" "$(grep -cE '^  next_ext_peer_api(\["ext-peer/api · planned"\]| --> nboth)$' "$TMP/x.mmd")" "2"
+jt "a squad of one unit that waits on a PR has a graph" "$TMP/x.json" '.squads[] | select(.topic=="ext-one") | .mermaid | contains("next_acme_app_12 --> none")'
+xc() { jq -r ".flow.cards[] | select(.squad==\"ext-sq\" and .slug==\"$1\") | .stage + \" | \" + (.group // \"-\") + \" | \" + (.note // \"-\")" "$TMP/x.json"; }
+eq "the Flow card names the PR"          "$(xc open)"    "queued | waiting on other work | waits on acme/app#12"
+eq "and the peer unit next to it"        "$(xc both)"    "queued | waiting on other work | waits on acme/app#12, ext-peer/api"
+eq "a closed PR says so on the card"     "$(xc closed)"  "queued | waiting on other work | waits on acme/app#14 (closed)"
+eq "a merged PR is not on the card"      "$(xc merged | grep -c 'other work\|acme')" "0"
+rm -f "$SD/ext-sq.json" "$SD/ext-one.json" "$SD/ext-peer.json"
+
 # One malformed squad must not blank the board: it shows as broken, the others still render.
 printf '{"status":"running","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/aaa-fine.json"
 printf '{"status":"running","members":[],"units":[{"slug":"u3","status":"planned","deps":[3]},{"slug":"u2","deps":"u1"}]}' > "$SD/zzz-broken.json"

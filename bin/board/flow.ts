@@ -35,7 +35,7 @@ export type FlowUnit = {
   plan_blocked: boolean;                // dep-ready but its plan is not approved
   resuming?: boolean;                   // the unit's Builder is resuming (pause.ts): not paused, it waits for a seat
   paused: boolean;                      // the unit's Builder (or the Lead's hold on a dispatched unit)
-  blocked_by: string[];                 // unmet deps and open ext deps (squad()'s satisfied() rule)
+  blocked_by: string[];                 // unmet deps and open ext deps, a GitHub PR too (squad()'s satisfied() rule)
   deps: string[];                       // its in-squad deps (Queued's since: the last one's unit_done)
   pick: FlowPick | null;                // its Builder's picks row
   question: { id: string | null; since: number | null } | null;   // the open question naming it or its PR
@@ -113,7 +113,7 @@ function queuedGroup(u: FlowUnit): { group: string; note: string | null } {
 function queuedBase(u: FlowUnit): { group: string; note: string | null } {
   if (u.paused) return { group: "held", note: "paused" };
   if (u.hold) return { group: "held", note: withDeps(u.hold_reason || "held", u.blocked_by) };
-  if (u.blocked_by.length) return { group: "waiting on another unit", note: waitsOn(u.blocked_by) };
+  if (u.blocked_by.length) return { group: "waiting on other work", note: waitsOn(u.blocked_by) };
   if (u.plan_blocked) return { group: "held", note: "plan not approved" };
   const p = u.pick, reason = String(p?.reason ?? "");
   if (p && reason === "no account free")
@@ -194,7 +194,7 @@ export function unitStage(u: FlowUnit, t: Times = NO_TIMES, depsDoneAt: number |
   }
   const q = queuedGroup(u);
   // A unit that cannot start has no queue time: only the next-up groups keep their since.
-  const notReady = q.group === "held" || q.group === "waiting on another unit";
+  const notReady = q.group === "held" || q.group === "waiting on other work";
   return { stage: "queued", group: q.group, since: notReady ? null : depsDoneAt, note: q.note, open_pr: false };
 }
 
@@ -269,7 +269,7 @@ export function mergedPerDay(events: FlowEvent[], now: number, days = 30, done =
 }
 
 // Pickup order of the queued cards, per project (U6): waiting for an account (by wait_until, unknown
-// last, then place), waiting for a slot (by place), then units waiting on another unit and held (by place too:
+// last, then place), waiting for a slot (by place), then units waiting on other work and held (by place too:
 // urgent, blocks started, focus, dispatched, most open dependents, units.id), which cannot start and get no
 // position. Every queued unit has a place (board-data.ts placeIn). Sets `queue_pos` on the cards; returns
 // their keys in that order, which `flow.cards` follows for its queued cards. The place comes from slot.ts
@@ -283,7 +283,7 @@ const cmpPlace = (a: number[] | null | undefined, b: number[] | null | undefined
 function queueOrder(cards: { key: string; project: string; stage: Stage; group: string | null; queue_pos: number | null }[], units: FlowUnit[]): string[] {
   const unit = new Map(units.map((u) => [ukey(u.project, u.squad, u.slug), u]));
   const q = cards.filter((c) => c.stage === "queued");
-  const rankOf = (g: string | null) => ["waiting for an account", "waiting for the host", "waiting for a slot", "waiting on another unit", "held"].indexOf(g ?? "");
+  const rankOf = (g: string | null) => ["waiting for an account", "waiting for the host", "waiting for a slot", "waiting on other work", "held"].indexOf(g ?? "");
   const waitOf = (c: { key: string }) => { const p = unit.get(c.key)?.pick; return p?.wait_known === 1 && p.wait_until ? p.wait_until : Infinity; };
   q.sort((a, b) => a.project.localeCompare(b.project) || rankOf(a.group) - rankOf(b.group)
     || (a.group === "waiting for an account" ? waitOf(a) - waitOf(b) || 0 : 0)

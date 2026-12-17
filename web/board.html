@@ -3047,7 +3047,7 @@ function Tile({ label, value, detail, level, on, title, bar, word }) {
 // ---- Flow section (U2): the project-wide stage kanban from board.json's `flow` ----
 const FLOW_STAGES = [["queued", "Queued"], ["building", "Building"], ["pr_open", "PR open"], ["needs_you", "Needs you"], ["merging", "Merging"], ["merged", "Merged"]];
 const FLOW_GROUPS = {
-  queued: ["waiting for the host", "waiting for a slot", "waiting for an account", "waiting on another unit", "held"],
+  queued: ["waiting for the host", "waiting for a slot", "waiting for an account", "waiting on other work", "held"],
   building: ["coding", "reviewing", "fixing findings", "review stopped", "paused"],
   pr_open: ["draft", "checks running", "checks failing", "in review", "blocked", "paused"],
 };
@@ -3118,7 +3118,7 @@ function flowMeta(card, typicalS) {
 }
 // A paused card's why and for how long: "paused by you · 25h".
 const pausedText = (c) => [c.note || "paused", c.paused_s != null ? flowDur(c.paused_s) : null].filter(Boolean).join(" · ");
-const FLOW_LABELS = { "waiting for the host": "for the host", "waiting for a slot": "for a slot", "waiting for an account": "for an account", "waiting on another unit": "on another unit" };
+const FLOW_LABELS = { "waiting for the host": "for the host", "waiting for a slot": "for a slot", "waiting for an account": "for an account", "waiting on other work": "on other work" };
 const ordinal = (n) => { const t = n % 100, o = n % 10; return n + (t >= 11 && t <= 13 ? "th" : o === 1 ? "st" : o === 2 ? "nd" : o === 3 ? "rd" : "th"); };
 const flowGroupLabel = (g) => FLOW_LABELS[g] || g;
 const openPr = (url) => window.open(url, "_blank", "noopener");
@@ -4042,6 +4042,9 @@ function mdToHtml(src, soft, slug, tickets) {
 }
 
 let mermaidP;
+// What a unit waits on outside its squad (ext_deps): another squad's unit, or a GitHub PR (it has a `url`).
+const extDone = (status) => status === "done" || status === "closed-done" || status === "merged";
+const extStuck = (u) => (u.ext_deps || []).find((d) => d.status === "missing" || (d.url && d.status === "closed"));
 function GraphBox({ s, folded }) {   // folded: starts folded and remembers it apart from the board's (the chat's Overview)
   const key = (folded ? "chatgraph:" : "graph:") + s.label + "/" + s.topic;
   const units = s.units || [];
@@ -4089,7 +4092,7 @@ function UnitsBox({ s, flow, toast, onPlan, planOpen, openChat, chatOpen, onUnit
       <span class="tier" title=${u.tier && u.tier.indexOf("hard?") === 0 ? "no tier recorded — read as hard" : (u.tier || "")}>${(u.tier || "").replace(/ ⚠\S+$/, "")}<${Mism} m=${u.builder} /></span>${u.lane && u.lane !== "normal" && html`<span class=${"lane " + u.lane} title=${u.lane === "moved" ? "Lane: moved to normal at " + u.lane_cpu_h + " CPU-h (light_lane_cpu_h " + u.lane_limit_h + ")" + (u.lane_rule ? " · rule: " + u.lane_rule : "") : "Lane: light" + (u.lane_rule ? " (rule: " + u.lane_rule + ")" : "") + " · " + u.lane_cpu_h + " of " + u.lane_limit_h + " CPU-h"}> ${u.lane === "moved" ? "light→normal" : "light"}</span>`}
       <span class="num tok" title=${u.tokens ? tokTip(u.tokens) : ""}>${u.tokens ? "≈" + fmtTok(u.tokens.spent) : ""}${u.review_tokens ? html`<span class="muted" title="its headless review session and sub-agents"> +review ≈${fmtTok(u.review_tokens.spent)}</span>` : ""}</span>
       <span class="num cpuh" title=${u.cpu ? "CPU-hours its Builders used (reaped child processes included) · peak " + (u.cpu.peak_cpu_pct == null ? "?" : Math.round(u.cpu.peak_cpu_pct) + "%") + " CPU · peak " + kbText(u.cpu.peak_rss_kb) + " RAM" : ""}>${cpuH(u.cpu)}</span>
-      <span class=${"ust " + u.state.replace(" ", "")} title=${u.state === "blocked" ? "waiting on: " + [...u.deps, ...(u.ext_deps || []).filter((d) => d.status !== "done" && d.status !== "closed-done").map((d) => d.ref + " (" + d.status + ")")].join(", ") : ""}>${flowLabel(cards.get(s.label + "/" + s.topic + "/" + u.slug)) || u.wait_label || (u.state === "blocked" && (u.deps.length || (u.ext_deps || []).length) ? ((u.ext_deps || []).find((d) => d.status === "missing") ? "blocked · missing " + u.ext_deps.find((d) => d.status === "missing").ref : "blocked · " + (u.deps.length + (u.ext_deps || []).length) + " dep" + (u.deps.length + (u.ext_deps || []).length > 1 ? "s" : "")) : (u.state === "red PR" && u.reasons ? u.state + ": " + u.reasons : u.state))}</span><span><${PrChip} pr=${u.pr} /></span><${UnitActions} s=${s} u=${u} toast=${toast} onDetails=${() => openUnit(u.slug)} /></div>`)}
+      <span class=${"ust " + u.state.replace(" ", "")} title=${u.state === "blocked" ? "waiting on: " + [...u.deps, ...(u.ext_deps || []).filter((d) => !extDone(d.status)).map((d) => d.ref + " (" + d.status + ")")].join(", ") : ""}>${flowLabel(cards.get(s.label + "/" + s.topic + "/" + u.slug)) || u.wait_label || (u.state === "blocked" && (u.deps.length || (u.ext_deps || []).length) ? (extStuck(u) ? "blocked · " + extStuck(u).status + " " + extStuck(u).ref : "blocked · " + (u.deps.length + (u.ext_deps || []).length) + " dep" + (u.deps.length + (u.ext_deps || []).length > 1 ? "s" : "")) : (u.state === "red PR" && u.reasons ? u.state + ": " + u.reasons : u.state))}</span><span><${PrChip} pr=${u.pr} /></span><${UnitActions} s=${s} u=${u} toast=${toast} onDetails=${() => openUnit(u.slug)} /></div>`)}
     ${det && s.units.find((x) => x.slug === det) && html`<${UnitDetails} s=${s} u=${s.units.find((x) => x.slug === det)} toast=${toast} onClose=${() => setDet(null)} onShow=${showCrewRow} onPlan=${onPlan} planOpen=${planOpen} openChat=${openChat} chatOpen=${chatOpen} />`}
         ${s.unit_tokens && s.unit_tokens.spent > 0 && html`<div class="tier" title="price-weighted tokens (cache write ×2 on 1h, ×1.25 on 5m; cache read ×0.05 Opus, ×0.1 other; output ×5; input ×1), review included: the sum of the unit rows above">spent ≈${fmtTok(s.unit_tokens.spent)} over ${s.unit_tokens.units} units (7 days)</div>`}</div>`;
 }
@@ -7033,10 +7036,9 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
   const open = u.state !== "done" && u.state !== "cancelled";
   const units = s.units || [];
   const dep = (slug) => { const d = units.find((x) => x.slug === slug); return { slug, title: d ? unitTitle(d) : slugWords(slug), state: d ? d.state : null }; };
-  const needs = [...(u.deps || []).map(dep), ...(u.ext_deps || []).map((d) => ({ ext: true, slug: d.ref, title: d.ref, state: d.status }))];
+  const needs = [...(u.deps || []).map(dep), ...(u.ext_deps || []).map((d) => ({ ext: true, slug: d.ref, title: d.ref, state: d.status, url: d.url }))];
   const unblocks = (u.dependents || []).map(dep);
-  const isDone = (d) => d.state === "done" || d.state === "closed-done";
-  const depLine = (d) => html`<li key=${d.slug} title=${d.slug}>${isDone(d) ? html`<span class="ok">✓</span> ` : ""}${d.title}${!isDone(d) && d.state ? html` <span class="mut">· ${d.state}</span>` : ""}</li>`;
+  const depLine = (d) => html`<li key=${d.slug} title=${d.slug}>${extDone(d.state) ? html`<span class="ok">✓</span> ` : ""}${d.url ? html`<a href=${d.url} target="_blank" rel="noopener noreferrer">${d.title}</a>` : d.title}${!extDone(d.state) && d.state ? html` <span class="mut">· ${d.state}</span>` : ""}</li>`;
   const b = u.builder, tierName = (u.tier || "").replace(/ ⚠\S+$/, "").split("·")[0].replace(/^std$/, "standard").replace(/↑$/, ""), model = b && b.model_label;
   const planFile = u.plan ? String(u.plan).split("/").pop() : null;
   const planDoc = planFile && (s.plans || []).map((p) => ({ ...p, project: s.label })).find((p) => p.name === planFile);

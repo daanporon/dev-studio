@@ -1,34 +1,14 @@
 // ds units — a squad's units as the squad file has them, or with --ready the slugs
 // `squad-state.sh ready-units` prints: planned, not held, not waiting, every dep satisfied and every
-// ext dep done (in its live squad, or in an archived one: closed-done).
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// ext dep done (loop/squad/ext-ref.ts).
 import { now, open, type Row, type Store } from "../loop/core/store.ts";
 import { parse, print } from "../loop/core/cli.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { slotted } from "../loop/reconcilers/ready.ts";
+import { extDone } from "../loop/squad/ext-ref.ts";
 import { blockingForUnit, entryOf, waiting } from "../loop/messages/questions.ts";
 
 export const help = "<project> <squad> [--ready] — the squad's units (JSON), or the slugs ready to dispatch";
-
-// squad-state.sh ext_status: done in the live squad -> done; else done in an archive of that squad
-// (<label>/archive/<squad>-<ts>.json, matched by .topic or by the file name) -> closed-done.
-function extDone(store: Store, project: string, ref: string): boolean {
-  const i = ref.indexOf("/"), squad = i < 0 ? ref : ref.slice(0, i), slug = i < 0 ? "" : ref.slice(i + 1);
-  const live = store.db.query("SELECT status FROM units WHERE project = ? AND squad = ? AND slug = ?").get(project, squad, slug) as { status: string } | null;
-  if (live?.status === "done") return true;
-  const dir = join(store.root, project, "archive");
-  let files: string[] = [];
-  try { files = readdirSync(dir).filter((f) => f.startsWith(`${squad}-`) && f.endsWith(".json")); } catch { return false; }
-  return files.some((f) => {
-    try {
-      const a = JSON.parse(readFileSync(join(dir, f), "utf8")) as Row;
-      const topic = (a.topic as string) ?? "";
-      const mine = topic === squad || (topic === "" && /^\d{8}-\d{6}\.json$/.test(f.slice(squad.length + 1)));
-      return mine && ((a.units as Row[]) ?? []).some((u) => u.slug === slug && u.status === "done");
-    } catch { return false; }
-  });
-}
 
 export function readyUnits(store: Store, project: string, units: Row[], questions: unknown[] = [], squad = ""): string[] {
   const bySlug = new Map(units.map((u) => [u.slug as string, u]));

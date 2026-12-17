@@ -173,6 +173,40 @@ for (const project of ["p", "pr-project"]) {
     expect(targets(f.store, 30, resolve).repos.has("repo/name")).toBe(false);
   });
 }
+// A started unit whose Lead recorded a wait on a GitHub PR (wait-on --ext-dep).
+const extWait = (...refs: string[]) => {
+  const f = fixture();
+  f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { ext_deps: JSON.stringify(refs), updated_at: 1, observed_at: 1 });
+  const row = (v: Record<string, unknown>) => f.store.upsert("observed_prs", { project: "p", ref: "acme/app#12" }, { pr: 12, repo: "acme/app", observed_at: 1, ...v });
+  const state = () => { dependencyWaits.run(f.ctx()); return projection(f.store, f.target).state; };
+  return { ...f, row, state };
+};
+test("a started unit that waits on a PR is asked about, paused once the PR is read as open, and released on the merge", () => {
+  const f = extWait("acme/app#12");
+  expect(targets(f.store, 10, () => null).ext.has("p|acme/app#12")).toBe(true);
+  expect(targets(f.store, 10, () => null).repos.get("acme/app")?.has("p")).toBe(true);
+  expect(f.state()).toBe("active");                          // not read yet: it may be merged already
+  f.row({ state: "OPEN" }); expect(f.state()).toBe("pausing");
+  expect(projection(f.store, f.target).sources).toMatchObject([{ source: "dependency", remaining: [expect.stringContaining("acme/app#12")] }]);
+  f.row({ state: "CLOSED" }); expect(f.state()).toBe("pausing");
+  f.row({ state: "OPEN" }); expect(f.state()).toBe("pausing");   // reopened
+  f.row({ state: "MERGED" }); expect(f.state()).toBe("active");
+});
+test("a started unit waiting on a PR already merged is never paused; a closed or missing one is", () => {
+  const m = extWait("acme/app#12"); m.row({ state: "MERGED" }); expect(m.state()).toBe("active");
+  const c = extWait("acme/app#12"); c.row({ state: "CLOSED" }); expect(c.state()).toBe("pausing");
+  const n = extWait("acme/app#12"); n.row({ state: null, detail: "missing" }); expect(n.state()).toBe("pausing");
+});
+test("a PR not read yet does not hold back the pause for an unfinished unit, and joins it", () => {
+  const f = extWait("two/peer", "acme/app#12");
+  f.store.upsert("units", { project: "p", squad: "two", slug: "peer" }, { status: "dispatched", updated_at: 1, observed_at: 1 });
+  expect(f.state()).toBe("pausing");
+  expect(f.state()).toBe("pausing");                         // the next tick takes the PR along
+  f.store.upsert("units", { project: "p", squad: "two", slug: "peer" }, { status: "done" });
+  expect(f.state()).toBe("pausing");                         // the PR still counts
+  f.row({ state: "MERGED" }); expect(f.state()).toBe("active");
+});
+
 test("a target with no worktree and an unmatched slug gets no unit, so no unrelated hold shows", () => {
   const f = waitFixture();
   f.store.upsert("units", { project: "p", squad: "one", slug: "other" }, { hold: true, builder_wt: "", updated_at: 1, observed_at: 1 });
