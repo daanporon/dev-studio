@@ -294,6 +294,51 @@ const openTeam: Open = async (p, base) => {
   for (const b of bad) console.log("  chat-team: " + b);
   return !bad.length;
 };
+// Answers in the Team tab: one under its mail (to the right, a smaller robot) and a late one with a quote. Both stay inside the tab, the quote is one line,
+// on a phone the quote and "replied" are 44px high, and each jumps to the other mail, which is outlined and takes the focus.
+const openTeamReplies: Open = async (p, base) => {
+  await p.route("**/api/chat?*", async (r: any) => {
+    const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+    if (!j) return;
+    const crew = j.crew || [];
+    while (crew.length < 2) crew.push({ wt: "wt-made-up-" + crew.length, label: "thinker", role: "thinker", unread: 0, reply_due: 0, reply_at: null });
+    await r.fulfill({ response: res, json: { ...j, crew } });
+  });
+  await p.route("**/api/team?*", async (r: any) => {
+    const noon = Math.floor(new Date().setHours(12, 0, 0, 0) / 1000), who = (role: string) => ({ role, suffix: "", squad: null });
+    const m = (id: number, more: object) => ({ id, at: noon + id * 60, loop: false, from: who("lead"), to: who("thinker"), read_at: null, replied_at: null, state: null, reply_to: null, subject: "Subject " + id, body: "A short body.", ...more });
+    const re = (id: number, to: number) => m(id, { reply_to: to, from: who("thinker"), to: who("lead"), subject: "re: Subject " + to, body: "An answer that is long enough to need a second line on a phone screen." });
+    await r.fulfill({ json: { more: false, mail: [m(1, { replied_at: noon + 360, subject: "A subject that is much too long to fit on the one line of a quote, on a phone and on a laptop" }), m(2, { replied_at: noon + 180 }), re(3, 2), m(4, {}), m(5, {}), re(6, 1)] } });
+  });
+  if (!(await openChat(p))) return false;
+  if (base) return true;
+  await p.waitForTimeout(3500);
+  if (!(await click(p, "#chat-tab-team"))) { console.log("  chat-team-replies: no Team tab"); return false; }
+  await p.waitForTimeout(800);
+  const bad: string[] = await p.evaluate(() => {
+    const bad: string[] = [], log = document.querySelector<HTMLElement>(".chat-team")!, box = log.getBoundingClientRect();
+    const row = (id: number) => document.querySelector<HTMLElement>(`.chat-team [data-mail="${id}"]`);
+    if (log.scrollWidth > log.clientWidth + 1) bad.push("the tab scrolls sideways");
+    for (const id of [1, 2, 3, 4, 5, 6]) {
+      const b = row(id)?.querySelector(".chat-mb")?.getBoundingClientRect();
+      if (!b) bad.push("no bubble for mail " + id);
+      else if (b.left < box.left || b.right > box.right + 1) bad.push("mail " + id + " sticks out of the tab");
+    }
+    if (!row(3)?.classList.contains("kid") || row(3)?.previousElementSibling !== row(2)) bad.push("the answer is not right under its mail");
+    else if (row(3)!.getBoundingClientRect().left < row(2)!.getBoundingClientRect().left + 30) bad.push("the answer is not to the right");
+    if (row(3)?.querySelector(":scope > .robot")?.getBoundingClientRect().width !== 24) bad.push("the answer's robot is not 24px");
+    const t = row(6)?.querySelector<HTMLElement>(".chat-mq > span:last-child");
+    if (!t || getComputedStyle(t).textOverflow !== "ellipsis" || t.scrollWidth <= t.clientWidth || t.getBoundingClientRect().height > 30) bad.push("the quote is not one cut line");
+    if (innerWidth < 500) for (const [n, e] of [["the quote", row(6)?.querySelector("button.chat-mq")], ["replied", row(1)?.querySelector("button.chat-mgo")], ["a late answer's top line", row(6)?.querySelector(".chat-mtop")]] as const)
+      if (!e || e.getBoundingClientRect().height < 43.5) bad.push(n + " is under 44px");
+    return bad;
+  });
+  const landed = (id: number) => p.evaluate((id: number) => { const e = document.querySelector(`.chat-team [data-mail="${id}"]`); return !!e && e.hasAttribute("data-flash") && e.contains(document.activeElement); }, id);
+  if (!(await click(p, '.chat-team [data-mail="6"] button.chat-mq')) || !(await landed(1))) bad.push("the quote does not jump to the answered mail");
+  if (!(await click(p, '.chat-team [data-mail="1"] button.chat-mgo')) || !(await landed(6))) bad.push("replied does not jump to the answer");
+  for (const b of bad) console.log("  chat-team-replies: " + b);
+  return !bad.length;
+};
 // robots-in-chat: the shown member's robot, working or asleep (smaller on a phone), at the bottom of the chat area, outside the scroller
 // and above the divider: in a short chat, a long one at its end or read back, and with the keyboard open. The text ends above it, in a
 // fade the last message stays clear of. Larger and inside the talk in an empty chat; no robot beside a message.
@@ -719,6 +764,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return tabs > 0 && (await click(p, ".chat-sqbtn")) && (await p.locator(".chat-sqmenu .chat-mi .chat-robots .robot svg").count()) > 0;
   } },
   { name: "chat-team", strict: true, open: openTeam },
+  { name: "chat-team-replies", strict: true, open: openTeamReplies },
   { name: "chat-quote", strict: true, open: quoteView(false) },
   { name: "chat-quote-filled", strict: true, open: quoteView(true) },
   { name: "chat-keyboard", strict: true, open: keyboardView(false) },
