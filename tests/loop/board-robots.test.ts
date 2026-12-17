@@ -70,7 +70,7 @@ test("paused stands still, with flat eyes, a straight mouth and the grey two-bar
 test("a message on its way does not wake a paused member's robot", () => {
   const seen: string[] = [];
   const view = new Function("STOP_WHY", "pauseLabel", "html", "crewDotView",
-    `${page.slice(dotFrom, dotTo)}\n${page.slice(from, to).replace("ROBOT.svg(m.role, st)", "(seen(st), '')")}\nreturn robotView;`
+    `${page.slice(dotFrom, dotTo)}\n${page.slice(from, to).replace("ROBOT.svg(role, st)", "(seen(st), '')")}\nreturn robotView;`
       .replace('"use strict";', ""));
   (globalThis as any).seen = (st: string) => seen.push(st);
   try {
