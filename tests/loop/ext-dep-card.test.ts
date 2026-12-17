@@ -3,15 +3,19 @@
 // bin/loop/reconcilers/ready.ts); it closes when the ref resolves or is dropped. The PR cases run the GitHub
 // observer's targets() too, because a PR nobody asks about again can never release its unit.
 import { afterEach, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { open, type Store } from "../../bin/loop/core/store.ts";
+import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
-import { alertId } from "../../bin/loop/core/actuator.ts";
-import { extDepCards } from "../../bin/loop/reconcilers/ready.ts";
+import { alertId, type Exec } from "../../bin/loop/core/actuator.ts";
+import type { Action } from "../../bin/loop/core/plugins.ts";
+import fulfiller from "../../bin/loop/fulfil/alert.ts";
+import { dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
+import { extDepCards, ready } from "../../bin/loop/reconcilers/ready.ts";
+import { cardPlace } from "../../bin/board/card-place.ts";
 import { alias, apply, poll, targets, type Gh } from "../../bin/loop/observers/github.ts";
-import { extDone, extProblem, parseExtRef, prRefUrl } from "../../bin/loop/squad/ext-ref.ts";
+import { extDone, extProblem, parseExtRef, prRefUrl, TICKET_KIND } from "../../bin/loop/squad/ext-ref.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const SUBJECT = "extdep.missing|demo/u11-card";
@@ -208,5 +212,78 @@ describe("a unit that waits on a GitHub PR", () => {
     expect(title(cards[0])).toBe("demo/u11-card waits on work that will not finish");
     expect(text(cards[0])).toContain("nope/u1-x, which no squad has");
     expect(text(cards[0])).toContain("acme/app#12, which was closed without merging");
+  });
+});
+
+// The real path: the reconciler's own action through the alert fulfiller into alerts.json, then the
+// alerts reconciler's drop pass over that stored card.
+describe("a card ready.ts raises stays until ready.ts clears it", () => {
+  const T = 1_800_000_000, HOUR = 3600;
+  async function file(s: Store, a: Action): Promise<Row> {
+    expect((await fulfiller.exec({ ...a, member: null } as never, { store: s } as unknown as Exec)).done).toBe(true);
+    const card = (JSON.parse(readFileSync(join(s.root, "fx", "alerts.json"), "utf8")).alerts as Row[]).at(-1)!;
+    s.upsert("observed_alerts", { project: "fx", id: String(card.id) }, { doc: JSON.stringify({ ...card, asker: "sweep", since: new Date(T * 1000).toISOString() }), observed_at: T });
+    settle(s, a.subject, "alert", a.episode);
+    return card;
+  }
+  const dropped = (s: Store, id: unknown, now: number) =>
+    dropAlerts({ store: s, project: "fx", now } as never).filter((a) => (a.payload as Row).id === id).map((a) => String((a.payload as Row).why));
+
+  test.each(["nope/u1-x", "acme/app#12"])("ext_dep_missing for %s: under Needs you at once, kept at +25h and +30d, cleared once the wait is dropped", async (ref) => {
+    const s = setup();
+    s.db.run("UPDATE units SET ext_deps = ? WHERE slug = 'u11-card'", [JSON.stringify([ref])]);
+    s.upsert("observed_prs", { project: "fx", ref: "acme/app#12" }, { state: "CLOSED", observed_at: T });
+    const card = await file(s, extDepCards(s, "fx", T)[0]);
+    expect(card.kind).toBe("ext_dep_missing");
+    expect(cardPlace(card, T)).toBe("needs");
+    for (const after of [25 * HOUR, 30 * 24 * HOUR]) {
+      expect(dropped(s, card.id, T + after)).toEqual([]);
+      expect(extDepCards(s, "fx", T + after)).toEqual([]);
+    }
+    s.db.run("UPDATE units SET ext_deps = '[]' WHERE slug = 'u11-card'");
+    expect(extDepCards(s, "fx", T + 26 * HOUR).map((a) => [a.kind, (a.payload as Row).id])).toEqual([["alert-clear", card.id]]);
+  });
+
+  test("plan_unapproved: still a loop note, kept at +25h", async () => {
+    const s = setup();
+    const card = await file(s, { project: "fx", squad: "demo", subject: "plan.unapproved|demo/p.md", kind: "alert", episode: `e@${T}`, payload: { title: "t", text: "t", card: "plan_unapproved" } } as never);
+    expect(card.kind).toBe("plan_unapproved");
+    expect(cardPlace(card, T)).toBe("note");
+    expect(dropped(s, card.id, T + 25 * HOUR)).toEqual([]);
+    // ready.ts no longer holds a unit for that plan: it clears the card itself.
+    const clears = ready({ store: s, project: "fx", now: T + 26 * HOUR } as never).filter((a) => a.kind === "alert-clear" && a.subject === "plan.unapproved|demo/p.md");
+    expect(clears.length).toBe(1);
+  });
+
+  test("an archived squad's card still goes", async () => {
+    const s = setup();
+    const card = await file(s, extDepCards(s, "fx", T)[0]);
+    s.db.run("UPDATE squads SET status = 'closed' WHERE project = 'fx' AND topic = 'demo'");
+    expect(dropped(s, card.id, T + HOUR)).toEqual(["its squad was archived"]);
+  });
+});
+
+describe("the card's advice fits the reason", () => {
+  const T = 1_800_000_000;
+  const PR = "acme/app#12", PR2 = "acme/app#13", TICKET = "linear:ABC-12";
+  const card = (refs: Record<string, string>) => {
+    const s = setup();
+    s.db.run("UPDATE units SET ext_deps = ? WHERE slug = 'u11-card'", [JSON.stringify(Object.keys(refs))]);
+    for (const [ref, state] of Object.entries(refs)) {
+      if (ref === TICKET) s.upsert("episodes", { project: "", subject: ref, kind: TICKET_KIND }, { episode_key: "k", result: JSON.stringify({ state }), started_at: T, source: "loop", observed_at: T });
+      else s.upsert("observed_prs", { project: "fx", ref }, state === "missing" ? { detail: "missing", gone_at: T, observed_at: T } : { state, observed_at: T });
+    }
+    return text(extDepCards(s, "fx", T)[0]);
+  };
+  test.each([
+    ["closed PR", { [PR]: "CLOSED" }, "Reopen and merge the PR, name the right one"],
+    ["PR not found", { [PR]: "missing" }, "Name the right PR"],
+    ["cancelled ticket", { [TICKET]: "cancelled" }, "Reopen and complete the ticket, name the right one"],
+    ["ticket not found", { [TICKET]: "missing" }, "Name the right ticket"],
+    ["PR and ticket not found", { [PR]: "missing", [TICKET]: "missing" }, "Name the right refs"],
+    ["closed PR and cancelled ticket", { [PR]: "CLOSED", [TICKET]: "cancelled" }, "Reopen and finish them, name the right ones"],
+    ["closed PR and a PR not found", { [PR]: "CLOSED", [PR2]: "missing" }, "Reopen and finish what was closed or cancelled, name the right ref for what is not found"],
+  ])("%s", (_n, refs, advice) => {
+    expect(card(refs as Record<string, string>)).toContain(`. ${advice} (squad-state add-ext-dep) or drop it`);
   });
 });
