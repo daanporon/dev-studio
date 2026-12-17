@@ -911,7 +911,8 @@ function main(argv: string[]): void {
         else pos.push(a[i]);
       }
       if (pos.length > 1) usage();
-      const deps = unique([...pos.map((p) => parseExtRef(p, bareTicketService(b, file))?.text ?? p), ...refs]);
+      const service = pos.length ? bareTicketService(b, file) : undefined;
+      const deps = unique([...pos.map((p) => parseExtRef(p, service)?.text ?? p), ...refs]);
       if (!deps.length) usage();
       if (cmd === "wait-on" && !why.trim()) die(2, "squad-state: wait-on requires --why <text>");
       // A PR or ticket the loop has not read yet is taken; one that is not found can still be dropped.
