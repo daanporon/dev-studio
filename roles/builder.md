@@ -57,8 +57,8 @@ never a plan unit number.
   What the repo's rules say your PR must fix (say, a small defect in a file it touches) is
   inside your unit: fix it.
 - **Parking work for later or outside the squad, and any scope change,** needs the operator's
-  yes on the board first. Your Lead gets it (`conventions/escalation.md`, "Ask the operator
-  before parking work or changing scope").
+  yes on the board first, or while AFK is on your Thinker's decision. Your Lead gets it
+  (`conventions/escalation.md`, "Ask the operator before parking work or changing scope").
 - **A unit that looks too big for one PR is not refused.** Do not end it as "not done, scope
   too large": that closes your dispatch and leaves the unit idle. Propose a split with
   `orch.sh ask` (what goes in each part, in what order) and start on the first part while you wait.

@@ -82,7 +82,8 @@ what each squad did.\
 
 **Safe by default**\
 A scope change, parking work, closing a squad, or anything about cost, secrets or
-access is never a squad's call alone, even on `lfg`. In Claude role worktrees that
+access is never a squad's call alone, even on `lfg` (while you are
+[away](docs/USAGE.md#say-you-are-away), a Thinker decides follow-ups and small plan changes). In Claude role worktrees that
 `/ds-update` has armed, a guard hook blocks broad process kills. `ds doctor` checks a host.\
 → [Autonomy](docs/settings.md#autonomy-checkpoints-vs-fire-and-forget) ·
 [`ds doctor`](docs/USAGE.md#is-this-host-ready-ds-doctor)

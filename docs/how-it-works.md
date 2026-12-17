@@ -79,7 +79,7 @@ A stuck Builder or Tester asks the **Lead**, which decides who answers:
 - **routine** → the Lead answers right away;
 - **topic or design** → forwarded to the **Thinker's** inbox;
 - **a real decision, a scope change, or anything stored for later** → **you**, on the board,
-  with options and a recommendation.
+  with options and a recommendation (while you are away, the Thinker decides the small ones: see below the table).
 
 ```mermaid
 flowchart LR
@@ -109,6 +109,9 @@ never answers, a "Squad at rest: Lead did not answer" card goes to you.
 | Unit order and which units run in parallel | Whether a borderline change is worth testing |
 | Up to two fix and retest rounds on blocking bugs | A blocking bug still open after two rounds |
 | Nudging or restarting a stuck Builder | Closing the squad |
+
+While you are [away](USAGE.md#say-you-are-away), the Thinker also decides two things from the right column itself: what
+happens to a follow-up (fix, file or drop) and a plan change of about one unit. You see each in the list and can change it.
 
 ## Models and accounts
 

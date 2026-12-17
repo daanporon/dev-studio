@@ -46,7 +46,7 @@ It writes the cancellation and the Builder's `gone` wish. Any role can also use
 `squad-state.sh <state> cancel-unit <slug> --into … --why …` directly.
 
 Cancelling a unit is a scope change: operator's yes first, unless the operator directed it
-(`conventions/escalation.md`).
+(`conventions/escalation.md`) or the Thinker decided the cut while AFK is on (`conventions/afk.md`).
 
 After a cancel the loop closes all the unit's Builder terminals on its next tick, busy or idle, deletes
 the worktree including uncommitted changes, and closes the unit's open PR unmerged unless `--into` names
