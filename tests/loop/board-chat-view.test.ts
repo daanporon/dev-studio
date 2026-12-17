@@ -114,7 +114,8 @@ import { mount } from "./board-mount";
 
 const root = join(import.meta.dir, "../..");
 const empty = JSON.parse(readFileSync(join(root, "tests/fixtures/board-empty.json"), "utf8"));
-const now = Math.floor(Date.now() / 1000);
+// Noon yesterday, not the real clock: the turns are `now - N`, and a midnight between two of them adds a day line that splits a group.
+const now = Math.floor(new Date().setHours(12, 0, 0, 0) / 1000) - 86400;
 const board = {
   ...empty, project: "fixture", page_version: "v1", as_of: { accounts: now },
   squads: [{
