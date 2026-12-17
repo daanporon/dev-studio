@@ -5182,14 +5182,14 @@ const chatWithQuote = (card, text) => (card ? card + "\n\n" + text : text);
 function chatParts(text) {
   const out = [];
   for (const line of String(text ?? "").split("\n")) {
-    const k = /^>/.test(line) ? "q" : "t", last = out[out.length - 1], v = k === "q" ? line.replace(/^> ?/, "") : line;
+    const k = /^>(?: |$)/.test(line) ? "q" : "t", last = out[out.length - 1], v = k === "q" ? line.replace(/^> ?/, "") : line;
     if (last && k in last) last[k] += "\n" + v; else out.push({ [k]: v });
   }
   return out.map((p) => ("q" in p ? p : { t: p.t.replace(/^(?:[ \t]*\n)+/, "").replace(/\s+$/, "") })).filter((p) => "q" in p || p.t);
 }
 // A message's leading quote lines and what follows them: [card, rest], card "" when it does not start with a quote.
 function chatLeadQuote(text) {
-  const m = /^>[^\n]*(?:\n>[^\n]*)*/.exec(String(text ?? ""));
+  const m = /^>(?: [^\n]*)?(?=\n|$)(?:\n>(?: [^\n]*)?(?=\n|$))*/.exec(String(text ?? ""));
   return m ? [m[0], text.slice(m[0].length).replace(/^(?:[ \t]*\n)+/, "")] : ["", text];
 }
 // The text a Quote takes from a selection in a reply. The selection's own string has no bullets or numbers, so one that
@@ -5226,7 +5226,8 @@ function chatSelText(sel, root) {
       return;
     }
     const block = /^(p|pre|blockquote|h[1-6]|ul|ol|table|tr|div|hr)$/.test(tag), nested = /^(ul|ol)$/.test(tag) && depth > 0;
-    if (block) gap(nested || tag === "tr" || (depth > 0 && tag === "p") ? "\n" : "\n\n");
+    // Not right after an item's marker: an item of a loose list starts with a <p>.
+    if (block && !(depth > 0 && /(?:^|\n) *(?:-|\d+\.) $/.test(out))) gap(nested || tag === "tr" || (depth > 0 && tag === "p") ? "\n" : "\n\n");
     for (const c of n.childNodes) walk(c, depth);
     if (block) gap(nested || tag === "tr" || depth > 0 ? "\n" : "\n\n");
   };

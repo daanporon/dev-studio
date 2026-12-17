@@ -210,6 +210,29 @@ test("a sent message shows its quote as a quote block with markdown, and the ope
   } finally { await t.w.happyDOM.close(); }
 });
 
+test("a message that starts with >= is the operator's words, not a quote", async () => {
+  const t = await open({ ...chat, turns: [{ role: "user", from: "operator", text: ">=3 retries is too many", at: now - 50 }] });
+  try {
+    const b = await t.until(() => t.doc.querySelector(".chat-turn.op .bubble"));
+    expect(t.doc.querySelectorAll(".chat-qb").length).toBe(0);
+    expect(b.textContent).toContain(">=3 retries is too many");
+  } finally { await t.w.happyDOM.close(); }
+});
+
+for (const [name, end, want] of [["keeps its bullets", 0, "> - build it\n> - test it"], ["quotes just the words from inside one item", 5, "> build"]] as const) test("a list with blank lines between items " + name, async () => {
+  const t = await open({ ...chat, turns: [{ role: "assistant", text: "- build it\n\n- test it", at: now - 50 }] });
+  try {
+    const li = [...t.doc.querySelectorAll(".chat-turn.agent .md li")] as any[];
+    expect(li.map((x) => x.querySelectorAll("p").length)).toEqual([1, 1]);
+    const a = li[0].querySelector("p").firstChild, z = end ? a : li[1].querySelector("p").firstChild;
+    const s = t.doc.getSelection(), g = t.doc.createRange();
+    g.setStart(a, 0); g.setEnd(z, end || z.nodeValue.length); s.removeAllRanges(); s.addRange(g);
+    t.doc.dispatchEvent(new t.w.Event("selectionchange"));
+    await t.click(await t.until(() => t.quote()));
+    expect(await t.send()).toBe(want);
+  } finally { await t.w.happyDOM.close(); }
+});
+
 test("HTML in a quote stays text", async () => {
   const t = await open({ ...chat, turns: [{ role: "user", from: "operator", text: '> <img src=x onerror="window.pwn=1"> <script>window.pwn=1</script>\n\nlook', at: now - 50 }] });
   try {
