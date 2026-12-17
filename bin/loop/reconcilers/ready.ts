@@ -30,7 +30,7 @@ import { queue, slot } from "../capacity/slot.ts";
 import { liveSquads } from "./liveness.ts";
 import { blockingForUnit, entryOf, waiting } from "../messages/questions.ts";
 import { settleWithdrawn, withdrawRefused } from "../squad/queued-builder.ts";
-import { extDone, extProblem, parseExtRef } from "../squad/ext-ref.ts";
+import { extDone, extProblem, parseExtRef, ticketInfo, ticketRow } from "../squad/ext-ref.ts";
 import { approvedPlans, canonPath, planQuestionId, planQuestions } from "../squad/plan-approved.ts";
 
 type Unit = { id: number; slug: string; status: string | null; deps: string | null; ext_deps: string | null; hold: number | null;
@@ -151,9 +151,10 @@ function noteUnapproved(store: Store, project: string, topic: string, u: Unit, n
 }
 
 // U46: a ref in a unit's ext_deps that will not get done by itself raises one Studio card per unit: a unit no
-// squad has (live, or done in an archive), a PR GitHub does not find, or one closed without merging. It closes
-// when every such ref resolves (the PR is reopened or merged), the ref is dropped (drop-ext-dep), or the unit
-// no longer waits. A PR the loop has not read yet raises nothing. The card is the unit's, not the tick's.
+// squad has (live, or done in an archive), a PR GitHub does not find or one closed without merging, a ticket that
+// is not found or was cancelled, and a ticket the loop cannot read (no key, or three failed reads in a row). It
+// closes when every such ref resolves (the PR is reopened or merged), the ref is dropped (drop-ext-dep), or the unit
+// no longer waits. A PR or ticket the loop has not read yet raises nothing. The card is the unit's, not the tick's.
 const EXT_CARD = "extdep.missing|";
 type Card = { squad: string; key: string; payload: Record<string, unknown> };
 
@@ -175,6 +176,19 @@ function cards(store: Store, project: string, prefix: string, want: Map<string, 
   return actions;
 }
 
+// How a card names a PR or ticket that will not get done by itself.
+function extSays(store: Store, ref: string, kind: string, why: string): string {
+  if (kind === "pr") return why === "closed" ? `${ref}, which was closed without merging` : `${ref}, which GitHub does not find (it does not exist, or this host cannot read the repo)`;
+  if (why === "cancelled") return `${ref}, which was cancelled`;
+  if (why === "no key") return `${ref}, which this host cannot read: ${ticketInfo(ticketRow(store, ref)).error}`;
+  if (why === "unreadable") { const i = ticketInfo(ticketRow(store, ref)); return `${ref}, which the loop could not read ${i.fails} times in a row: ${i.error}`; }
+  return `${ref}, which is not found (it does not exist, or this host's key cannot see it)`;
+}
+function extWhat(kind: string, why: string): string {
+  if (kind === "pr") return why === "closed" ? "a PR that was closed without merging" : "a PR that GitHub does not find";
+  return why === "cancelled" ? "a ticket that was cancelled" : why === "missing" ? "a ticket that is not found" : "a ticket the loop cannot read";
+}
+
 export function extDepCards(store: Store, project: string, now = 0): Action[] {
   const want = new Map<string, Card>();
   const rows = store.db.query(`SELECT squad, slug, status, ext_deps FROM units u WHERE project = ? AND ext_deps IS NOT NULL AND ext_deps != '[]'
@@ -184,17 +198,20 @@ export function extDepCards(store: Store, project: string, now = 0): Action[] {
     const status = String(u.status);
     if (status !== "planned" && status !== "dispatched") continue;
     const bad = list(u.ext_deps as string | null).flatMap((ref) => {
-      const why = extProblem(store, project, ref), pr = parseExtRef(ref)?.kind === "pr";
-      return why && (pr || status === "planned") ? [{ ref, why, pr }] : [];
+      const why = extProblem(store, project, ref), kind = parseExtRef(ref)?.kind ?? "unit";
+      // Another squad's unit counts for a planned unit only; a PR or a ticket for a started one too.
+      return why && (kind !== "unit" || status === "planned") ? [{ ref, why, kind }] : [];
     });
     if (!bad.length) continue;
-    const prs = bad.filter((b) => b.pr), refs = bad.filter((b) => !b.pr).map((b) => b.ref);
-    const says = [...(refs.length ? [`${refs.join(", ")}, which no squad has`] : []),
-      ...prs.map((b) => (b.why === "closed" ? `${b.ref}, which was closed without merging` : `${b.ref}, which GitHub does not find (it does not exist, or this host cannot read the repo)`))];
-    const what = !prs.length ? "a unit that does not exist" : bad.length > 1 ? "work that will not finish" : prs[0].why === "closed" ? "a PR that was closed without merging" : "a PR that GitHub does not find";
-    want.set(`${EXT_CARD}${u.squad}/${u.slug}`, { squad: String(u.squad), key: bad.map((b) => (b.pr ? `${b.ref}:${b.why}` : b.ref)).join(","), payload: {
+    const outside = bad.filter((b) => b.kind !== "unit"), refs = bad.filter((b) => b.kind === "unit").map((b) => b.ref);
+    const says = [...(refs.length ? [`${refs.join(", ")}, which no squad has`] : []), ...outside.map((b) => extSays(store, b.ref, b.kind, b.why))];
+    const what = !outside.length ? "a unit that does not exist" : bad.length > 1 ? "work that will not finish" : extWhat(outside[0].kind, outside[0].why);
+    const fix = outside.some((b) => b.why === "no key" || b.why === "unreadable") ? "Make the ticket readable from this host, name another one"
+      : !outside.length ? "Fix the ref" : outside.every((b) => b.kind === "pr") ? "Reopen and merge the PR, name the right one"
+      : outside.every((b) => b.kind === "ticket") ? "Reopen and complete the ticket, name the right one" : "Reopen and finish them, name the right ones";
+    want.set(`${EXT_CARD}${u.squad}/${u.slug}`, { squad: String(u.squad), key: bad.map((b) => (b.kind !== "unit" ? `${b.ref}:${b.why}` : b.ref)).join(","), payload: {
       title: `${u.squad}/${u.slug} waits on ${what}`, unit: u.slug,
-      text: `${u.slug} (${u.squad}) waits on ${says.join("; and on ")}. ${prs.length ? "Reopen and merge the PR, name the right one" : "Fix the ref"} (squad-state add-ext-dep) or drop it (drop-ext-dep ${u.slug} <ref>); the unit ${status === "planned" ? "starts" : "goes on"} once its refs are done.`, card: "ext_dep_missing" } });
+      text: `${u.slug} (${u.squad}) waits on ${says.join("; and on ")}. ${fix} (squad-state add-ext-dep) or drop it (drop-ext-dep ${u.slug} <ref>); the unit ${status === "planned" ? "starts" : "goes on"} once its refs are done.`, card: "ext_dep_missing" } });
   }
   return cards(store, project, EXT_CARD, want, now);
 }

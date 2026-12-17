@@ -125,10 +125,10 @@ Carries only the gaps Orca leaves:
   unlock room (its seats − 1 − its live seats whose unit has open dependents), so the last seat of
   each lane still goes oldest first. `off` gives the oldest-first order back.
 
-- `units[].wait_on` — a started unit that waits on another unit or a GitHub PR: `squad-state.sh <file> wait-on
-  <slug> <dep-slug> [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>] --why "<text>"` adds the dep to `deps` (or
+- `units[].wait_on` — a started unit that waits on another unit, a GitHub PR or a ticket: `squad-state.sh <file> wait-on
+  <slug> <dep-slug> [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>|<ticket id>] --why "<text>"` adds the dep to `deps` (or
   `ext_deps`) and records dep -> why here; refused for a done/cancelled/unknown unit, a dep on
-  itself, a cycle or a PR GitHub does not find; running it again changes nothing. A plan line ending `— blocks: U109[, U105]`
+  itself, a cycle or a PR or ticket that was read as not found; running it again changes nothing. A plan line ending `— blocks: U109[, U105]`
   runs it for each named unit at `register-plan` (all-or-nothing; a re-run keeps those deps).
   The loop's `dependency-waits` reconciler gives a `dispatched` unit with an unmet dep a
   dependency pause on its Builder (`by wait-on`), unless that Builder has a pause already; the
@@ -144,7 +144,7 @@ Carries only the gaps Orca leaves:
   pending in the loop (`bin/loop/fulfil/pending.ts`, which clears any old value), and starting
   the Builder clears it.
 - `units[].ext_deps` — what this unit waits on outside its squad: `"<squad>/<unit>"` for another squad's unit
-  (same label) or `"<owner>/<repo>#<n>"` for a GitHub PR (below). `ready-units` holds the unit until each is `done` in the sibling squad
+  (same label), `"<owner>/<repo>#<n>"` for a GitHub PR or `"<service>:<ID>"` for a ticket (both below). `ready-units` holds the unit until each is `done` in the sibling squad
   state or its `archive/<squad>-*.json`; a missing squad or unit blocks fail-closed until
   the Lead drops it (`drop-ext-dep`). The board resolves each to
   `done|dispatched|planned|closed-done|missing`. An ext dep on a sibling squad's
@@ -155,6 +155,10 @@ Carries only the gaps Orca leaves:
   ends the wait. `closed` (without merging) and `missing` (GitHub does not find the PR or the repo) raise one
   card with the unit, the ref and the reason; the loop keeps asking about the PR, so one that is reopened and
   merged still releases the unit. A state file no loop serves always reads `not read yet`.
+  **A ticket** may be given as its id (`ABC-12`: the project's `tracker`, or Linear) or its URL, and is stored as
+  `linear:ABC-12`. The loop reads it every 10 minutes and it resolves to `completed|open|cancelled|missing|not read yet`;
+  only `completed` ends the wait, for good. `cancelled`, `missing`, a host with no key for the service and three failed
+  reads in a row raise the same card. A failed read keeps the last state.
 - `units[].status: cancelled` — the unit's work folded elsewhere or was dropped
   (`cancel-unit`: a Lead always goes through `close-role.sh --cancel` and never calls
   `cancel-unit` directly; the board's cancel has the loop run it). The loop never restarts, retires, or questions it; `ready-units`

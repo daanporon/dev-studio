@@ -11,7 +11,7 @@ import { join } from "node:path";
 import type { Row } from "../../bin/loop/core/store.ts";
 import { tempRoot } from "./temp-roots.ts";
 import { linear } from "../../bin/tracker/linear.ts";
-import { sourceFor, type ReadArgs, type WatchEvent } from "../../bin/tracker/source.ts";
+import { sourceFor, TICKET_SERVICES, type ReadArgs, type WatchEvent } from "../../bin/tracker/source.ts";
 
 const KEY = "lin_api_testkeyCCCCCCCCCCCCCCCCCCCCCCCC";
 const T = 1_800_000_000, SINCE = T - 600;
@@ -231,5 +231,56 @@ describe("linear read()", () => {
     expect(r.ok).toBe(true);
     const batches = sent.filter((s) => s.query.includes("$i0"));
     expect(batches.map((b) => Object.keys(b.variables).length)).toEqual([20, 5]);
+  });
+});
+
+// What a unit that waits on a ticket reads (TicketService): the four states, Linear's URLs and its key.
+describe("linear ticket states", () => {
+  const TYPES: Record<string, string> = { "PRD-1": "completed", "PRD-2": "started", "PRD-3": "canceled", "PRD-4": "duplicate", "PRD-5": "triage" };
+  const notFound = { errors: [{ message: "Entity not found: Issue" }] };
+  const one = (id: string) => ({ url: URL_OF(id), state: { type: TYPES[id] } });
+  const answer = (q: string, v: Row) => {
+    if (q.includes("$id:")) return TYPES[String(v.id)] ? { data: { issue: one(String(v.id)) } } : notFound;
+    const ids = Object.values(v).map(String);
+    return ids.every((id) => TYPES[id]) ? { data: Object.fromEntries(ids.map((id, i) => [`t${i}`, one(id)])) } : notFound;
+  };
+  const service = (a: Answer, sent: Sent[] = []) => TICKET_SERVICES.linear({ keyFile: keyFile(), fetch: fakeFetch(a, sent) });
+
+  test("completed, started, cancelled and duplicate come back as the loop's states, in one query", async () => {
+    const sent: Sent[] = [];
+    expect(await service(answer, sent).states(Object.keys(TYPES))).toEqual({ ok: true, tickets: {
+      "PRD-1": { state: "completed", url: URL_OF("PRD-1") }, "PRD-2": { state: "open", url: URL_OF("PRD-2") },
+      "PRD-3": { state: "cancelled", url: URL_OF("PRD-3") }, "PRD-4": { state: "cancelled", url: URL_OF("PRD-4") },
+      "PRD-5": { state: "open", url: URL_OF("PRD-5") },
+    } });
+    expect(sent.length).toBe(1);
+    expect(sent.every((q) => !/mutation/.test(q.query))).toBe(true);
+  });
+
+  test("one unknown ticket beside a known one: it is missing and the other is still read", async () => {
+    expect(await service(answer).states(["PRD-999", "PRD-1"])).toEqual({ ok: true, tickets: {
+      "PRD-999": { state: "missing", url: null }, "PRD-1": { state: "completed", url: URL_OF("PRD-1") },
+    } });
+  });
+
+  test("a failed read is an error, never a state", async () => {
+    const r = await service(() => new Response("boom", { status: 500 })).states(["PRD-1"]);
+    expect(r.ok).toBe(false);
+    const other = await service((q) => (q.includes("$id:") ? { errors: [{ message: "rate limited" }] } : notFound)).states(["PRD-1"]);
+    expect(other).toEqual({ ok: false, error: expect.stringContaining("rate limited") });
+  });
+
+  test("no key is a problem that names the file and makes no call", () => {
+    const file = join(tempRoot("zzticket-nokey-"), "linear-key");
+    const sent: Sent[] = [];
+    expect(TICKET_SERVICES.linear({ keyFile: file, fetch: fakeFetch(answer, sent) }).keyProblem()).toContain(file);
+    expect(service(answer).keyProblem()).toBeNull();
+    expect(sent.length).toBe(0);
+  });
+
+  test("a ticket URL names its ticket; any other URL names none", () => {
+    const svc = service(answer);
+    for (const u of [URL_OF("PRD-12"), `${URL_OF("PRD-12")}/fix-the-export`, `${URL_OF("prd-12")}/fix#comment-1`]) expect([u, svc.idFromUrl(u)]).toEqual([u, "PRD-12"]);
+    for (const u of ["https://linear.app/example/project/x", "https://example.com/a/issue/PRD-12", "http://linear.app/a/issue/PRD-12", "PRD-12"]) expect([u, svc.idFromUrl(u)]).toEqual([u, null]);
   });
 });

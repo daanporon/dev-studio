@@ -1,5 +1,6 @@
 import { blockingForUnit, entryOf, waiting } from "../messages/questions.ts";
 import type { Prerequisite, Target } from "./pause.ts";
+import { ticketStatus } from "../squad/ext-ref.ts";
 import type { Row, Store } from "../core/store.ts";
 import { basename } from "node:path";
 import { approvedPlans } from "../squad/plan-approved.ts";
@@ -38,6 +39,10 @@ export function dependencyReasons(store: Store, t: Target, refs: Prerequisite[])
   for (const p of refs) {
     if (p.kind === "plan") {
       if (!planApprovedNow(store, p)) reasons.push(`plan not approved: ${basename(p.plan)}`);
+      continue;
+    }
+    if (p.kind === "ticket") {
+      if (ticketStatus(store, p.ref) !== "completed") reasons.push(`prerequisite unresolved: ${p.ref}`);
       continue;
     }
     const row = p.kind === "unit" ? store.get("units", { project: p.project, squad: p.squad, slug: p.slug })

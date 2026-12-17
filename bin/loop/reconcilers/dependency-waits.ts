@@ -1,7 +1,7 @@
 // dependency-waits — a dependency pause lasts while its prerequisites do, and (U220) a started unit
 // that waits on another gets one placed:
 //   - a `dispatched` unit with an unmet dep (the units' `deps`/`ext_deps` that `wait-on` and
-//     `register-plan` write, a GitHub PR included; "met" is the squad-state rule `ready-units` uses) whose Builder has no
+//     `register-plan` write, a GitHub PR or a ticket included; "met" is the squad-state rule `ready-units` uses) whose Builder has no
 //     pause of any kind gets a dependency pause on the unmet deps (`by: wait-on`), so its slot frees;
 //   - a pause `wait-on` placed follows the unit's deps: still unmet -> the prerequisites are kept
 //     current, none left (`wait-off`, or the dep merged) -> released;
@@ -10,7 +10,7 @@
 // A Builder with a manual pause is left alone; a planned unit's dep places nothing (it is not started).
 import { clearDependency, intents, pause, type Prerequisite, type Target } from "../pause/pause.ts";
 import { dependencyReasons } from "../pause/pause-conditions.ts";
-import { parseExtRef, prRefState } from "../squad/ext-ref.ts";
+import { parseExtRef, prRefState, ticketPending, ticketStatus } from "../squad/ext-ref.ts";
 import type { Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 
@@ -43,6 +43,7 @@ function unmet(store: Store, u: Row): Prerequisite[] {
     const x = parseExtRef(r);
     if (!x) return [];
     if (x.kind === "pr") return prRefState(store, project, x.ref) === "merged" ? [] : [{ kind: "pr", project, ref: x.ref } as Prerequisite];
+    if (x.kind === "ticket") return ticketStatus(store, x.text) === "completed" ? [] : [{ kind: "ticket", project, ref: x.text } as Prerequisite];
     const row = store.get("units", { project, squad: x.squad, slug: x.slug });
     return row && row.status !== "done" ? [{ kind: "unit", project, squad: x.squad, slug: x.slug } as Prerequisite] : [];
   });
@@ -70,9 +71,9 @@ const dependencyWaits: Reconciler = {
     for (const u of store.db.query("SELECT * FROM units WHERE project = ? AND status = 'dispatched'").all(project) as Row[]) {
       const squad = String(u.squad), slug = String(u.slug);
       if (placed.has(`${squad}\0${slug}`)) continue;
-      // A PR the loop has not read yet may be merged already, so it does not stop the Builder by itself; a wait on
+      // A PR or ticket the loop has not read yet may be done already, so it does not stop the Builder by itself; a wait on
       // something else takes it along from the next tick.
-      const prereqs = unmet(store, u).filter((p) => p.kind !== "pr" || prRefState(store, project, p.ref) !== "not read yet");
+      const prereqs = unmet(store, u).filter((p) => (p.kind !== "pr" || prRefState(store, project, p.ref) !== "not read yet") && (p.kind !== "ticket" || !ticketPending(store, p.ref)));
       if (!prereqs.length) continue;
       const m = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = 'builder' AND (suffix = ? OR (? != '' AND wt = ?)) AND COALESCE(want, '') != 'gone' ORDER BY id DESC LIMIT 1")
         .get(project, squad, slug, String(u.builder_wt ?? ""), String(u.builder_wt ?? "")) as Row | null;
