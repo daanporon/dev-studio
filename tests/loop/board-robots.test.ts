@@ -47,7 +47,46 @@ test("a hung Lead's robot is stuck, with the board's own words", () => {
 
 test("working moves, blinks and glances", () => {
   const s = ROBOT.svg("builder", "work");
-  for (const c of ["rb-bob", "rb-blink", "rb-glance"]) expect(count(s, `"${c}"`)).toBe(1);
+  for (const c of ["rb-body", "rb-blink", "rb-look"]) expect(count(s, `"${c}"`)).toBe(1);
+});
+
+const own: Record<string, string[]> = {
+  lead: ["rb-fl", "rb-fr", "rb-flag"], thinker: ["rb-bulb", "rb-rays"], builder: ["rb-helmet", "rb-ham", "rb-spark"],
+  reviewer: ["rb-glass", "rb-el", "rb-er"], tester: ["rb-flask", "rb-bub"], researcher: ["rb-body", "rb-look"], studio: ["rb-hat"],
+};
+const styles = page.slice(page.indexOf("<style"), page.indexOf("</style>"));
+for (const role of roles) test(`a working ${role} has its own class, and its parts are animated for that role only`, () => {
+  const s = ROBOT.svg(role, "work");
+  expect(count(s, `class="rb-w rb-w-${role}"`)).toBe(1);
+  for (const part of own[role]) {
+    expect(count(s, `class="${part}"`)).toBe(1);
+    expect(new RegExp(`:where\\(\\.rb-w-${role}\\) \\.${part}(>\\*)?\\{[^}]*animation:rb-`).test(styles) || part === "rb-look").toBe(true);
+  }
+});
+
+for (const state of ["awake", "idle", "need", "pause", "stuck", "broken"]) test(`no robot that is ${state} carries a part of the working animations`, () => {
+  const parts = ["rb-w", "rb-body", "rb-look", "rb-fl", "rb-fr", "rb-flag", "rb-bulb", "rb-rays", "rb-helmet", "rb-ham", "rb-spark", "rb-glass", "rb-el", "rb-er", "rb-flask", "rb-bub", "rb-hat", "#8b94a5", "#b9784a"];
+  for (const role of roles) expect(parts.filter((x) => ROBOT.svg(role, state).includes(x))).toEqual([]);
+});
+
+test("with reduced motion no part of a working robot runs an animation", () => {
+  expect(count(styles, "@media (prefers-reduced-motion:reduce){.rb-breathe,.rb-blink,.rb-z,.rb-w *{animation:none!important}}")).toBe(1);
+});
+
+test("a working robot that is held still shows no rays, spark or bubbles, and the rules that hold it win", () => {
+  expect(count(styles, ".rb-rays,.rb-spark,.rb-bub>*{opacity:0}")).toBe(1);
+  // a role's rule at more than one class would beat `.chat-mq .robot *{animation:none}`
+  expect(styles.match(/^\.rb-w-[^\n]*animation/gm) ?? []).toEqual([]);
+  for (const hold of [".chat-turn.mail>.robot *{animation:none}", ".chat-mq .robot *{animation:none}", ".chat-bot[data-still]>.robot *{animation:none}"]) expect(count(styles, hold)).toBe(1);
+});
+
+test("the working animations move with transform and opacity only", () => {
+  const names = ["march", "foot", "flag", "hmm", "up", "bulb", "rays", "ham", "spark", "helmet", "glass", "scan", "el", "er", "flask", "bub", "lean", "far", "tip"];
+  for (const n of names) {
+    const frames = styles.match(new RegExp(`@keyframes rb-${n}\\{((?:[^{}]*\\{[^}]*\\})*)\\}`))![1];
+    const props = [...frames.matchAll(/\{([^}]*)\}/g)].flatMap((b) => b[1].split(";").map((d) => d.split(":")[0]));
+    expect(props.filter((x) => x !== "transform" && x !== "opacity")).toEqual([]);
+  }
 });
 
 test("idle sleeps: it breathes, has the z, and no open eyes", () => {
@@ -82,7 +121,7 @@ test("a message on its way does not wake a paused member's robot", () => {
 test("held stands still, looks up, with the amber mark", () => {
   const s = ROBOT.svg("builder", "need");
   expect(count(s, "#f2b53d")).toBe(1);
-  expect(count(s, "rb-bob") + count(s, "rb-glance")).toBe(0);
+  expect(count(s, "rb-body") + count(s, "rb-look")).toBe(0);
   expect(count(s, '<ellipse cx="24" cy="35"')).toBe(1);
 });
 
