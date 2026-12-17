@@ -1402,7 +1402,7 @@ In the chat log, the `> ` lines of a message you sent show as a quote; a quote t
 shows a tab per member under its title in the Crew box's order: `lead`, `thinker` and `tester` by role, a
 Builder by its unit's number and the first words of its title (`U1 carry on`), with the member's full name in the
 tooltip. A tab starts with the member's robot (each role its own colour and hat), which shows the Crew box's state: it moves
-while the agent works, sleeps when idle, has an amber mark when held, a grey pause mark when paused or resuming (while
+while the agent works, sleeps when idle, has an amber mark when held, looks switched off (grey, with a pause sign for a face) when paused or resuming (while
 pausing it keeps working until the agent stops), a red mark when stuck, and X eyes when the agent
 stopped unexpectedly (the tooltip says it in words). The tab has a `?` when the member asks you
 something and a blue dot at its end when it wrote a reply you have not seen in this browser;
@@ -1411,7 +1411,7 @@ typed for each member stays with it (per browser tab, kept across a switch, a cl
 
 A working robot moves in its role's own way: the Lead marches and waves the flag, the Thinker looks up and the bulb lights
 up, the Builder hammers, the Reviewer moves the magnifying glass from eye to eye, the Tester shakes the flask, the Researcher
-leans out to look left and right, and the Studio tips the hat. With reduced motion it stands still.
+leans out to look left and right, and the Studio bobs softly with the hat on. With reduced motion it stands still.
 The same robot starts each row of an opened squad's Crew list and the member's box in the full-screen chat's right panel;
 a role with no robot keeps the state dot.
 At the bottom of the chat, above the divider over the message box, the member's robot stays in place while the messages
@@ -1551,8 +1551,8 @@ in each member's draft across a switch.
 
 **The Studio's robot.** A robot with a sheriff hat sits in the board's bottom-right corner, on every page and on a
 phone too (there the robot slides half off the edge while you scroll). The robot shows the Studio's state: asleep when
-idle, at work during a turn, awake with an amber dot when an answer or a chat reply is new, broken when the Studio
-stopped. Click the robot for a speech bubble:
+idle, at work during a turn (bobbing softly, hat on), switched off (grey, with a pause sign for a face) when paused,
+awake with an amber dot when an answer or a chat reply is new, broken when the Studio stopped. Click the robot for a speech bubble:
 
 - **Ask** sends your question to the Studio and closes the bubble; you do not wait for it. When the answer lands the
   robot says `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
