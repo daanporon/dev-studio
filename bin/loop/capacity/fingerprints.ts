@@ -142,8 +142,9 @@ const bytes = (s: string) => new TextEncoder().encode(s).length;
 
 // limited_scan for one worker. With the dialog on screen idle, done and waiting count at once. Without
 // it idle/done count once silent SILENT_MIN since `since`, or since their last output when Orca reports
-// no state time (with neither, not at all), and waiting never counts: it sits on another prompt. working is anchored at its last output and counts only with the dialog on screen
-// or SILENT_MIN of silence. A billing error (kind "credits") on an idle or done worker counts at once:
+// no state time (with neither, not at all), and waiting never counts: it sits on another prompt.
+// working is anchored at its last output and counts only with the dialog on screen or SILENT_MIN of
+// silence.A billing error (kind "credits") on an idle or done worker counts at once:
 // the agent stopped on it, so there is nothing to wait out; a working one keeps the silence rule. An
 // ended login (kind "login", claude-login-ended U2) is read the same way; its notice always keeps the
 // `· Please run /login` tail (a long line is cut in its middle), which names it a login one.
