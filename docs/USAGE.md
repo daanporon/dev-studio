@@ -1302,8 +1302,11 @@ loop pauses the Builder if nobody answers. The question comes back each time the
 yours or the Thinker's; after a Thinker's keep also when it passes `unit_spend_max`. **Keep going** (or Dismiss)
 closes the card. **Pause it** pauses that Builder. When the loop paused it because the card was not answered, or the
 Thinker ruled pause, a **Builder paused for spend** card offers **Resume** and **Keep paused** (Dismiss is Keep
-paused). The Lead and the squad's Thinkers are told of either pause. When an answer cannot run (the squad is paused,
-the Builder is gone) the card stays and says why. A Builder that runs again after such a pause, however it was
+paused). The Lead and the squad's Thinkers are told of either pause. The squad's Thinker can resume a Builder that the
+loop or the Thinker paused for spend (`ds spend resume <unit> "<why>"`): the card goes and the Lead is told why. It
+cannot once you pressed **Pause it** or **Keep paused** (or Dismiss, or wrote anything else on that card) for this
+pause, at or over `unit_spend_max`, with `thinker_spend` off, or while the squad or project is paused. When an answer
+cannot run (the squad is paused, the Builder is gone) the card stays and says why. A Builder that runs again after such a pause, however it was
 resumed, gets the next question at twice the spend it had then. Both cards show how far the unit is (its stage, how
 long its Builder has run, its spend now and the spend the card was raised at), its PR with the checks' state or "no PR
 yet", and the Builder's last journal step with its age; a long step is whole under **Details**. A ruling or advice

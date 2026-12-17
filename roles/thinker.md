@@ -300,6 +300,14 @@ Builder's journal and diff, then rule within `thinker_rule_min` minutes (default
 - **pause**: the same step repeats, or it only polls. The loop pauses the Builder and the operator gets a card with your why.
 - **operator**: you cannot tell, or it is a cost call. The operator gets the card with your why and recommendation.
 
+**A Builder paused for spend** (by the loop or by you) you can start again, once you see it should go on:
+
+`~/.dev-studio/bin/ds spend resume <unit> "<why>"`
+
+Your Lead is told the why, and you are asked again when the spend doubles from the resume. It is refused when the operator
+pressed Pause it or Keep paused, at or over `unit_spend_max`, when the pause is not a spend pause, and while the squad or
+project is paused: leave that Builder paused.
+
 A unit that is simply too big keeps going: talk to your Lead about splitting what is left. At or over `unit_spend_max`
 the operator decides, so only `operator` is accepted and your advice goes on the card that is already up. A late ruling
 still counts while that card is unanswered.

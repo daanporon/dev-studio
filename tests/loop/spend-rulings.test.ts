@@ -12,7 +12,7 @@ import { mangle } from "../../bin/loop/observers/orca.ts";
 import { pause, paused, resume } from "../../bin/loop/pause/pause.ts";
 import alerts, { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 import { answerSpend, spendCard } from "../../bin/loop/squad/spend-card.ts";
-import { rule, type RuleInput } from "../../bin/loop/squad/spend-rulings.ts";
+import { resumeSpend, rule, type ResumeInput, type RuleInput } from "../../bin/loop/squad/spend-rulings.ts";
 import { spendFacts } from "../../bin/board/spend-facts.ts";
 import { run as spendCli } from "../../bin/commands/spend.ts";
 
@@ -344,5 +344,173 @@ describe("marks from before the states", () => {
     expect(h.asked()).toEqual([]);
     await h.at(22 * M);
     expect(h.asked().length).toBe(1);
+  });
+});
+
+describe("ds spend resume", () => {
+  const resumeIt = (r: Rig, over: Partial<ResumeInput> = {}, env: Record<string, string> = THINKER_ENV) =>
+    resumeSpend(r.s, env.CLAUDE_PROJECT_DIR ?? null, { unit: "u8", why: "it was on its last test", ...over }, env, r.now());
+  // A Builder the Thinker paused for spend at 12M, with its pause card up.
+  async function thinkerPaused() {
+    const r = rig();
+    await r.at(10 * M);
+    expect(r.ask({ ruling: "pause", why: "the same test fails again" }).ok).toBe(true);
+    expect((await r.at(12 * M)).map((p) => p.title)).toEqual(["Builder paused for spend"]);
+    return { r, card: (r.s.db.query("SELECT doc FROM observed_alerts").all() as Row[]).map((x) => JSON.parse(String(x.doc)) as Row).find((a) => a.kind === "runaway_pause")! };
+  }
+  function refused(r: Rig, why: RegExp, over: Partial<ResumeInput> = {}, env?: Record<string, string>) {
+    const all = () => JSON.stringify([r.mark(), r.s.db.query("SELECT kind FROM events").all(), r.s.db.query("SELECT * FROM pause_intents").all(), r.s.db.query("SELECT subject FROM messages").all()]);
+    const before = all(), out = resumeIt(r, over, env);
+    expect(out.ok).toBe(false);
+    if (!out.ok) { expect(out.why).toMatch(why); expect(out.why).not.toContain("\n"); }
+    expect(all()).toBe(before);
+  }
+  const bodies = (r: Rig, role: string) => (r.s.db.query("SELECT body FROM messages WHERE to_role = ? AND subject LIKE 'Builder paused%' ORDER BY id").all(role) as Row[]).map((m) => String(m.body));
+
+  test("resumes, clears the card, tells the Lead why, and asks again at twice the spend at the resume", async () => {
+    const { r, card } = await thinkerPaused();
+    expect(alertGone(r.s, "fx", card, r.now())).toBe(false);
+    expect(resumeIt(r)).toEqual({ ok: true, unit: "u8", spent: 12 * M, journaled: true });
+    expect(r.stopped()).toBe(false);
+    expect(alertGone(r.s, "fx", card, r.now())).toBe("the Builder was resumed");
+    expect(r.mark()).toEqual({ state: "held", raised: 12 * M, now: 12 * M, from: 12 * M });
+    const lead = r.s.db.query("SELECT body FROM messages WHERE to_role = 'lead' AND subject LIKE 'Builder resumed%'").all() as Row[];
+    expect(lead.length).toBe(1);
+    expect(lead[0].body).toContain('resumed builder-u8 (unit u8) at 12.0M, "it was on its last test"');
+    expect(readFileSync(journal(r.d), "utf8")).toContain("[decision] resumed u8 after a spend pause, at 12.0M — it was on its last test");
+    r.clear();
+    expect(await r.at(24 * M - 1, 600)).toEqual([]);
+    expect(r.asked().length).toBe(1);
+    await r.at(24 * M);
+    expect(r.asked().length).toBe(2);
+  });
+
+  test("the card goes while the resumed Builder still waits for its placement", async () => {
+    const { r, card } = await thinkerPaused();
+    r.s.upsert("pause_members", { project: "fx", squad: "demo", role: "builder", suffix: "u8" }, { state: "paused", closed_at: r.now() });
+    expect(resumeIt(r).ok).toBe(true);
+    expect(r.stopped()).toBe(true);
+    expect(alertGone(r.s, "fx", card, r.now())).toBe("the Builder was resumed");
+  });
+
+  test("resumes a Builder the loop paused; the Thinker's message names the command, the Lead's who resumes", async () => {
+    const r = rig();
+    await r.at(10 * M);
+    await r.at(10 * M, 60);
+    expect((await r.at(20 * M)).map((p) => p.title)).toEqual(["Builder paused for spend"]);
+    expect(bodies(r, "lead")[0]).toContain("its Thinker or the operator resumes it");
+    expect(bodies(r, "lead")[0]).not.toContain("ds spend resume");
+    expect(bodies(r, "thinker")[0]).toContain('~/.dev-studio/bin/ds spend resume u8 "<why>"');
+    expect(resumeIt(r).ok).toBe(true);
+  });
+
+  test("refuses after the operator pressed Pause it, and tells the Thinker the operator resumes it", async () => {
+    const r = rig();
+    await r.at(10 * M);
+    await r.at(10 * M, 60);
+    expect(answerSpend(r.s, "fx", spendCard(r.card())!, "Pause it", r.now())).toEqual({ spend_paused: "u8" });
+    expect(bodies(r, "thinker")[0]).toContain("the operator resumes it from the board");
+    expect(bodies(r, "thinker")[0]).not.toContain("ds spend resume");
+    refused(r, /the operator decided/);
+  });
+
+  test("refuses after Pause it on a Builder the Thinker had already paused", async () => {
+    const r = rig();
+    await r.at(10 * M);
+    await r.at(10 * M, 60);
+    const up = spendCard(r.card())!;
+    expect(r.ask({ ruling: "pause" }).ok).toBe(true);
+    expect(answerSpend(r.s, "fx", up, "Pause it", r.now())).toEqual({});
+    refused(r, /the operator decided/);
+  });
+
+  for (const answer of ["Keep paused", "", "not before tomorrow"])
+    test(`refuses after the pause card was answered ${answer ? `'${answer}'` : "with Dismiss"}`, async () => {
+      const { r, card } = await thinkerPaused();
+      expect(answerSpend(r.s, "fx", spendCard(card)!, answer, r.now())).toEqual({});
+      refused(r, /the operator decided/);
+    });
+
+  test("any resume clears the operator's decision", async () => {
+    const { r, card } = await thinkerPaused();
+    answerSpend(r.s, "fx", spendCard(card)!, "Keep paused", r.now());
+    // Resumed from the board and paused for spend again, before the loop looked at the unit.
+    resume(r.s, target, r.now());
+    pause(r.s, target, { by: "runaway" }, r.now());
+    expect(resumeIt(r).ok).toBe(true);
+  });
+
+  test("Keep paused on a card from before the last spend pause decides nothing", async () => {
+    const { r, card } = await thinkerPaused();
+    r.setMark({ ...r.mark(), from: 30 * M });
+    answerSpend(r.s, "fx", spendCard(card)!, "Keep paused", r.now());
+    expect(r.mark().operator).toBeUndefined();
+  });
+
+  test("refuses at or above unit_spend_max", async () => {
+    const { r } = await thinkerPaused();
+    r.limit("unit_spend_max", String(12 * M));
+    refused(r, /at or over the 12M cap \(unit_spend_max\)/);
+  });
+
+  test("refuses a Builder that is not paused", async () => {
+    const r = rig();
+    await r.at(10 * M);
+    refused(r, /is not paused/);
+  });
+
+  test("refuses a pause that is not a spend pause", async () => {
+    const r = rig();
+    await r.at(10 * M);
+    pause(r.s, target, { by: "operator" }, r.now());
+    refused(r, /not paused for spend alone \(paused by operator\)/);
+  });
+
+  test("refuses a spend pause with a wait for other work beside it", async () => {
+    const { r } = await thinkerPaused();
+    r.s.upsert("pause_intents", { ...target, source: "dependency" }, { generation: "wait", requested_at: r.now(), cleared_at: null });
+    refused(r, /it waits for other work/);
+  });
+
+  test("refuses while the squad is paused", async () => {
+    const { r } = await thinkerPaused();
+    pause(r.s, { scope: "squad", project: "fx", squad: "demo" }, {}, r.now());
+    refused(r, /squad demo is paused/);
+  });
+
+  test("refuses while the project is paused", async () => {
+    const { r } = await thinkerPaused();
+    r.s.upsert("projects", { label: "fx" }, { observed_at: T });
+    pause(r.s, { scope: "project", project: "fx" }, {}, r.now());
+    refused(r, /project fx is paused/);
+  });
+
+  test("refuses with thinker_spend off", async () => {
+    const { r } = await thinkerPaused();
+    r.limit("thinker_spend", "off");
+    refused(r, /thinker_spend is off/);
+  });
+
+  test("refuses an empty why, another project, another unit and anyone but the squad's Thinker", async () => {
+    const { r } = await thinkerPaused();
+    refused(r, /why is empty/, { why: " " });
+    refused(r, /not other/, { project: "other" });
+    refused(r, /no unit 'u9'/, { unit: "u9" });
+    refused(r, /no Builder to resume/, { unit: "d1" });
+    refused(r, /only a squad's Thinker/, {}, envOf("fx/demo/builder-u8", BUILDER, "term-builder"));
+    refused(r, /no unit 'u8'/, {}, envOf("fx/other/thinker", OTHER, "term-other"));
+  });
+
+  test("the command: usage, and a refusal outside a Thinker session", async () => {
+    const { r } = await thinkerPaused();
+    const err: string[] = [], bad = spyOn(console, "error").mockImplementation((x) => { err.push(String(x)); });
+    const keys = Object.keys(THINKER_ENV) as (keyof typeof THINKER_ENV)[], old = keys.map((k) => process.env[k]);
+    try {
+      for (const k of keys) delete process.env[k];
+      expect(await spendCli(["resume", "u8"])).toBe(2);
+      expect(err.at(-1)).toContain('ds spend resume <unit> "<why>"');
+      expect(await spendCli(["resume", "u8", "x"])).toBe(1);
+      expect(r.stopped()).toBe(true);
+    } finally { bad.mockRestore(); keys.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; }); }
   });
 });

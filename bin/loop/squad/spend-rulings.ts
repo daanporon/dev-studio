@@ -2,16 +2,17 @@
 // question the loop sends it (`askThinker`, from reconcilers/alerts.ts) and `ds spend rule` (`rule`). A ruling is
 // written on the unit's mark (spend-card.ts) with its `spend_ruled` event, in one transaction; the loop raises or
 // clears the operator's card on its next tick. At or over `unit_spend_max` the operator decides and the Thinker only
-// gives advice (`operator --recommend`).
+// gives advice (`operator --recommend`). `ds spend resume` (`resumeSpend`) starts a Builder again that the loop or the
+// Thinker paused for spend, never one whose pause the operator decided.
 import { now, type Row, type Store } from "../core/store.ts";
 import { redact } from "../core/redact.ts";
 import { memberLabel } from "../core/whoami.ts";
 import { roleName, sendMessage } from "../messages/messages.ts";
 import { appendJournal, journalFile } from "../../commands/journal-ts.ts";
-import { paused } from "../pause/pause.ts";
+import { intents, paused, resume } from "../pause/pause.ts";
 import { limit, limitInt } from "../settings/limits.ts";
 import { prNumber } from "./cancel.ts";
-import { builderOf, markKey, markRow, pauseForSpend, rulingText, runawayCard, runawayMark, stateOf, type RunawayMark, type SpendRuling } from "./spend-card.ts";
+import { builderOf, builderTarget, markKey, markRow, pauseForSpend, rulingText, runawayCard, runawayMark, spendPause, stateOf, type RunawayMark, type SpendRuling } from "./spend-card.ts";
 import { prRow, thinkerAt } from "./thread-rulings.ts";
 import { builderStart, lastStep, mega, span, stepLine, unitSpend, weightedSpend } from "./unit-spend.ts";
 
@@ -115,6 +116,57 @@ export function rule(s: Store, top: string | null, input: RuleInput, env: Record
   try {
     appendJournal(journalFile(s.root, project, squad, roleName(who.role, who.suffix)), "decision",
       `spend of ${slug} at ${mega(done.ruling.spent)}: ${what}${recommend ? ` (recommends ${recommend})` : ""}`, why);
+    return { ...done, journaled: true };
+  } catch { return done; }
+}
+
+export type ResumeInput = { unit: string; why: string; project?: string | null };
+export type Resumed = { ok: true; unit: string; spent: number; journaled: boolean } | { ok: false; why: string };
+
+/** Resume the Builder of a unit of the caller's squad that is paused for spend, and tell the Lead why. A refusal
+ *  writes nothing. The next question comes at twice the spend at the resume. */
+export function resumeSpend(s: Store, top: string | null, input: ResumeInput, env: Record<string, string | undefined> = process.env, at = now()): Resumed {
+  const no = (why: string): Resumed => ({ ok: false, why });
+  const why = redact(input.why.replace(/\s+/g, " ").trim());
+  if (!why) return no("the why is empty");
+  const who = thinkerAt(s, top, env);
+  if ("error" in who) return no(who.error);
+  const { project, squad, member } = who, slug = input.unit;
+  if (input.project && input.project !== project) return no(`this Thinker is in project ${project}, not ${input.project}`);
+  let done: Resumed;
+  try {
+    done = s.tx((): Resumed => {
+      if (!thinkerSpend(s, project)) return no("thinker_spend is off in this project: the operator decides");
+      const u = s.get("units", { project, squad, slug });
+      if (!u) return no(`squad ${squad} has no unit '${slug}'`);
+      const wt = String(u.builder_wt ?? ""), suffix = wt ? builderOf(s, project, squad, wt) : null;
+      if (u.status !== "dispatched" || suffix === null) return no(`unit ${slug} has no Builder to resume`);
+      if (paused(s, { project })) return no(`project ${project} is paused: the operator resumes it first`);
+      if (paused(s, { project, squad })) return no(`squad ${squad} is paused: it is resumed first`);
+      const t = builderTarget(project, squad, suffix), open = intents(s, t);
+      if (!open.length) return no(`the Builder of ${slug} is not paused`);
+      // A member resume clears every pause of the Builder, so a wait or a pause beside the spend pause refuses too.
+      const p = spendPause(s, project, squad, suffix);
+      if (!p || open.length > 1) return no(`the Builder of ${slug} is not paused for spend alone (${open.map((r) => r.source === "dependency" ? "it waits for other work" : r.requested_by === "runaway" ? "spend" : `paused by ${r.requested_by ?? "hand"}`).join(", ")}): this command ends a spend pause only`);
+      const seen = runawayMark(s.get("episodes", markKey(project, squad, slug)));
+      if (seen?.operator === String(p.generation)) return no(`the operator decided that the Builder of ${slug} stays paused (Pause it or Keep paused): only they resume it`);
+      const spent = Math.max(seen?.now ?? 0, unitSpend(s, project, u, at, false) ?? weightedSpend(s)(wt)), max = spendMax(s, project);
+      if (spent >= max) return no(`${slug} has spent ${mega(spent)}, at or over ${capText(max)} (unit_spend_max), so the operator decides whether it runs again`);
+      resume(s, t, at);
+      s.fact("spend_ruled", [markRow(s, project, squad, slug, { state: "held", raised: spent, now: spent, from: spent }, at)], { project, squad, unit: slug, member,
+        payload: { ruling: "resume", why, spent, raised: seen?.raised ?? spent } });
+      sendMessage(s, { to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
+        subject: `Builder resumed after a spend pause: ${slug}`,
+        body: `The squad's Thinker resumed ${roleName("builder", suffix)} (unit ${slug}) at ${mega(spent)}, "${why}". It starts again from its journal: do not replace it. The next spend question comes at ${mega(2 * spent)}.`,
+        key: `unit-resume:${squad}/${slug}:${p.generation}` }, at);
+      return { ok: true, unit: slug, spent, journaled: false };
+    });
+  } catch (e) {
+    return no(e instanceof Error ? e.message.replace(/^pause: /, "") : String(e));
+  }
+  if (!done.ok) return done;
+  try {
+    appendJournal(journalFile(s.root, project, squad, roleName(who.role, who.suffix)), "decision", `resumed ${slug} after a spend pause, at ${mega(done.spent)}`, why);
     return { ...done, journaled: true };
   } catch { return done; }
 }
