@@ -1358,6 +1358,11 @@ sender's robot and `Lead → Thinker`, the time, the subject and two lines of th
 at them or open the mail for the time), an arrow gives the time it was replied to, and a mail that waits says so. Mail from
 the loop is one folded line, `Loop → Builder U4` and its subject; the subject shortens before the receiver does. Mail with you is not there: that is on the Questions page. The tab is for reading only: it has no
 message box, marks nothing read, and raises no count, dot or notification. The members' chats and Inboxes stay as they are.
+An answer sits right under the mail it answers, a bit to the right, when at most two other mails between agents came in
+between (mail from the loop does not count) and both are from the same day. A later answer stays at its own place in time and
+shows a quote of the mail it answers: that sender and its subject, on one line. Click the quote to go to that mail, and
+**replied** and its time to go to the answer; the mail you land on is outlined for a moment. A quote of a mail that is no
+longer in the list is text only.
 The Studio's chat has no Team tab.
 
 **Quote a line in the reply.** Select text inside one of a member's replies in the chat log (not across two replies, and not in the
