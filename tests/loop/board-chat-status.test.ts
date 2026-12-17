@@ -135,7 +135,9 @@ test("a chip opens the Accounts table with its row open; Esc, outside and the ch
     expect(t.$(".chat-spop .sb-hd small").textContent).toContain("4 · 5-hour and 7-day usage left");
     await t.click(t.$(".chat-sbar .sb-mach"));
     expect(t.all(".chat-spop").length).toBe(1);
-    expect(t.all(".chat-spop .mach-tiles .tile").length).toBe(5);
+    expect(t.all(".chat-spop .mcol .l").map((x) => x.textContent)).toEqual(["Load", "Memory", "Swap", "Disk"]);
+    expect(t.all(".chat-spop .mmore").length).toBe(1);
+    expect(t.all(".chat-spop .mhosts").length).toBe(0);
     expect(t.$(".chat-spop .mtop")).not.toBeNull();
     await t.esc();
     expect(t.$(".chat-spop")).toBeNull();
@@ -166,7 +168,10 @@ test("side hosts: the bar names the worst one, and the panel has tiles for each 
     expect(t.text(t.$(".chat-sbar .sb-mach"))).toStartWith("side-a");
     await t.click(t.$(".chat-sbar .sb-mach"));
     expect(t.all(".chat-spop .mhost-line").length).toBe(3);
-    expect(t.all(".chat-spop .mach-tiles").map((x) => x.children.length)).toEqual([5, 4]);
+    expect(t.all(".chat-spop .mcols").map((x) => x.children.length)).toEqual([4, 4]);
+    expect(t.text(t.all(".chat-spop .mhost-line")[0])).toContain("swap 100% critical · disk 76% high");
+    expect(t.text(t.all(".chat-spop .mhost-line")[2])).toBe("side-b No numbers for 15m. It may be off or asleep.");
+    expect(t.all(".chat-spop .mhosts").length).toBe(0);
     expect(t.r.errors).toEqual([]);
   } finally { await t.close(); }
 });
