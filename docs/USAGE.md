@@ -1368,7 +1368,7 @@ skip the wait after the turn. To
 send something new into a running turn, press Send, then Send now. **■** stops the turn. A send that fails turns
 red, says why and when it is tried again (about every 30 seconds); **Send now** tries it at once. One still failing
 `chat_queue_min` (30 minutes) after its first failure is marked failed with the reason, and your later chats go on
-without it. A chat to a role at its usage limit waits, reading `waiting for the usage limit (resets HH:MM)`: the role cannot answer
+without it. A chat to a role (the Studio too) at its usage limit waits, reading `waiting for the usage limit (resets HH:MM)`: the role cannot answer
 before then, and `chat_queue_min` starts only once the limit has ended (**Send now** does not skip this; a role moved to another account takes it at once). When a chat waits or failed because
 text is left at the member's prompt (an Enter that did not land, or something half typed there), the panel shows that
 text with a **Clear** button: it presses Ctrl-C there, only while the same text is still at the prompt. A chat to a Builder, Tester, Reviewer or Researcher also lands in the
