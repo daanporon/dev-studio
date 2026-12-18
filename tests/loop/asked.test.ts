@@ -656,6 +656,20 @@ describe("Ask the Studio (ask-the-studio)", () => {
     expect(list({ squad: "_studio" })).toEqual([]);
   });
 
+  test("an ask to an idle Studio whose terminal shows unread mail is still delivered (ask 12137 stayed undelivered for 12 hours)", async () => {
+    const s = await adopted();
+    const id = askStudio(s, "Random question for testing");
+    const orca = new FakeOrca();
+    const act = new LoopActuator({ orca, fulfillers: [pokeFulfiller] });
+    const loop = new Loop(s, { observers: [], reconcilers: [messages] }, act, { projects: () => ["fx"] });
+    loop.boot(T + 40);
+    s.db.run("UPDATE observed_terminals SET tail = ?, tail_at = ?, doc = json_set(doc, '$.last_output_at', ?, '$.unread', 1) WHERE handle = 'term_s1'", ["│ ❯ │\n", T + 190, T + 190]);
+    process.env.DS_NOW = String(T + 400);
+    try { await loop.tick(T + 400); await act.drain(); } finally { delete process.env.DS_NOW; }
+    expect(orca.of("poke-terminal").map((c) => c.args[0])).toEqual(["term_s1"]);
+    expect(row(s, id).delivered_at).not.toBeNull();
+  });
+
   test("ds ask _studio finds the project; ds asked calls it Studio", async () => {
     const s = await adopted();
     const was = { root: process.env.DS_STATE_ROOT, dir: process.env.CLAUDE_PROJECT_DIR, member: process.env.DS_MEMBER, log: console.log }, out: string[] = [];

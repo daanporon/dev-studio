@@ -24,7 +24,7 @@ export const DOUBT_S = 120;
 function typedAt({ store, project, now }: TickCtx, squad: string): { handle?: string } | null {
   if (squad !== STUDIO_SQUAD) return {};
   const handle = studioView(store, project)?.member?.handle as string | null | undefined;
-  return handle && studioReady(store, project, now).ready ? { handle } : null;
+  return handle && studioReady(store, project, now, 120, null, undefined, undefined, true).ready ? { handle } : null;
 }
 
 // agent-question-inbox U1: the operator reads only the reply row, never the terminal.
