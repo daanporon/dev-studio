@@ -1559,14 +1559,14 @@ in each member's draft across a switch.
 
 **The Studio's robot.** The centre, a round white robot with a soft glow and six coloured dots circling him (your
 squads), sits in the board's bottom-right corner, on every page and on a
-phone too (there the robot slides half off the edge while you scroll). The robot shows the Studio's state: asleep when
-idle, at work during a turn, grey without glow (his dots grey and still, two lines for a face) when the Studio is not
+phone too (there the robot slides half off the edge while you scroll). The robot shows the Studio's state: awake at rest
+(eyes open, he floats and the glow breathes; only the crew's robots sleep), at work during a turn, grey without glow (his dots grey and still, two lines for a face) when the Studio is not
 available (not adopted, or its folder is gone), awake with an amber dot when an answer or a chat reply is new, and
 grey the same way when the Studio stopped. Pausing a project or a squad does not pause the Studio. A chat reply is what the Studio writes
 after a line of yours; what it writes in a turn the loop started (such as after it answered your question) lights no dot. Click the robot for a speech bubble:
 
 - **Ask** sends your question to the Studio and closes the bubble; you do not wait for it. A gold spark beside the
-  robot shows it was sent. When the answer lands the robot hops once, holds up a note until you read it, and says
+  robot shows it was sent, and stays while your question is waiting for an answer. When the answer lands the robot hops once, holds up a note until you read it, and says
   `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
   the Questions page, **Discuss in chat**, or ask a **New question**. With several new answers the newest shows first,
   with a count that opens Questions. A refused question stays in the box with the reason, and text you did not send

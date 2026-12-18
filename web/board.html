@@ -7548,7 +7548,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   const [open, setOpen] = useState(null);   // null | { list: true } | { label, answer?, count? }
   const [texts, setTexts] = useState({});   // unsent text per project: closing the bubble keeps it
   const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [onIt, setOnIt] = useState(false);
-  const [rows, setRows] = useState([]), [asked, setAsked] = useState({}), [shut, setShut] = useState(() => lstore.get("b:studio-answer-shut", null));
+  const [rows, setRows] = useState([]), [asked, setAsked] = useState({}), [waiting, setWaiting] = useState({}), [shut, setShut] = useState(() => lstore.get("b:studio-answer-shut", null));
   const [away, setAway] = useState(false), [kb, setKb] = useState(null), [loaded, setLoaded] = useState(false), [hop, setHop] = useState(false);
   const bot = useRef(null), bub = useRef(null), input = useRef(null), gen = useRef(0), onItT = useRef(null), hopFor = useRef(undefined);
   const has = studios.length > 0;
@@ -7566,8 +7566,11 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     fetch("api/asked?" + all, { cache: "no-store" }).then((r) => r.json().then((j) => (r.ok ? j : null)))
       .then((b) => {
         if (!b || !Array.isArray(b.asked) || g !== gen.current) return;
-        const n = {}; for (const a of b.asked) if (a && a.project) n[a.project] = (n[a.project] || 0) + 1;
-        setAsked(n);
+        const n = {}, w = {}; for (const a of b.asked) if (a && a.project) {
+          n[a.project] = (n[a.project] || 0) + 1;
+          if (a.state === "waiting" || (a.follow_ups || []).some((f) => f.state === "waiting")) w[a.project] = true;   // sent, not answered yet
+        }
+        setAsked(n); setWaiting(w);
       }, () => {});
   };
   useEffect(load, [project, has, newAnswers]);
@@ -7680,7 +7683,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     <button ref=${bot} type="button" class=${"studio-bot" + (lead.face.kind === "off" ? " off" : "") + (away ? " away" : "") + (hop ? " hop" : "")} data-state=${lead.face.robot} aria-haspopup="dialog" aria-expanded=${isOpen ? "true" : "false"} aria-label=${name} title=${name}
       onClick=${() => (isOpen ? close(false) : many ? setOpen({ list: true }) : show(lead.st.label))}>
       <span class="robot" aria-hidden="true" data-role="studio" onAnimationEnd=${(e) => { if (e.animationName === "rb-hop") setHop(false); }}
-        dangerouslySetInnerHTML=${{ __html: ROBOT.svg("studio", lead.face.robot, onIt && !isOpen ? "spark" : seen.some((x) => x.answer) ? "up" : undefined) }}></span>
+        dangerouslySetInnerHTML=${{ __html: ROBOT.svg("studio", lead.face.robot, onIt && !isOpen ? "spark" : seen.some((x) => x.answer) ? "up" : !isOpen && seen.some((x) => waiting[x.st.label]) ? "spark" : undefined) }}></span>
       ${dot && html`<i class="studio-new-dot" aria-hidden="true"></i>`}</button>
     ${onIt && !isOpen && html`<div class="studio-say" role="status"><span>I am on it</span></div>`}
     ${notice && html`<div class="studio-say" role="status"><button type="button" class="studio-say-open" onClick=${() => show(newest.project)}>I have an answer for you</button><button type="button" class="studio-say-x" aria-label="Close" onClick=${() => { lstore.set("b:studio-answer-shut", newest.a.id); setShut(newest.a.id); }}>✕</button></div>`}
@@ -7848,12 +7851,13 @@ const ROBOT = (() => {
     return off ? c(x, y, 2.3, "#7d838f") : `<g class="rb-ox rb-o${i}" transform="translate(${x - 24} 0)"><circle class="rb-oy rb-o${i}" cx="24" cy="41" r="2.3" fill="${C[role]}" transform="translate(0 ${y - 41})"/></g>`; }).join("");
   const SPARK = `<g class="rb-ask">${p("M44 6l1.3 3.2 3.2 1.3-3.2 1.3L44 15l-1.3-3.2-3.2-1.3 3.2-1.3z", "#ffd45e")}</g>`;
   const NOTE = `<g class="rb-note">${r(36.5, 4, 10, 12.5, 1.6, "#ffd45e")}${l("M38.8 7.8h5.4M38.8 10.4h5.4M38.8 13h3.2", "#8a6a14", 1.1)}${c(37.6, 17.6, 2.5, C.studio)}${l("M41.5 2.6V.8M34.6 5.6l-1.5-1.3", "#ffd45e", 1.2)}</g>`;
-  const centre = (s, x) => {
+  const centre = (s0, x) => {
+    const s = s0 === "idle" ? "awake" : s0;   // at rest he is awake like the drawing: eyes open, the crew's smile, full opacity, no Z
     const k = C.studio, core = c(24, 23, 17, k), screen = r(11.5, 13.5, 25, 18, 7.5, K), shadow = e(24, 47, 8, 1.3, "rgba(0,0,0,.35)");
     if (s === "pause" || s === "broken") return `<svg viewBox="0 0 48 48" aria-hidden="true">${shadow}<g filter="grayscale(1)" opacity=".6">${ring(true)}${core}</g>${screen}${r(17.6, 17, 4.6, 12.6, 1.6, "#969daa")}${r(25.8, 17, 4.6, 12.6, 1.6, "#969daa")}</svg>`;
     const face = look(s, 18, 30, 21) + `<g transform="translate(0 -6.5)">${mouth(s, k)}</g>`;
     const extra = x === "spark" ? SPARK : x === "up" ? NOTE : badge(s);
-    return `<svg viewBox="0 0 48 48" aria-hidden="true" class="rb-centre">${shadow}<g class="rb-hover"${s === "idle" ? ' opacity=".72"' : ""}>`
+    return `<svg viewBox="0 0 48 48" aria-hidden="true" class="rb-centre">${shadow}<g class="rb-hover">`
       + `<circle class="rb-halo" cx="24" cy="23" r="19" fill="${k}" filter="url(#rb-glow)"/>${ring(false)}${core}${screen}${face}${extra}</g></svg>`;
   };
   const svg = (role, s, x) => {
