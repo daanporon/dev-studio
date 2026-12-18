@@ -350,6 +350,25 @@ describe("chat fulfiller", () => {
     expect(crewLog(s)).toBe("");
   });
 
+  test("a Studio at its usage limit holds the chat with the reset time, and types it once the episode ends", async () => {
+    const s = imported(), { orca, tick } = rig(s);
+    s.db.run("UPDATE requests SET done_at = ? WHERE project = 'fx' AND key LIKE 'file:fx/_studio/%'", [T]);
+    s.upsert("members", { project: "fx", squad: "_studio", wt: STUDIO }, { role: "studio", suffix: "", agent: "claude", handle: "term_s1", status: "running", observed_at: T, updated_at: T });
+    s.upsert("observed_terminals", { project: "fx", handle: "term_s1" },
+      { wt: STUDIO, title: "claude", tail: "│ ❯ │\n", tail_at: T - 20, doc: JSON.stringify({ agent: true, identity: "claude", last_output_at: T - 30, unread: 0 }), observed_at: T, gone_at: null });
+    const key = { project: "fx", subject: STUDIO, kind: "limited" };
+    s.upsert("episodes", key, { squad: "_studio", started_at: T - 60, ended_at: T + 3600, count: 1, state: "dialog", episode_key: "claude/acct-a|limit", source: "loop", observed_at: T });
+    const id = Number(s.request("chat", { text: "morning", via: "board" }, { project: "fx", squad: "_studio", member: STUDIO }).row.id);
+    s.db.run("UPDATE requests SET created_at = ? WHERE id = ?", [T, id]);
+    const d = new Date((T + 3600) * 1000), hhmm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    await tick(T);
+    expect(result(s, id)).toEqual({ state: "queued", why: `waiting for the usage limit (resets ${hhmm})` });
+    expect(orca.of("poke-terminal").length).toBe(0);
+    s.upsert("episodes", key, { state: "closed" });
+    await tick(T + 10);
+    expect(orca.of("poke-terminal").map((c) => c.args)).toEqual([["term_s1", `${SAYS}morning`]]);
+  });
+
   test("a chat is typed after an ended turn while subagents still write the transcript, member and Studio", async () => {
     const s = imported(), { orca, tick } = rig(s);
     // ended-bookkeeping.jsonl: the turn ended at T-60; the mtime is inside chat_quiet_s.
