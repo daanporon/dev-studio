@@ -34,6 +34,7 @@ import { BACKEND_WANTED, MOVE, RESTART_APPROVED, restartEpisode, restartTry, res
   studioReady, studioUnlisted, studioView, type BackendTarget, type StartPick, type StudioView } from "../squad/studio.ts";
 import { openRemoval } from "../squad/project-removal.ts";
 import { alertAction } from "./alerts.ts";
+import { pickLoop, type Picker } from "./limits.ts";
 import { projectRulesFiles, rulesList } from "../../lib/project-rules.ts";
 
 const KEY = "studio.adopt";
@@ -190,7 +191,7 @@ export function reloadStudioSkills(ctx: TickCtx): Action[] {
   return [];
 }
 
-export function restartStudio(ctx: TickCtx): Action[] {
+export function restartStudio(ctx: TickCtx, pick: Picker = pickLoop): Action[] {
   const { store, project, now } = ctx;
   const w = restartWish(store, project);
   if (!w) return [];
@@ -212,8 +213,19 @@ export function restartStudio(ctx: TickCtx): Action[] {
   // Each idle try has its own key (its time), so a busy try is not the end of the wish; a restart now has one.
   const episode = w.mode === "idle" ? `${base}|${now}` : base;
   const agent = String(m.agent || v.agent), account = String(m.account || "-");
+  let to = { agent, account, model: String(m.model || "-"), effort: String(m.effort || "-") };
+  // A Studio at a usage limit restarts where the limit path would put it (limit-reached U4): the same pick, so a
+  // restart is not a new conversation on the full account. Every account out: no move; the wish ends, and the
+  // studio.limit card says until when.
+  const lim = store.get("episodes", { project, subject: v.wt, kind: "limited" });
+  const until = Number(lim?.ended_at ?? 0);
+  if (lim && !["closed", "expired", "cleared"].includes(String(lim.state)) && until > now) {
+    const p = pick({ project, squad: "", role: "studio", suffix: "", limited: { agent, account, until } }, ctx);
+    if (p && "wait" in p) { end(); return []; }
+    if (p && "agent" in p) to = { agent: p.agent, account: p.account, model: p.model, effort: p.effort };
+  }
   return [{ project, squad: null, member: v.wt, subject: MOVE, kind: "studio-move", episode,
-    payload: { handle, agent, account, model: String(m.model || "-"), effort: String(m.effort || "-"), from: `${agent}:${account}`, why: "restart", by: w.source, mode: w.mode } }];
+    payload: { handle, ...to, from: `${agent}:${account}`, why: "restart", by: w.source, mode: w.mode } }];
 }
 
 // U53 (project-start): `ds up`'s first start of the Studio (START_WANTED, squad/studio.ts wantStudioStart) becomes
@@ -281,4 +293,5 @@ export function backendStudio(ctx: TickCtx): Action[] {
       from: `${agent}:${account}`, why: "backend", backend: t.backend, provider: t.provider ?? "", wt: t.wt } }];
 }
 
-export default { name: "studio", run: (ctx: TickCtx) => [...adoptCard(ctx), ...startCard(ctx), ...reloadStudio(ctx), ...reloadStudioSkills(ctx), ...restartStudio(ctx), ...startStudio(ctx), ...backendStudio(ctx)] } satisfies Reconciler;
+export const makeStudio = (opts: { pick?: Picker } = {}): Reconciler => ({ name: "studio", run: (ctx: TickCtx) => [...adoptCard(ctx), ...startCard(ctx), ...reloadStudio(ctx), ...reloadStudioSkills(ctx), ...restartStudio(ctx, opts.pick), ...startStudio(ctx), ...backendStudio(ctx)] });
+export default makeStudio();

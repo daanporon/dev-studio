@@ -259,6 +259,7 @@ full-screen Studio chat's header (the small chat panel has none). The menu holds
   account and model. An idle Studio offers **Restart**. A working one offers **Restart when idle** (the loop waits
   until it sits idle at an empty prompt, then restarts it; a Studio that starts working again right before the close
   keeps going and the restart waits for the next idle moment) and **Restart now** (it stops mid-turn).
+  A Studio at a usage limit restarts on an account with room (the one the loop would move it to), not on the full one; when every account is out, nothing restarts and the Studio's limit card says until when.
 
 While a restart waits for idle the robot's name (its tooltip, and what a screen reader says) ends in **restart waiting**, the text board's Studio
 line says `restart waiting for idle`, and the menu offers **Restart now** and **Cancel restart** in place of Restart

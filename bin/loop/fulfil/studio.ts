@@ -16,7 +16,7 @@
 //            switches the account off (setAccountEnabled false); by "board" either way
 //   studio-move {handle, agent, account, model, effort, from, why}  U264, from limits.ts: move the Studio to the
 //            picked account. Right before it closes anything the handle must still be the Studio's and
-//            studioReady() must still hold, else nothing happens (limits.ts asks again after its settle
+//            studioReady() must still hold (not for a limit move with `menu: true`: Claude's limit menu is on its screen, nothing is typed into it), else nothing happens (limits.ts asks again after its settle
 //            window). Then `terminal-close <handle>` (that tab only, never the worktree's), `studio-start`
 //            in the Studio worktree on the pick, briefed from studio.md plus the journal, and the new
 //            handle on the member with one `studio_moved` event (its `why`: `limit`, or `back-up` for U3's move
@@ -58,7 +58,7 @@ import { memberLabel, startIdentity } from "../core/whoami.ts";
 
 type P = { action?: string; topic?: string; line?: string; framing?: string; files?: string[]; id?: string; answer?: string; request?: number };
 
-type Move = { handle?: string; agent?: string; account?: string; model?: string; effort?: string; from?: string; why?: string; backend?: string; provider?: string; wt?: string; by?: string; mode?: string };
+type Move = { handle?: string; agent?: string; account?: string; model?: string; effort?: string; from?: string; why?: string; backend?: string; provider?: string; wt?: string; by?: string; mode?: string; menu?: boolean };
 
 // How long a replay that finds the "starting" step waits for that start's terminal before starting again:
 // above the background timeout and studio-start's own wait for the new tab to settle.
@@ -142,7 +142,7 @@ async function move(a: Action, x: Exec): Promise<Result> {
     // (reconcilers/studio.ts restartStudio).
     const idle = restart && p.mode === "idle", w = idle ? restartWish(store, P) : null;
     const gone = idle && (!w || !restartTry(a.episode, restartEpisode(p.handle ?? null, w)));
-    const ready = restart && (!idle || gone || w!.mode === "now") ? null : studioReady(store, P, at);
+    const ready = (restart && (!idle || gone || w!.mode === "now")) || p.menu ? null : studioReady(store, P, at);
     const why = v.member?.handle !== p.handle ? `${p.handle} is no longer the Studio's terminal` : gone ? "the restart was cancelled" : ready && !ready.ready ? ready.why : null;
     if (why) {
       const busy = idle && !gone && v.member?.handle === p.handle;
