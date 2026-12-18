@@ -258,8 +258,8 @@ const chat: Fulfiller = {
     // Before the ready check: a member sitting in Claude's limit menu is never ready, and only a running squad's
     // member is moved off the limited account.
     if (m && a.squad) reopenOnChat(store, a.project, a.squad, m.role, now);
-    // A member at its usage limit cannot answer: the chat waits for the limit to end, and chat_queue_min starts after it.
-    const resets = m ? limitHold(store, a.project, wt, now) : null;
+    // A member (or the Studio) at its usage limit cannot answer: the chat waits for the limit to end, and chat_queue_min starts after it.
+    const resets = m || studio ? limitHold(store, a.project, wt, now) : null;
     if (resets) {
       const why = `waiting for the usage limit (resets ${resets})`;
       const r = store.get("requests", { id });
