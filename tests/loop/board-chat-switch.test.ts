@@ -168,7 +168,7 @@ test("a Lead and two Builders give three tabs: the role, and each unit's number 
 for (const [name, patch, state, say] of [
   ["working", { state: "working" }, "work", "working"],
   ["waiting", { state: "waiting" }, "idle", "waiting"],
-  ["limited", { state: "working", limited: { line: "resets at noon" } }, "stuck", "usage limit: resets at noon"],
+  ["limited", { state: "working", limited: { line: "resets at noon" } }, "limit", "usage limit: resets at noon"],
   ["gone", { state: "gone" }, "stuck", "gone: no live session"],
   ["broken", { state: "gone", broken: true }, "broken", "stopped unexpectedly"],
 ] as const) test(`a ${name} member's tab has its robot in that state, and its reason is in the accessible name`, async () => {
