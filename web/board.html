@@ -6535,7 +6535,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const left = CHAT_MAX - chatCount(chatWithQuote(qcard, text));
   const ran = useRef(new Set()), reading = !!data && chatReading(turns, sends, !!data.working, Date.now() / 1000, ran.current);
   const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0} reading=${reading} toast=${toast}
-    m=${topic === "_studio" ? { role: "studio", down: studioSt && studioSt.down } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
+    m=${topic === "_studio" ? { role: "studio", down: studioSt && (studioSt.down || (studioSt.state === "starting" ? { kind: "starting" } : null)), limited: studioSt && studioSt.limited } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
   // The members to show: the live crew in the Crew box's order; the shown member always has a tab (first when it is not in `crew`).
   const members = topic === "_studio" ? [] : crew.some((m) => m.wt === shown.wt) ? crew : [{ wt: shown.wt, label: shown.label, role: null, unread: 0, reply_due: 0, reply_at: null }, ...crew];
   const multi = members.length >= 2;
@@ -6557,9 +6557,10 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const sqTip = sqHere && sqHere.tip ? sqHere.tip : sqName;
   // A Studio row's robot: stopped, else at work, else needs you (a Studio card that wants more than a dismiss), else idle.
   const studioFace = (e) => {
-    const st = (board.studio || []).find((x) => x.label === e.project) || {}, d = chatDown({ down: st.down });
+    const st = (board.studio || []).find((x) => x.label === e.project) || {}, d = chatDown({ down: st.down || (st.state === "starting" ? { kind: "starting" } : null) });
     if (d) return [d.state, d.say];
     if (st.state === "down" || st.state === "no-folder") return ["broken", "Stopped"];
+    if (st.limited && !st.limited.switching) return ["stuck", "usage limit" + (st.limited.wait_label ? ", " + st.limited.wait_label : "")];
     if (st.working) return ["work", "Working\u2026"];
     if ((board.needs_you || []).some((n) => n.squad === "_studio" && n.label === e.project && !n.proposal && n.kind !== "held" && !isSysAlert(n))) return ["need", "Waiting on you"];
     return ["idle", "Idle"];
@@ -6587,7 +6588,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // The squad column shows with the Studio too; the panel, the ⋯ menu and what opens over the chat are the shown squad's.
   const view = full && wide && !!board;
   useEffect(() => { if (view) setMenu(false); }, [view]);   // the full-screen title has no picker: its squad list switches
-  const limitBar = !barred && shownMember && shownMember.limited && shownMember.limited.usage && shownMember.limited.wait_until ? shownMember.limited : null;
+  const limitOf = shownMember ? shownMember.limited : studioSt && !studioOff ? studioSt.limited : null;
+  const limitBar = !barred && limitOf && limitOf.usage && limitOf.wait_until ? limitOf : null;
   const ov = ovPick && view && !!squad;             // the Overview: the squad page in place of the log, dock and composer
   const termOk = !!(board && board.terminal) && !onServer();   // the terminal is on, and this browser is not on the server itself
   const termFits = view && fine && termOk;          // only here is it framed; narrow and touch screens get the own page (KTD23)
@@ -6719,7 +6721,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             : html`<span class="dot spin" role="status" aria-label="Uploading"></span>`}</div>`)}</div>`}
         ${data && data.draft && cleared !== shown.wt + "\n" + data.draft && html`<div class="chat-draft" role="alert"><span>Text left at ${shown.label}'s prompt holds your message: <code>${data.draft}</code></span><button type="button"
           class="btn sm chat-clear" title="Press Ctrl-C there to empty the box; the text is not sent" disabled=${pressing === shown.wt} onClick=${() => clearPrompt(data.draft)}>Clear</button></div>`}
-        ${limitBar && html`<div class="chat-limit" role="status" data-ev="limit-bar"><span class="cl-txt">${icon("pause")} Usage limit · resets ${clockOf(limitBar.wait_until)} (${limitWords(limitBar.wait_until)}) · messages wait until then</span><${RestartMember} s=${squad} m=${shownMember} toast=${toast} /></div>`}
+        ${limitBar && html`<div class="chat-limit" role="status" data-ev="limit-bar"><span class="cl-txt">${icon("pause")} Usage limit · resets ${clockOf(limitBar.wait_until)} (${limitWords(limitBar.wait_until)}) · messages wait until then</span>${shownMember && html`<${RestartMember} s=${squad} m=${shownMember} toast=${toast} />`}</div>`}
         ${memberPause && html`<${PauseBar} s=${squad} m=${shownMember} prerequisites=${board.prerequisites} toast=${toast} />`}
         ${studioOff && html`<div class="chat-studiodown">${studioSt.state === "starting" ? (studioSt.restart ? "Restarting… The new conversation shows here once the Studio is up." : "The Studio is starting. You can message it once it runs.") : studioSt.state === "no-folder" ? "The Studio is not running and its worktree is gone. Run ds up " + project + " on the host." : "The Studio is not running. Start it to send a message."}</div>`}
         ${!barred && !studioOff && html`<div class="chat-card">
@@ -7548,7 +7550,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   const [open, setOpen] = useState(null);   // null | { list: true } | { label, answer?, count? }
   const [texts, setTexts] = useState({});   // unsent text per project: closing the bubble keeps it
   const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [onIt, setOnIt] = useState(false);
-  const [rows, setRows] = useState([]), [asked, setAsked] = useState({}), [shut, setShut] = useState(() => lstore.get("b:studio-answer-shut", null));
+  const [rows, setRows] = useState([]), [asked, setAsked] = useState({}), [waiting, setWaiting] = useState({}), [shut, setShut] = useState(() => lstore.get("b:studio-answer-shut", null));
   const [away, setAway] = useState(false), [kb, setKb] = useState(null), [loaded, setLoaded] = useState(false), [hop, setHop] = useState(false);
   const bot = useRef(null), bub = useRef(null), input = useRef(null), gen = useRef(0), onItT = useRef(null), hopFor = useRef(undefined);
   const has = studios.length > 0;
@@ -7566,8 +7568,11 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     fetch("api/asked?" + all, { cache: "no-store" }).then((r) => r.json().then((j) => (r.ok ? j : null)))
       .then((b) => {
         if (!b || !Array.isArray(b.asked) || g !== gen.current) return;
-        const n = {}; for (const a of b.asked) if (a && a.project) n[a.project] = (n[a.project] || 0) + 1;
-        setAsked(n);
+        const n = {}, w = {}; for (const a of b.asked) if (a && a.project) {
+          n[a.project] = (n[a.project] || 0) + 1;
+          if (a.state === "waiting" || (a.follow_ups || []).some((f) => f.state === "waiting")) w[a.project] = true;   // sent, not answered yet
+        }
+        setAsked(n); setWaiting(w);
       }, () => {});
   };
   useEffect(load, [project, has, newAnswers]);
@@ -7680,7 +7685,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     <button ref=${bot} type="button" class=${"studio-bot" + (lead.face.kind === "off" ? " off" : "") + (away ? " away" : "") + (hop ? " hop" : "")} data-state=${lead.face.robot} aria-haspopup="dialog" aria-expanded=${isOpen ? "true" : "false"} aria-label=${name} title=${name}
       onClick=${() => (isOpen ? close(false) : many ? setOpen({ list: true }) : show(lead.st.label))}>
       <span class="robot" aria-hidden="true" data-role="studio" onAnimationEnd=${(e) => { if (e.animationName === "rb-hop") setHop(false); }}
-        dangerouslySetInnerHTML=${{ __html: ROBOT.svg("studio", lead.face.robot, onIt && !isOpen ? "spark" : seen.some((x) => x.answer) ? "up" : undefined) }}></span>
+        dangerouslySetInnerHTML=${{ __html: ROBOT.svg("studio", lead.face.robot, onIt && !isOpen ? "spark" : seen.some((x) => x.answer) ? "up" : !isOpen && seen.some((x) => waiting[x.st.label]) ? "spark" : undefined) }}></span>
       ${dot && html`<i class="studio-new-dot" aria-hidden="true"></i>`}</button>
     ${onIt && !isOpen && html`<div class="studio-say" role="status"><span>I am on it</span></div>`}
     ${notice && html`<div class="studio-say" role="status"><button type="button" class="studio-say-open" onClick=${() => show(newest.project)}>I have an answer for you</button><button type="button" class="studio-say-x" aria-label="Close" onClick=${() => { lstore.set("b:studio-answer-shut", newest.a.id); setShut(newest.a.id); }}>✕</button></div>`}
@@ -7848,12 +7853,13 @@ const ROBOT = (() => {
     return off ? c(x, y, 2.3, "#7d838f") : `<g class="rb-ox rb-o${i}" transform="translate(${x - 24} 0)"><circle class="rb-oy rb-o${i}" cx="24" cy="41" r="2.3" fill="${C[role]}" transform="translate(0 ${y - 41})"/></g>`; }).join("");
   const SPARK = `<g class="rb-ask">${p("M44 6l1.3 3.2 3.2 1.3-3.2 1.3L44 15l-1.3-3.2-3.2-1.3 3.2-1.3z", "#ffd45e")}</g>`;
   const NOTE = `<g class="rb-note">${r(36.5, 4, 10, 12.5, 1.6, "#ffd45e")}${l("M38.8 7.8h5.4M38.8 10.4h5.4M38.8 13h3.2", "#8a6a14", 1.1)}${c(37.6, 17.6, 2.5, C.studio)}${l("M41.5 2.6V.8M34.6 5.6l-1.5-1.3", "#ffd45e", 1.2)}</g>`;
-  const centre = (s, x) => {
+  const centre = (s0, x) => {
+    const s = s0 === "idle" ? "awake" : s0;   // at rest he is awake like the drawing: eyes open, the crew's smile, full opacity, no Z
     const k = C.studio, core = c(24, 23, 17, k), screen = r(11.5, 13.5, 25, 18, 7.5, K), shadow = e(24, 47, 8, 1.3, "rgba(0,0,0,.35)");
     if (s === "pause" || s === "broken") return `<svg viewBox="0 0 48 48" aria-hidden="true">${shadow}<g filter="grayscale(1)" opacity=".6">${ring(true)}${core}</g>${screen}${r(17.6, 17, 4.6, 12.6, 1.6, "#969daa")}${r(25.8, 17, 4.6, 12.6, 1.6, "#969daa")}</svg>`;
     const face = look(s, 18, 30, 21) + `<g transform="translate(0 -6.5)">${mouth(s, k)}</g>`;
     const extra = x === "spark" ? SPARK : x === "up" ? NOTE : badge(s);
-    return `<svg viewBox="0 0 48 48" aria-hidden="true" class="rb-centre">${shadow}<g class="rb-hover"${s === "idle" ? ' opacity=".72"' : ""}>`
+    return `<svg viewBox="0 0 48 48" aria-hidden="true" class="rb-centre">${shadow}<g class="rb-hover">`
       + `<circle class="rb-halo" cx="24" cy="23" r="19" fill="${k}" filter="url(#rb-glow)"/>${ring(false)}${core}${screen}${face}${extra}</g></svg>`;
   };
   const svg = (role, s, x) => {

@@ -332,3 +332,22 @@ for (const [name, s, member, face, buttons] of [
 test("the chat's robot line gives the loop's reason when it gave up", () => {
   expect(chatLine(squad, { ...gone, down: { kind: "failed", why: "no such account" } }).texts).toContain("no such account");
 });
+
+// studio-awake: the Studio at rest is awake like the picked drawing; the spark shows while a sent question waits.
+test("the Studio at rest has open eyes, the crew's smile, full opacity and no Z", () => {
+  const s = ROBOT.svg("studio", "idle");
+  expect(s).toBe(ROBOT.svg("studio", "awake"));
+  expect(count(s, "rb-z")).toBe(0);
+  expect(count(s, 'opacity=".72"')).toBe(0);
+  expect(count(s, "rb-blink")).toBe(1);
+});
+test("a crew robot at rest still sleeps", () => {
+  const s = ROBOT.svg("builder", "idle");
+  expect(count(s, "rb-z")).toBe(1);
+  expect(count(s, 'opacity=".72"')).toBe(1);
+});
+test("the corner shows the spark while a sent question waits and the note once it is answered", () => {
+  const corner = page.slice(page.indexOf("function StudioCorner("), page.indexOf("function RestartStudioDialog("));
+  expect(count(corner, 'a.state === "waiting"')).toBe(1);
+  expect(count(corner, 'onIt && !isOpen ? "spark" : seen.some((x) => x.answer) ? "up" : !isOpen && seen.some((x) => waiting[x.st.label]) ? "spark" : undefined')).toBe(1);
+});

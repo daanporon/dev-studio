@@ -1354,7 +1354,7 @@ it is paused. While it is pausing or paused, a bar takes the place of the messag
 what (`Paused since 14:05 · the whole squad is paused · it reads nothing until you resume`, or what it waits
 for), with the same Resume button; text typed before is back in the box after it. While it starts again the box
 is back, and a message goes in once the member is up. A queued chat shows **Cancel** (it asks for an OK first; a cancelled chat's **Edit**
-puts its text back). While the member you chat with sits at a usage limit, a bar above the box reads `Usage limit · resets 19:20 (in 2 h 37 m) · messages wait until then` with a **Restart** button; Send stays on, and a chat sent then stays queued (`waiting for the usage limit (resets 19:20)`) and is typed once the limit ends. The side panel and `ds board` name the account by its label and the window (5-hour or weekly), with the same reset. Chats waiting for one member are typed together, as one message, once it is free (a blank line
+puts its text back). While the member you chat with, or the Studio, sits at a usage limit (the Studio's robot and its row in the squad list show it too, instead of `Working…`; the Studio's bar has no Restart button, its ⋯ menu has one), a bar above the box reads `Usage limit · resets 19:20 (in 2 h 37 m) · messages wait until then` with a **Restart** button; Send stays on, and a chat sent then stays queued (`waiting for the usage limit (resets 19:20)`) and is typed once the limit ends. The side panel and `ds board` name the account by its label and the window (5-hour or weekly), with the same reset. Chats waiting for one member are typed together, as one message, once it is free (a blank line
 between them, up to 2000 characters and 4 files; what does not fit, or was written after an answer or other loop
 message still waiting for the member, goes next), and show as one bubble. **Send now** sits on the member's newest
 waiting chat; with more than one waiting it reads **Send all now** and takes them all. For a Claude member on this host,
@@ -1559,14 +1559,14 @@ in each member's draft across a switch.
 
 **The Studio's robot.** The centre, a round white robot with a soft glow and six coloured dots circling him (your
 squads), sits in the board's bottom-right corner, on every page and on a
-phone too (there the robot slides half off the edge while you scroll). The robot shows the Studio's state: asleep when
-idle, at work during a turn, grey without glow (his dots grey and still, two lines for a face) when the Studio is not
+phone too (there the robot slides half off the edge while you scroll). The robot shows the Studio's state: awake at rest
+(eyes open, he floats and the glow breathes; only the crew's robots sleep), at work during a turn, grey without glow (his dots grey and still, two lines for a face) when the Studio is not
 available (not adopted, or its folder is gone), awake with an amber dot when an answer or a chat reply is new, and
 grey the same way when the Studio stopped. Pausing a project or a squad does not pause the Studio. A chat reply is what the Studio writes
 after a line of yours; what it writes in a turn the loop started (such as after it answered your question) lights no dot. Click the robot for a speech bubble:
 
 - **Ask** sends your question to the Studio and closes the bubble; you do not wait for it. A gold spark beside the
-  robot shows it was sent. When the answer lands the robot hops once, holds up a note until you read it, and says
+  robot shows it was sent, and stays while your question is waiting for an answer. When the answer lands the robot hops once, holds up a note until you read it, and says
   `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
   the Questions page, **Discuss in chat**, or ask a **New question**. With several new answers the newest shows first,
   with a count that opens Questions. A refused question stays in the box with the reason, and text you did not send

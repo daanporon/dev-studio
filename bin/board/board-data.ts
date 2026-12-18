@@ -2174,7 +2174,9 @@ function studioOf(db: Db, label: string, accts: any[]) {
     }
   } catch { /* loop.db before migration 0044, or unreadable turns: no reply time */ }
   const live = studioLive(db.s, label);
-  return { label, wt, handle, adopted: !!handle, ...live, ...studioDown(db, label, live.state), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
+  // The Studio at a usage limit reads like a squad member at one: the same line, reset time and switching flag.
+  const limited = limitedOf(db, label, m ?? { wt, agent }, limitedFor(db, label).find((l) => l?.wt === wt));
+  return { label, wt, handle, adopted: !!handle, ...live, limited, ...studioDown(db, label, live.state), ...(studioWts(db).has(label) ? {} : { off: true }), unread: mc?.unread ?? 0, reply_due: mc?.reply_due ?? 0,
     working: w?.state === "working", reply_at: Number.isFinite(replyAt as number) ? replyAt : null, agent, walk: (w?.walk as string | null) ?? null, model_label: f.model_label,
     account: f.account_real ?? f.account_cfg, account_label: f.account_real_label ?? f.account_cfg_label, ctx, ctx_level: ctxLevel(db, ctx, label), restart: restartOf(db, label) };
 }
@@ -3406,7 +3408,8 @@ export function renderText(b: Board): string {
     o.push(`studio ${st.label}: ` + (st.adopted
       ? [`${st.agent}${st.model_label ? " " + st.model_label : ""}`, st.account_label ? `@${st.account_label}` : null, st.ctx == null ? null : `ctx ${compact(st.ctx)}`, st.handle].filter(Boolean).join(" · ")
       : st.state === "down" ? `not running — press Start Studio on the board, or run ds up ${st.label}` : st.state === "starting" ? "starting" : st.state === "no-folder" ? `not running — its worktree is gone: run ds up ${st.label}` : st.state === "unclear" ? "several terminals could be it — close the extra one" : "no Studio terminal adopted yet") + (st.adopted && st.unread + st.reply_due > 0 ? ` · mail:${st.unread + st.reply_due}` : "")
-      + (st.restart ? (st.restart.waiting ? " · restart waiting for idle" : " · restarting") : ""));
+      + (st.restart ? (st.restart.waiting ? " · restart waiting for idle" : " · restarting") : "")
+      + (st.limited && st.limited.wait_label ? ` · usage limit, ${st.limited.wait_label}` : st.limited ? " · usage limit" : ""));
   }
   if (b.studio.length) o.push(RULE);
   if (b.project_proposals.length) o.push(...b.project_proposals.map(projectProposalLine), RULE);
