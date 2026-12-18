@@ -290,6 +290,35 @@ test("a limited member: the board data has its reset and a readable line, and th
   }
 });
 
+test("the Studio entry carries its usage limit: reset time and a readable line, none without an open episode", () => {
+  const saved = { ...process.env };
+  for (const k of Object.keys(process.env)) if (/^(DS_|ORCA_)/.test(k)) delete process.env[k];
+  const dir = mkdtempSync(join(tmpdir(), "zzstudiolimit-")), conv = mkdtempSync(join(tmpdir(), "zzstudiolimit-conv-"));
+  try {
+    cpSync(join(root, "conventions"), conv, { recursive: true });
+    mkdirSync(join(dir, "fixture", "squads"), { recursive: true });
+    const s = openStore(dir);
+    importConfig(s, dir, conv);
+    s.upsert("projects", { label: "fixture" }, { observed_at: now });
+    const wt = "local::/w/studio", reset = now + 3 * 3600;
+    s.upsert("members", { id: 1 }, { project: "fixture", squad: "_studio", role: "studio", wt, want: "running", status: "running", agent: "claude", limited_until: reset, observed_at: now, updated_at: now });
+    s.upsert("observed_accounts", { agent: "claude", account: "acct1" }, { label: "work@example.com", session_pct: "100", observed_at: now });
+    const none = (buildBoard("fixture", "", dir) as any).studio[0];
+    expect(none.limited).toBeNull();
+    s.upsert("episodes", { project: "fixture", subject: wt, kind: "limited" }, { squad: "_studio", started_at: now - 60, ended_at: reset, state: "usage", count: 1, episode_key: "claude/acct1|x", source: "loop", observed_at: now });
+    s.upsert("observed_limited", { project: "fixture", wt }, { doc: JSON.stringify({ wt, who: "studio", topic: "_studio", line: "account acct1 at 100% (weekly)", since: now - 60 }), mtime: now, observed_at: now });
+    const st = (buildBoard("fixture", "", dir) as any).studio[0];
+    s.close();
+    expect(st.limited.wait_until).toBe(reset);
+    expect(st.limited.line).toBe("work@example.com at 100% of its weekly limit");
+    expect(st.limited.usage).toBe(true);
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+    rmSync(dir, { recursive: true, force: true }); rmSync(conv, { recursive: true, force: true });
+  }
+});
+
 test("a paused role's chat has a Resume bar in place of the box, and the typed text is back after it", async () => {
   const alpha = structuredClone(ALPHA) as any;
   const t = await open({ squads: [alpha] }, {}, false);
