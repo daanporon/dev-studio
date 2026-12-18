@@ -14,7 +14,7 @@ export const keyOf = (path: string) => `disk-pressure.${path}`;
 export const limitOf = (store: Store, project: string) => limitInt(store, project, "disk_card_free_pct", 20);
 
 export type Disk = { path: string; total_kb: number; free_kb: number; free_pct: number };
-export type Consumer = { label: string; size_kb: number; note: string };
+export type Consumer = { label: string; size_kb: number; note: string; text?: string }; // text: a whole line of its own
 
 // The disks of this host's machine row (a side host's never counts), each with its free share (a disk with no size is skipped).
 export function disksOf(store: Store): Disk[] {
@@ -74,22 +74,29 @@ export const human = (kb: number) => {
   return gb >= 1 ? `${gb >= 100 ? Math.round(gb) : gb.toFixed(1)} GB` : `${Math.max(0, Math.round(kb / 1024))} MB`;
 };
 
-// At most MAX_CONSUMERS, biggest first: Docker rows, the live cleanup rows of every project, the watched paths.
-export function consumers(store: Store): Consumer[] {
-  const all: Consumer[] = [];
+// Every consumer, biggest first: Docker rows, the live cleanup rows of every project (a project's leftover worktrees
+// folded into one line), the watched paths. The card names the first MAX_CONSUMERS and sums all of them for its unnamed line.
+export function allConsumers(store: Store): Consumer[] {
+  const all: Consumer[] = [], left = new Map<string, { n: number; kb: number }>();
   for (const r of store.db.query("SELECT label, size_kb, reclaimable_kb FROM observed_disk_usage WHERE key LIKE 'docker:%' AND size_kb > 0").all() as { label: string; size_kb: number; reclaimable_kb: number | null }[])
     all.push({ label: r.label, size_kb: r.size_kb, note: r.reclaimable_kb != null ? `${human(r.reclaimable_kb)} reclaimable` : "" });
   for (const r of store.db.query("SELECT project, class, key, path, size_kb, verdict, facts FROM observed_cleanup WHERE gone_at IS NULL AND pid IS NULL AND size_kb > 0").all() as
     { project: string; class: string; key: string; path: string | null; size_kb: number; verdict: string | null; facts: string | null }[]) {
+    if (r.verdict === "leftover") { const l = left.get(r.project) ?? { n: 0, kb: 0 }; l.n++; l.kb += r.size_kb; left.set(r.project, l); continue; }
     let partial = false;
     try { partial = !!JSON.parse(r.facts ?? "{}").partial; } catch { /* no facts */ }
     const where = r.class === "f" ? `trim ${r.key}` : r.class === "e" ? r.key : r.path ?? r.key; // a glob's row: its glob, not its parent
     all.push({ label: `Host tidy ${where}${r.project ? ` (${r.project})` : ""}`, size_kb: r.size_kb, note: `${partial ? "≥ " : ""}${r.verdict ?? "not judged"}` });
   }
+  for (const [project, l] of left)
+    all.push({ label: `Leftover worktrees (${project}, ${l.n})`, size_kb: l.kb, note: "", text: `Leftover worktrees (${project}, ${l.n}): ${human(l.kb)} — Remove under each squad's Leftovers` });
   for (const r of store.db.query("SELECT label, size_kb FROM observed_disk_usage WHERE key LIKE 'du:%' AND size_kb > 0").all() as { label: string; size_kb: number }[])
     all.push({ label: r.label, size_kb: r.size_kb, note: "" });
-  return all.sort((a, b) => b.size_kb - a.size_kb).slice(0, MAX_CONSUMERS);
+  return all.sort((a, b) => b.size_kb - a.size_kb);
 }
-export const consumerLine = (c: Consumer) => `${c.label}: ${human(c.size_kb)}${c.note ? ` (${c.note})` : ""}`;
+export const consumers = (store: Store): Consumer[] => allConsumers(store).slice(0, MAX_CONSUMERS);
+// Used space of a disk no consumer names: used minus every consumer's size (cut ones too); hardlinks can push the sum past used, so never below 0.
+export const unnamedKb = (d: Disk, all: Consumer[]) => Math.max(0, d.total_kb - d.free_kb - all.reduce((n, c) => n + c.size_kb, 0));
+export const consumerLine = (c: Consumer) => c.text ?? `${c.label}: ${human(c.size_kb)}${c.note ? ` (${c.note})` : ""}`;
 export const pctText = (d: Disk) => `${Math.round(d.free_pct)}%`;
 export const titleOf = (d: Disk) => `Disk ${d.path} low: ${human(d.free_kb)} free (${pctText(d)})`;
