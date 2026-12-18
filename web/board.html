@@ -6535,7 +6535,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const left = CHAT_MAX - chatCount(chatWithQuote(qcard, text));
   const ran = useRef(new Set()), reading = !!data && chatReading(turns, sends, !!data.working, Date.now() / 1000, ran.current);
   const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0} reading=${reading} toast=${toast}
-    m=${topic === "_studio" ? { role: "studio", down: studioSt && studioSt.down } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
+    m=${topic === "_studio" ? { role: "studio", down: studioSt && (studioSt.down || (studioSt.state === "starting" ? { kind: "starting" } : null)), limited: studioSt && studioSt.limited } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
   // The members to show: the live crew in the Crew box's order; the shown member always has a tab (first when it is not in `crew`).
   const members = topic === "_studio" ? [] : crew.some((m) => m.wt === shown.wt) ? crew : [{ wt: shown.wt, label: shown.label, role: null, unread: 0, reply_due: 0, reply_at: null }, ...crew];
   const multi = members.length >= 2;
@@ -6557,9 +6557,10 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const sqTip = sqHere && sqHere.tip ? sqHere.tip : sqName;
   // A Studio row's robot: stopped, else at work, else needs you (a Studio card that wants more than a dismiss), else idle.
   const studioFace = (e) => {
-    const st = (board.studio || []).find((x) => x.label === e.project) || {}, d = chatDown({ down: st.down });
+    const st = (board.studio || []).find((x) => x.label === e.project) || {}, d = chatDown({ down: st.down || (st.state === "starting" ? { kind: "starting" } : null) });
     if (d) return [d.state, d.say];
     if (st.state === "down" || st.state === "no-folder") return ["broken", "Stopped"];
+    if (st.limited && !st.limited.switching) return ["stuck", "usage limit" + (st.limited.wait_label ? ", " + st.limited.wait_label : "")];
     if (st.working) return ["work", "Working\u2026"];
     if ((board.needs_you || []).some((n) => n.squad === "_studio" && n.label === e.project && !n.proposal && n.kind !== "held" && !isSysAlert(n))) return ["need", "Waiting on you"];
     return ["idle", "Idle"];
@@ -6587,7 +6588,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // The squad column shows with the Studio too; the panel, the ⋯ menu and what opens over the chat are the shown squad's.
   const view = full && wide && !!board;
   useEffect(() => { if (view) setMenu(false); }, [view]);   // the full-screen title has no picker: its squad list switches
-  const limitBar = !barred && shownMember && shownMember.limited && shownMember.limited.usage && shownMember.limited.wait_until ? shownMember.limited : null;
+  const limitOf = shownMember ? shownMember.limited : studioSt && !studioOff ? studioSt.limited : null;
+  const limitBar = !barred && limitOf && limitOf.usage && limitOf.wait_until ? limitOf : null;
   const ov = ovPick && view && !!squad;             // the Overview: the squad page in place of the log, dock and composer
   const termOk = !!(board && board.terminal) && !onServer();   // the terminal is on, and this browser is not on the server itself
   const termFits = view && fine && termOk;          // only here is it framed; narrow and touch screens get the own page (KTD23)
@@ -6719,7 +6721,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             : html`<span class="dot spin" role="status" aria-label="Uploading"></span>`}</div>`)}</div>`}
         ${data && data.draft && cleared !== shown.wt + "\n" + data.draft && html`<div class="chat-draft" role="alert"><span>Text left at ${shown.label}'s prompt holds your message: <code>${data.draft}</code></span><button type="button"
           class="btn sm chat-clear" title="Press Ctrl-C there to empty the box; the text is not sent" disabled=${pressing === shown.wt} onClick=${() => clearPrompt(data.draft)}>Clear</button></div>`}
-        ${limitBar && html`<div class="chat-limit" role="status" data-ev="limit-bar"><span class="cl-txt">${icon("pause")} Usage limit · resets ${clockOf(limitBar.wait_until)} (${limitWords(limitBar.wait_until)}) · messages wait until then</span><${RestartMember} s=${squad} m=${shownMember} toast=${toast} /></div>`}
+        ${limitBar && html`<div class="chat-limit" role="status" data-ev="limit-bar"><span class="cl-txt">${icon("pause")} Usage limit · resets ${clockOf(limitBar.wait_until)} (${limitWords(limitBar.wait_until)}) · messages wait until then</span>${shownMember && html`<${RestartMember} s=${squad} m=${shownMember} toast=${toast} />`}</div>`}
         ${memberPause && html`<${PauseBar} s=${squad} m=${shownMember} prerequisites=${board.prerequisites} toast=${toast} />`}
         ${studioOff && html`<div class="chat-studiodown">${studioSt.state === "starting" ? (studioSt.restart ? "Restarting… The new conversation shows here once the Studio is up." : "The Studio is starting. You can message it once it runs.") : studioSt.state === "no-folder" ? "The Studio is not running and its worktree is gone. Run ds up " + project + " on the host." : "The Studio is not running. Start it to send a message."}</div>`}
         ${!barred && !studioOff && html`<div class="chat-card">
