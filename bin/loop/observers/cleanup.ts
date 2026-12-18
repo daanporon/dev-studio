@@ -169,8 +169,12 @@ export async function scanCleanup(store: Store, at: number, o: CleanupOpts = {})
   for (const parent of parents) for await (const name of dirs(parent)) { await tick(); entries++; beside.push(join(parent, name)); }
 
   // d: Orca entities and git worktrees no one tracks.
-  const tree = async (path: string, kept: boolean, target: string | null) => {
+  // A tree a squad only lists as a leftover is sized, not probed or held: nothing acts on it.
+  const keepWhy = (...xs: (string | null | undefined)[]) => { const w = xs.map((x) => keep.why(x)).filter((x): x is string => !!x); return w.find((x) => x !== "leftover") ?? w[0] ?? null; };
+  const squadOfTree = (...xs: (string | null | undefined)[]) => xs.map((x) => keep.squad(x)).find(Boolean) ?? null;
+  const tree = async (path: string, kept: string | null, target: string | null) => {
     const ok = await exists(path);
+    if (ok && kept === "leftover") return { exists: ok, probe: null, holder: null, s: await size(path) };
     if (kept || !ok) return { exists: ok, probe: null, holder: null, s: null };
     return { exists: ok, probe: await probeTree(path, target ?? await targetRef(path)), holder: holder(path), s: await size(path) };
   };
@@ -180,18 +184,18 @@ export async function scanCleanup(store: Store, at: number, o: CleanupOpts = {})
       const known = byId.get(w.worktreeId) ?? (path ? byPath.get(path) : undefined);
       const project = known?.project ?? labelOf(base);
       if (!base.startsWith(pre) || !project) continue;
-      const t = await tree(path ?? "", keep.has(w.worktreeId) || keep.has(path), null), g = path ? gitByPath.get(path) : undefined;
+      const t = await tree(path ?? "", keepWhy(w.worktreeId, path), null), g = path ? gitByPath.get(path) : undefined;
       rows.push({ project, class: "d", key: `entity:${w.worktreeId}`, path, size_kb: t.s?.kb ?? null, mtime: t.s?.newest ?? null,
         facts: { entity: w.worktreeId, wt_id: w.worktreeId, wt: path, name: w.displayName ?? null, archived: w.isArchived ?? null,
-          locked: g?.locked ?? false, detached: g?.detached ?? false, exists: t.exists, probe: t.probe, holder: t.holder, partial: t.s?.partial ?? false } });
+          locked: g?.locked ?? false, detached: g?.detached ?? false, exists: t.exists, probe: t.probe, holder: t.holder, partial: t.s?.partial ?? false, leftover_squad: squadOfTree(w.worktreeId, path) } });
     }
     for (const { t, target } of gitDs) {
       const label = byPath.get(t.path)?.project ?? labelOf(basename(t.path));
       if (psPaths.has(t.path) || !label) continue;
-      const x = await tree(t.path, keep.has(t.path), target);
+      const x = await tree(t.path, keepWhy(t.path), target);
       rows.push({ project: label, class: "d", key: t.path, path: t.path, size_kb: x.s?.kb ?? null, mtime: x.s?.newest ?? null,
         facts: { git: true, wt: t.path, wt_id: byPath.get(t.path)?.wt ?? null, branch: t.branch, locked: t.locked, detached: t.detached,
-          exists: x.exists, probe: x.probe, holder: x.holder, partial: x.s?.partial ?? false } });
+          exists: x.exists, probe: x.probe, holder: x.holder, partial: x.s?.partial ?? false, leftover_squad: squadOfTree(t.path) } });
     }
     for (const path of beside) {
       const name = basename(path), label = labelOf(name);
