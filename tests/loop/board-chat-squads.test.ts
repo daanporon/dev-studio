@@ -297,3 +297,36 @@ test("on the all-projects board the switcher keeps another project's down Studio
     expect(labels).toContain("Studio · fixture, starting");
   } finally { await t.close(); }
 });
+
+// studio-usage-limit U1: a Studio at a usage limit shows it, in its chat bar, its robot and its row in the switcher.
+test("a limited Studio's chat has the usage-limit bar (no Restart) and no Working robot; a starting one says Starting again", async () => {
+  const reset = now + 3600;
+  const limited = { line: "a@example.com at 100% of its weekly limit", since: now - 60, switching: false, wait_until: reset, usage: true, wait_label: "resets 23:00" };
+  const t = await open(board({ studio: [{ label: "fixture", wt: "wt-s", adopted: true, state: "running", working: true, unread: 0, reply_due: 0, reply_at: null, limited }] }),
+    { ...chats("fixture", [ALPHA, BETA]), [url("fixture", "_studio", "wt-s")]: { ...chatOf("studio says hi", [], now - 1), working: true } });
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    await t.pick("Studio");
+    await t.shows("studio says hi");
+    const bar = await t.until(() => t.d.querySelector(".chat-modal .chat-limit"), "the usage-limit bar");
+    expect(bar.textContent.trim()).toMatch(/^Usage limit · resets \d\d:\d\d \(.*\) · messages wait until then$/);
+    expect(bar.querySelectorAll("button").length).toBe(0);
+    const says = [...t.d.querySelectorAll(".chat-modal .chat-botlive")].map((x: any) => x.textContent).join("|");
+    expect(says).toContain("Usage limit");
+    expect(says.includes("Working")).toBe(false);
+  } finally { await t.close(); }
+});
+
+test("a starting Studio's robot says Starting again, never Working", async () => {
+  const t = await open(board({ studio: [{ label: "fixture", wt: "wt-s", adopted: true, state: "starting", working: true, unread: 0, reply_due: 0, reply_at: null }] }),
+    { ...chats("fixture", [ALPHA, BETA]), [url("fixture", "_studio", "wt-s")]: { ...chatOf("studio says hi", [], now - 1), working: true } });
+  try {
+    await t.squadChat("alpha");
+    await t.shows("alpha thinker says hi");
+    await t.pick("Studio");
+    const says = () => [...t.d.querySelectorAll(".chat-modal .chat-botlive, .chat-modal .chat-work")].map((x: any) => x.textContent).join("|");
+    await t.until(() => says().includes("Starting again"), "the starting robot");
+    expect(says().includes("Working")).toBe(false);
+  } finally { await t.close(); }
+});
