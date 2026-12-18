@@ -266,7 +266,7 @@ With `compact_mode_studio off`, or when the loop holds no Studio terminal, the S
 card, once it is idle. The card clears once the context drops.
 
 A Studio out of credits (U264) is moved per `studio_move` through the one terminal the loop adopted,
-under the same ready check, which runs again right before anything is closed. The loop closes that
+under the same ready check, which runs again right before anything is closed. The exception is a Studio sitting on Claude's own limit menu ("What do you want to do?"): nothing is typed into that menu and the move opens a fresh terminal briefed from the journal, so it moves at once, without waiting for an idle prompt. The loop closes that
 tab only (never the worktree's other panes), starts the Studio in the same worktree on the pick
 (`studio-start`, with the auto-compact window and the Studio's skill overrides), tells it to read its
 journal briefing, and records the new terminal; the move stays in the Event log under Crew

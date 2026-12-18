@@ -22,7 +22,7 @@ import studio, { claudePrompt } from "../../bin/loop/fulfil/studio.ts";
 import pending from "../../bin/loop/fulfil/pending.ts";
 import { fakeContract, type FakeContract } from "../../bin/loop/fakes/contract.ts";
 import { adoptStudio, BACKEND_WANTED, UNLISTED_S, boardRestart, boardStart, cancelRestart, MOVE, RESTART_APPROVED, restartWish, START_WANTED, studioLive, studioReady, wantStudioBackend, wantStudioStart } from "../../bin/loop/squad/studio.ts";
-import studioRec from "../../bin/loop/reconcilers/studio.ts";
+import studioRec, { makeStudio } from "../../bin/loop/reconcilers/studio.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -1667,5 +1667,76 @@ describe("post-reboot-system-check U3: the Studio not running card and its Start
     expect(again[0]!.question).toContain("Run ds up fx on the host");
     expect(again[0]!.options ?? []).toEqual([]);
     expect(r.orca.of("studio-start")).toEqual([]);
+  });
+});
+
+describe("limit-reached U4: a limited Studio moves off Claude's limit menu and restarts on an account with room", () => {
+  const menu = readFileSync(join(SCREENS, "dialog-weekly-u22.txt"), "utf8");
+  // The Studio sits mid-draft (never ready) with its worker's screen showing `tail`.
+  const onScreen = (s: Store, tail: string) => s.upsert("observed_workers", { project: "fx", wt: STUDIO }, { state: "idle", tail, tail_at: T, observed_at: T });
+
+  test("limit menu on screen: one move at once, why limit, flagged menu, no studioReady hold", async () => {
+    const s = rig({ draft: "half a thought" }); onScreen(s, menu);
+    const d = decider(s, OTHER);
+    await d.loop.tick(T);
+    expect(d.moves()).toHaveLength(1);
+    expect(d.moves()[0]).toMatchObject({ subject: MOVE, member: STUDIO, payload: { handle: "term_s", account: "acct-b", from: "claude:acct-a", why: "limit", menu: true } });
+  });
+
+  test("the same Studio on a plain busy screen still holds for studioReady", async () => {
+    const s = rig({ draft: "half a thought" });
+    const d = decider(s, OTHER);
+    await d.loop.tick(T);
+    expect(d.moves()).toEqual([]);
+  });
+
+  test("a menu move goes through the actuator although the prompt holds a draft", async () => {
+    const s = rig({ draft: "half a thought" }); onScreen(s, menu);
+    const m = mover(s, OTHER);
+    await m.tick(T);
+    expect(m.orca.of("terminal-close").map((c) => c.args)).toEqual([["term_s"]]);
+    expect(m.orca.of("studio-start")).toHaveLength(1);
+    expect(payloads(s, "studio_moved")[0]).toMatchObject({ why: "limit", to: "claude:acct-b" });
+  });
+
+  describe("Restart", () => {
+    const limited = (s: Store) => s.upsert("episodes", { project: "fx", subject: STUDIO, kind: "limited" },
+      { state: "weekly", episode_key: "claude/acct-a|weekly", started_at: T - 60, ended_at: T + 7200, source: "loop", observed_at: T });
+    const restart = (s: Store, pick: Pick) => {
+      const calls: PickArgs[] = [], orca = new FakeBackend();
+      orca.agents = [{ wt: STUDIO, handle: "term_s", title: "claude" }, { wt: STUDIO, handle: "term_l", title: "ds-loop briefing" }];
+      const act = new LoopActuator({ orca });
+      const loop = new Loop(s, { observers: [], reconcilers: [makeStudio({ pick: (a) => { calls.push(a); return pick; } })] }, act, { projects: () => ["fx"] });
+      return { orca, calls, tick: async (at: number) => { await loop.tick(at); await act.drain(); } };
+    };
+
+    test("a limited Studio restarts on the limit path's pick", async () => {
+      const s = rig({ draft: "half a thought" }); limited(s);
+      const r = restart(s, OTHER);
+      expect(boardRestart(s, "fx", T, "now")).toBe("wanted");
+      await r.tick(T + 10);
+      expect(r.calls[0]).toMatchObject({ role: "studio", limited: { agent: "claude", account: "acct-a", until: T + 7200 } });
+      expect(r.orca.of("studio-start")[0]!.args.slice(0, 4)).toEqual([STUDIO, "acct-b", "sonnet", "-"]);
+      expect(payloads(s, "studio_moved")[0]).toMatchObject({ from: "claude:acct-a", to: "claude:acct-b", why: "restart" });
+    });
+
+    test("every account full: no move, the wish ends", async () => {
+      const s = rig({ draft: "half a thought" }); limited(s);
+      const r = restart(s, { wait: T + 7200 });
+      boardRestart(s, "fx", T, "now");
+      await r.tick(T + 10);
+      expect(r.orca.of("terminal-close")).toEqual([]);
+      expect(r.orca.of("studio-start")).toEqual([]);
+      expect(approval(s)!.ended_at).not.toBeNull();
+    });
+
+    test("a Studio that is not limited restarts on its own account and never asks the picker", async () => {
+      const s = rig({ draft: "half a thought" });
+      const r = restart(s, OTHER);
+      boardRestart(s, "fx", T, "now");
+      await r.tick(T + 10);
+      expect(r.calls).toEqual([]);
+      expect(r.orca.of("studio-start")[0]!.args.slice(0, 4)).toEqual([STUDIO, "acct-a", "opus", "-"]);
+    });
   });
 });
