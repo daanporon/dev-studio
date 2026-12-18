@@ -124,6 +124,41 @@ describe("the disk-pressure reconciler", () => {
   });
 });
 
+describe("leftovers and the unnamed space on the card", () => {
+  function leftover(s: Store, project: string, key: string, gb: number) {
+    s.upsert("observed_cleanup", { project, class: "w", key }, { path: key, size_kb: gb * GB, first_seen: T, verdict: "leftover", facts: "{}", observed_at: T });
+  }
+  test("three leftover rows fold into one line per project with their summed size", async () => {
+    const s = root();
+    disk(s, 15);
+    leftover(s, "pa", "/w/a", 3); leftover(s, "pa", "/w/b", 4); leftover(s, "pa", "/w/c", 5);
+    const text = String(((alertsOf(await loopOf(s, diskPressure).tick(T)).find((a) => a.project === "pa"))!.payload as Row).text);
+    expect(text).toContain("Leftover worktrees (pa, 3): 12.0 GB — Remove under each squad's Leftovers");
+    expect(text.split("Leftover worktrees").length).toBe(2);
+  });
+  test("the unnamed line is used minus every named size, and 0 when they sum past used", async () => {
+    const s = root();
+    disk(s, 15); docker(s); // used 850 GB, named 540 GB
+    let text = String(((alertsOf(await loopOf(s, diskPressure).tick(T)).find((a) => a.project === "pa"))!.payload as Row).text);
+    expect(text).toContain("Not named above: 310 GB of 850 GB used.");
+    const s2 = root();
+    disk(s2, 15); docker(s2); cleanup(s2, "pa", "/tmp/big", 400, "removable"); // named 940 GB > used
+    text = String(((alertsOf(await loopOf(s2, diskPressure).tick(T)).find((a) => a.project === "pa"))!.payload as Row).text);
+    expect(text).toContain("Not named above: 0 MB of 850 GB used.");
+  });
+  test("the disk_watch_paths hint appears only when it is unset", async () => {
+    const s = root();
+    disk(s, 15);
+    let text = String(((alertsOf(await loopOf(s, diskPressure).tick(T)).find((a) => a.project === "pa"))!.payload as Row).text);
+    expect(text).toContain("disk_watch_paths is not set");
+    process.env.DS_LIMIT_DISK_WATCH_PATHS = "/srv/cache";
+    const s2 = root();
+    disk(s2, 15);
+    text = String(((alertsOf(await loopOf(s2, diskPressure).tick(T)).find((a) => a.project === "pa"))!.payload as Row).text);
+    expect(text).not.toContain("disk_watch_paths is not set");
+  });
+});
+
 describe("consumers", () => {
   test("at most 8, biggest first, process rows left out", () => {
     const s = root();
