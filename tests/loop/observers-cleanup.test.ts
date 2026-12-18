@@ -139,6 +139,22 @@ describe("classes c and d: git and the backend", () => {
     expect(r.psError).toBeNull();
   });
 
+  test("a leftover-only tree is sized, not probed; one a live member also names stays unsized", async () => {
+    const s = store(), { repo } = clone(), ws = tmp();
+    project(s, "p", repo);
+    worktree(repo, `${ws}/ds-p-left`, "left"); writeFileSync(join(ws, "ds-p-left", "big.txt"), "x".repeat(5000));
+    worktree(repo, `${ws}/ds-p-both`, "both"); writeFileSync(join(ws, "ds-p-both", "big.txt"), "x".repeat(5000));
+    const doc = JSON.stringify({ leftovers: [{ path: `${ws}/ds-p-left` }, { path: `${ws}/ds-p-both` }] });
+    s.upsert("squads", { project: "p", topic: "sq" }, { doc, observed_at: 1, updated_at: 1 });
+    s.upsert("members", { project: "p", squad: "sq", role: "builder", suffix: "u1" }, { wt: `r::${ws}/ds-p-both`, status: "running", observed_at: 1, updated_at: 1 });
+    const r = await scanCleanup(s, AT, opts({ proc: fakeProc([]), tmpRoot: tmp(), ps: async () => [{ worktreeId: "r::/elsewhere/u5", path: "/elsewhere/u5" }] }));
+    const left = rows(r, "d").find((x) => x.key === `${ws}/ds-p-left`)!, both = rows(r, "d").find((x) => x.key === `${ws}/ds-p-both`)!;
+    expect(left.size_kb).toBeGreaterThan(0);
+    expect(left.facts).toMatchObject({ probe: null, holder: null, leftover_squad: "sq" });
+    expect(both.size_kb).toBeNull();
+    expect(both.facts.probe).toBeNull();
+  });
+
   test("a failed, unparseable or empty backend list refuses d: no d rows, and the earlier ones stay", async () => {
     const s = store(), { repo } = clone(), ws = tmp();
     project(s, "p", repo);
