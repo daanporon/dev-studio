@@ -36,6 +36,7 @@ const what = (r: R): string => {
   if (r.class === "a") return `pid ${r.pid} ${f.comm ?? ""} in ${f.cwd ?? r.path}`.replace(/\s+/g, " ");
   if (r.class === "e") return `${f.count} files matching ${r.key}`;
   if (r.class === "f") return `${f.count} entries inside ${f.folders} folder${f.folders === 1 ? "" : "s"} matching ${r.key} (kept)`;
+  if (r.verdict === "leftover") return `${r.path ?? r.key}${f.leftover_squad ? ` · squad ${f.leftover_squad}` : ""} · Remove under the squad's Leftovers`;
   if (r.class === "d" && typeof f.entity === "string") return `Orca worktree ${f.name ?? f.entity}${r.path ? ` (${r.path})` : ""}`;
   return String(r.path ?? r.key);
 };
