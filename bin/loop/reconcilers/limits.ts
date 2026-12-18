@@ -50,7 +50,7 @@ import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
 import { wake } from "../pause/wake.ts";
-import { scan, type LimitRow } from "../capacity/fingerprints.ts";
+import { dialog, scan, WINDOW, type LimitRow } from "../capacity/fingerprints.ts";
 import { limit, limitInt } from "../settings/limits.ts";
 import { accountList, ladder, overrideOf, pick as pickAccount, placeRung, sameModel, workDone } from "../capacity/pick.ts";
 import { defaultFromRows, type AccountRow } from "../../lib/account-dirs.ts";
@@ -580,11 +580,14 @@ function studio(ctx: TickCtx, w: Worker, S: Settings, pick: Picker, actions: Act
   let held: string | null = null;
   if (handle && (mode === "auto" || (mode === "ask" && approved(store, P)))) {
     if (moving(store, P, t)) return;
-    const r = studioReady(store, P, t);
+    // Claude's limit menu on its screen never gives an empty prompt, and nothing is typed into it: the move opens
+    // a fresh terminal briefed from the journal, so it goes at once (as limitStuck lets a member go).
+    const onMenu = lim.dialog || dialog(w.tail.replace(/\n$/, "").split("\n").slice(-WINDOW));
+    const r = onMenu ? { ready: true, why: "" } : studioReady(store, P, t);
     if (r.ready) {
       endMoveHold(store, P, t);
       actions.push({ project: P, squad: null, member: w.wt, subject: MOVE, kind: "studio-move", episode: `move|${handle}|${p.agent}:${p.account}@${t}`,
-        payload: { handle, agent: p.agent, account: p.account, model: p.model, effort: p.effort, from: `${w.agent}:${w.account || "-"}`, why: "limit", notice: lim.notice } });
+        payload: { handle, agent: p.agent, account: p.account, model: p.model, effort: p.effort, from: `${w.agent}:${w.account || "-"}`, why: "limit", notice: lim.notice, ...(onMenu ? { menu: true } : {}) } });
       return;
     }
     if (t - openMoveHold(store, P, t) < moveHoldS()) return;
