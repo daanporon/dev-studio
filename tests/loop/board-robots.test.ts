@@ -27,12 +27,12 @@ test("every Builder of a squad has the same robot", () => {
 for (const [name, member, state] of [
   ["working", m, "work"], ["waiting", { ...m, state: "waiting" }, "idle"], ["done", { ...m, state: "done" }, "idle"],
   ["paused", { ...m, pause: { state: "paused" } }, "pause"], ["settled", { ...m, state: "\u26a0 settled" }, "need"],
-  ["gone", { ...m, state: "gone" }, "stuck"], ["limited", { ...m, limited: { line: "x" } }, "stuck"],
+  ["gone", { ...m, state: "gone" }, "stuck"], ["limited", { ...m, limited: { line: "x" } }, "limit"],
   ["broken", { ...m, state: "gone", broken: true }, "broken"],
   ["pausing and still working", { ...m, state: "pausing", working: true, pause: { state: "pausing" } }, "work"],
   ["pausing and no longer working", { ...m, state: "pausing", pause: { state: "pausing" } }, "pause"],
   ["resuming", { ...m, state: "resuming", pause: { state: "resuming" } }, "pause"],
-  ["paused and limited", { ...m, state: "paused", limited: { line: "x" }, pause: { state: "paused" } }, "stuck"],
+  ["paused and limited", { ...m, state: "paused", limited: { line: "x" }, pause: { state: "paused" } }, "limit"],
   ["paused and moving off a limit", { ...m, state: "paused", limited: { line: "x", switching: true }, pause: { state: "paused" } }, "need"],
   ["paused and broken", { ...m, state: "gone", broken: true, pause: { state: "paused" } }, "broken"],
 ] as const) test(`a ${name} member's robot is ${state}`, () => {
@@ -211,6 +211,29 @@ test("stuck has crossed eyes and the red mark", () => {
   expect(count(s, "l5.2 5.2")).toBe(2);
 });
 
+for (const role of roles) test(`a ${role} at its usage limit is grey with shut eyes and a blinking empty battery, and does not move`, () => {
+  const s = ROBOT.svg(role, "limit");
+  expect(count(s, 'class="rb-batt"')).toBe(1);
+  expect(count(s, "#f0675b")).toBe(1);
+  expect(count(s, "#f2b53d") > 0).toBe(true);
+  expect(count(s, 'filter="grayscale(1)"')).toBe(1);
+  expect(count(s, "rb-body") + count(s, "rb-look") + count(s, "rb-w") + count(s, "rb-blink")).toBe(0);
+  expect(count(ROBOT.svg(role, "stuck"), "rb-batt")).toBe(0);
+});
+
+test("the battery blinks slowly and stands still with reduced motion; the limit words are amber", () => {
+  expect(count(styles, ".rb-batt{animation:rb-batt 3s ease-in-out infinite}")).toBe(1);
+  expect(count(styles, "@media (prefers-reduced-motion:reduce){.rb-batt{animation:none!important}}")).toBe(1);
+  expect(count(styles, ".chat-bot[data-state=limit] .chat-botsay{color:var(--amber)}")).toBe(1);
+});
+
+test("a limited Studio's robot is the limit look with the reset words", () => {
+  const st = { role: "studio", limited: { line: "x", wait_label: "resets 23:00" } };
+  expect(robotState(squad, st)).toBe("limit");
+  expect(robotState(squad, { ...st, limited: { line: "x", switching: true } })).not.toBe("limit");
+  expect(count(ROBOT.svg("studio", "limit"), "rb-batt")).toBe(1);
+});
+
 test("broken is tilted, greyish, with X eyes, no mark and no movement", () => {
   const s = ROBOT.svg("thinker", "broken");
   expect(count(s, "rotate(-12 24 44)")).toBe(1);
@@ -255,7 +278,9 @@ for (const [name, member, working, asks, face] of [
   ["paused with a reason", { ...m, pause: { state: "paused", reason: "by you" } }, false, false, ["pause", "Paused: by you"]],
   ["paused with a stale turn", { ...m, pause: { state: "paused" } }, true, false, ["pause", "Paused"]],
   ["paused with an open question", { ...m, pause: { state: "paused" } }, false, true, ["need", "Waiting on you"]],
-  ["paused at a usage limit", { ...m, limited: { line: "x" }, pause: { state: "paused" } }, false, false, ["stuck", "Usage limit: x"]],
+  ["paused at a usage limit", { ...m, limited: { line: "x" }, pause: { state: "paused" } }, false, false, ["limit", "Usage limit: x"]],
+  ["at a usage limit with a reset", { ...m, limited: { line: "x", wait_label: "resets 23:00" } }, true, false, ["limit", "Usage limit \u00b7 resets 23:00"]],
+  ["moving off a usage limit", { ...m, limited: { line: "x", switching: true } }, true, false, ["work", "Working\u2026"]],
   ["pausing in a turn", { ...m, state: "pausing", pause: { state: "pausing" } }, true, false, ["work", "Working\u2026"]],
   ["pausing and at rest", { ...m, state: "pausing", pause: { state: "pausing" } }, false, false, ["pause", "Pausing"]],
   ["broken", { ...m, state: "gone", broken: true }, true, false, ["broken", "Stopped unexpectedly"]],

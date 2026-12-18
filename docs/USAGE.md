@@ -1406,7 +1406,7 @@ shows a tab per member under its title in the Crew box's order: `lead`, `thinker
 Builder by its unit's number and the first words of its title (`U1 carry on`), with the member's full name in the
 tooltip. A tab starts with the member's robot (each role its own colour and hat), which shows the Crew box's state: it moves
 while the agent works, sleeps when idle, has an amber mark when held, looks switched off (grey, with a pause sign for a face) when paused or resuming (while
-pausing it keeps working until the agent stops), a red mark when stuck, and X eyes when the agent
+pausing it keeps working until the agent stops), a red mark when stuck, a grey look with shut eyes and a slowly blinking empty battery when it is at a usage limit (the words say when it resets; the Studio's centre robot looks the same), and X eyes when the agent
 stopped unexpectedly (the tooltip says it in words). The tab has a `?` when the member asks you
 something and a blue dot at its end when it wrote a reply you have not seen in this browser;
 one click shows that member's chat without closing the panel; a phone shows the same tab row. What you
