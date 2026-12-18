@@ -48,7 +48,25 @@ describe("keep-set (KTD8)", () => {
     const s = fixture();
     d(s); add(s);
     run(s);
+    expect(verdict(s, `entity:${WT}`)).toBe(name.startsWith("a leftover") ? "leftover" : "live member");
+  });
+
+  test("a leftover another reason also names stays live member; a leftover-only tree is never acted on, even under apply", () => {
+    const s = fixture();
+    d(s);
+    s.upsert("squads", { project: "p", topic: "q" }, { doc: JSON.stringify({ leftovers: [{ path: PATH }] }), observed_at: 1, updated_at: 1 });
+    s.upsert("projects", { label: "p" }, { studio_wt: WT, observed_at: 1 });
+    run(s);
     expect(verdict(s, `entity:${WT}`)).toBe("live member");
+    expect(keepSet(s).why(PATH)).toBe("studio");
+    s.db.query("DELETE FROM observed_cleanup").run();
+    s.db.run("UPDATE projects SET studio_wt = NULL WHERE label = 'p'");
+    s.db.run("INSERT OR REPLACE INTO host_config (host, key, value, set_at) VALUES ('local', 'host_tidy', 'apply', 1)");
+    d(s);
+    const out = run(s, AT + 100 * H);
+    expect(verdict(s, `entity:${WT}`)).toBe("leftover");
+    expect(out.filter((a) => a.kind === "cleanup.act")).toEqual([]);
+    expect(keepSet(s).squad(PATH)).toBe("q");
   });
 
   test("nothing names it: removable once 24 hours orphaned; a gone member wanted gone no longer keeps it", () => {
@@ -221,7 +239,7 @@ describe("floors and words (R9)", () => {
   });
 
   test("every verdict written is one of the fixed words", () => {
-    expect([...VERDICTS]).toEqual(["removable", "in use by pid N", "dirty", "unpushed", "detached", "locked", "too new", "live member", "not ours", "report only"]);
+    expect([...VERDICTS]).toEqual(["removable", "in use by pid N", "dirty", "unpushed", "detached", "locked", "too new", "live member", "leftover", "not ours", "report only"]);
     const s = fixture();
     seed(s, { class: "b", key: "/t/x", mtime: AT, facts: { uid: UID, holder: 5 } });
     seed(s, { class: "c", key: "/c/x", facts: { ...clean, locked: true } });

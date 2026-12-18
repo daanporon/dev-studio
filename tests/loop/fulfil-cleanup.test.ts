@@ -58,6 +58,13 @@ describe("card text", () => {
     expect(lines).toContain("Glob /t/zzcache-*: 2 matched (≥ 300 kB), 0 removable, too new 2, not ours 0, in use 0.");
   });
 
+  test("a leftover row is listed with its size, squad and where to remove it", () => {
+    const s = store(); project(s, "p");
+    seed(s, "d", "/w/ds-p-old", "leftover", 4096);
+    s.db.run("UPDATE observed_cleanup SET facts = ? WHERE key = '/w/ds-p-old'", [JSON.stringify({ leftover_squad: "sq" })]);
+    expect(cardText(s, "p")).toContain("- [d] leftover · 4.0 MB · /w/ds-p-old · squad sq · Remove under the squad's Leftovers");
+  });
+
   test("totals per class and verdict, removable first then by size, live members counted but not listed", () => {
     const s = store();
     project(s, "p"); scan(s, { loose: 3 });

@@ -2333,7 +2333,7 @@ removal closes the Studio. Use `bin/ds remove-project` or the board ([Remove a p
 - `/ds-resume <project|squad|member> <project> [squad] [role] [suffix]` — clear pause intent; the loop starts eligible unfinished roles fresh from journals.
 - `/ds-resume --suspended <project> <topic>` — restore a suspended squad and its conversations.
 - `/ds-reclaim <project> [--topic …]` — free leaked Orca long-poll slots (settled dispatches) that pile up across restarts.
-- Orphaned worktree folders and Orca entities: the board's **Host tidy** card (shown only when something needs you; its first line says why) and `ds observed cleanup --project <label>`, which lists every row.
+- Orphaned worktree folders and Orca entities: the board's **Host tidy** card (shown only when something needs you; its first line says why) and `ds observed cleanup --project <label>`, which lists every row. A worktree a squad keeps as a leftover is sized and listed with its squad as `leftover` ("Remove under the squad's Leftovers"); `host_tidy apply` never removes it.
 - `/ds-team [--topic …] [--switch … | --reap]` — show a squad's roster, jump to a role's terminal, or clean up stale terminals.
 - `/ds-approve-fix …` — start a squad's proposal from a terminal, as an independent squad (the board's **Start…** does it too).
 - `/ds-dismiss-fix <project> <topic> <proposal-id> [--why "<text>"]` — dismiss a proposed squad (not now): it leaves the board and the squad's Lead is told (a suspended squad's Lead reads it on resume, as with a start); approving it later still spawns it.
