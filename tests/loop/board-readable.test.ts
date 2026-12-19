@@ -45,7 +45,7 @@ test("no font size under 11px, in the stylesheet or in an inline style", () => {
 
 test("text is not faded: opacity below 1 is only on disabled controls and chart bars", () => {
   // A working robot's bulb, rays, spark and bubbles, a limited robot's battery, and the Studio's halo, are drawings with no text: they dim and vanish on purpose.
-  const text = code(css).replace(/@keyframes rb-(bulb|rays|spark|bub|halo|batt)\{(?:[^{}]*\{[^}]*\})*\}/g, "").replace(".rb-rays,.rb-spark,.rb-bub>*{opacity:0}", "")
+  const text = code(css).replace(/@keyframes rb-(bulb|rays|spark|bub|halo|hf|batt)\{(?:[^{}]*\{[^}]*\})*\}/g, "").replace(".rb-rays,.rb-spark,.rb-bub>*{opacity:0}", "")
     .replace(/\.rb-halo\{[^}]*\}/, "");
   const faded = [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter((m) => /(^|;)opacity:\s*(0?\.\d+|0)\b/.test(m[2]))

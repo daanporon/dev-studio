@@ -1625,6 +1625,10 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .rb-oy{animation:rb-oy 4.5s cubic-bezier(.37,0,.63,1) infinite alternate}
 @keyframes rb-ox{0%{transform:translateX(-21px)}100%{transform:translateX(21px)}}
 @keyframes rb-oy{0%{transform:translateY(-4.6px)}100%{transform:translateY(4.6px)}}
+/* The tap that opens his question box: his dots race for a second and his halo flashes (the happy face itself is drawn in the robot). */
+.studio-bot.spin .rb-ox,.studio-bot.spin .rb-oy{animation-duration:.35s}
+.studio-bot.spin .rb-halo{animation:rb-hf 1s ease-out}
+@keyframes rb-hf{0%{opacity:.6;transform:scale(1)}30%{opacity:1;transform:scale(1.35)}100%{opacity:.6;transform:scale(1)}}
 .rb-batt{animation:rb-batt 3s ease-in-out infinite}
 @keyframes rb-batt{0%,60%,100%{opacity:1}75%,90%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.rb-batt{animation:none!important}}
@@ -7556,8 +7560,8 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   const [texts, setTexts] = useState({});   // unsent text per project: closing the bubble keeps it
   const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [onIt, setOnIt] = useState(false);
   const [rows, setRows] = useState([]), [asked, setAsked] = useState({}), [waiting, setWaiting] = useState({}), [shut, setShut] = useState(() => lstore.get("b:studio-answer-shut", null));
-  const [away, setAway] = useState(false), [kb, setKb] = useState(null), [loaded, setLoaded] = useState(false), [hop, setHop] = useState(false);
-  const bot = useRef(null), bub = useRef(null), input = useRef(null), gen = useRef(0), onItT = useRef(null), hopFor = useRef(undefined);
+  const [away, setAway] = useState(false), [kb, setKb] = useState(null), [loaded, setLoaded] = useState(false), [hop, setHop] = useState(false), [spin, setSpin] = useState(false);
+  const bot = useRef(null), bub = useRef(null), input = useRef(null), gen = useRef(0), onItT = useRef(null), spinT = useRef(null), hopFor = useRef(undefined);
   const has = studios.length > 0;
   const load = () => {
     if (!has) return;
@@ -7584,9 +7588,9 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   useEffect(() => {
     const on = (e) => { if (e.detail && e.detail.kind === "message_sent") load(); };
     bus.addEventListener("ev", on);
-    return () => { bus.removeEventListener("ev", on); clearTimeout(onItT.current); };
+    return () => { bus.removeEventListener("ev", on); clearTimeout(onItT.current); clearTimeout(spinT.current); };
   }, [project, has]);
-  const close = (refocus) => { setOpen(null); setErr(""); if (refocus && bot.current) bot.current.focus(); };
+  const close = (refocus) => { setOpen(null); setSpin(false); clearTimeout(spinT.current); setErr(""); if (refocus && bot.current) bot.current.focus(); };
   const show = (label) => {
     const mine = rows.filter((r) => r.project === label), first = mine[0];
     setErr(""); setOnIt(false);
@@ -7645,6 +7649,16 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   const name = many ? "Studios" + seen.map((x) => "; " + x.st.label + ": " + x.face.say + news(x)).join("")
     : (project ? "Studio" : "Studio · " + lead.st.label) + ", " + lead.face.say + news(lead);
   const cur = open && !open.list && seen.find((x) => x.st.label === open.label);
+  // Happy while his question box is open and he can take it: the tap that opened it also races his dots and flashes his halo for a second.
+  const happy = asking && !!cur && cur.face.kind === "on" && cur.st.label === lead.st.label;
+  const tap = () => {
+    if (isOpen) return close(false);
+    if (many) return setOpen({ list: true });
+    const l = lead.st.label;
+    show(l);
+    if (lead.face.kind !== "on" || rows.some((r) => r.project === l) || (window.matchMedia && window.matchMedia("(prefers-reduced-motion:reduce)").matches)) return;
+    setSpin(true); clearTimeout(spinT.current); spinT.current = setTimeout(() => setSpin(false), 1000);
+  };
   const chat = (st) => { close(false); openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" }); };
   const questions = () => { const label = open.label; close(false); onQuestions({ squad: "_studio", project: label }); };
   const text = cur ? texts[cur.st.label] || "" : "";
@@ -7687,10 +7701,10 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     ${asked[cur.st.label] > 0 && html`<div class="studio-ql"><button type="button" class="studio-link" data-studio-history onClick=${questions}>${asked[cur.st.label] >= 50 ? "Your questions" : "Your questions (" + asked[cur.st.label] + ")"}</button></div>`}
     <div class="studio-bf">${chatBtn(cur, "Open chat")}<span class="sp"></span><button type="button" class="btn sm pri studio-ask" disabled=${busy || !text.trim() || chatCount(text) > ASK_MAX} onClick=${send}>${busy ? "Asking…" : "Ask"}</button></div>`;
   return html`<div class="studio-corner">
-    <button ref=${bot} type="button" class=${"studio-bot" + (lead.face.kind === "off" ? " off" : "") + (away ? " away" : "") + (hop ? " hop" : "")} data-state=${lead.face.robot} aria-haspopup="dialog" aria-expanded=${isOpen ? "true" : "false"} aria-label=${name} title=${name}
-      onClick=${() => (isOpen ? close(false) : many ? setOpen({ list: true }) : show(lead.st.label))}>
+    <button ref=${bot} type="button" class=${"studio-bot" + (lead.face.kind === "off" ? " off" : "") + (away ? " away" : "") + (hop ? " hop" : "") + (happy ? " happy" : "") + (spin && happy ? " spin" : "")} data-state=${lead.face.robot} aria-haspopup="dialog" aria-expanded=${isOpen ? "true" : "false"} aria-label=${name} title=${name}
+      onClick=${tap}>
       <span class="robot" aria-hidden="true" data-role="studio" onAnimationEnd=${(e) => { if (e.animationName === "rb-hop") setHop(false); }}
-        dangerouslySetInnerHTML=${{ __html: ROBOT.svg("studio", lead.face.robot, onIt && !isOpen ? "spark" : seen.some((x) => x.answer) ? "up" : !isOpen && seen.some((x) => waiting[x.st.label]) ? "spark" : undefined) }}></span>
+        dangerouslySetInnerHTML=${{ __html: ROBOT.svg("studio", lead.face.robot, onIt && !isOpen ? "spark" : seen.some((x) => x.answer) ? "up" : !isOpen && seen.some((x) => waiting[x.st.label]) ? "spark" : undefined, happy) }}></span>
       ${dot && html`<i class="studio-new-dot" aria-hidden="true"></i>`}</button>
     ${onIt && !isOpen && html`<div class="studio-say" role="status"><span>I am on it</span></div>`}
     ${notice && html`<div class="studio-say" role="status"><button type="button" class="studio-say-open" onClick=${() => show(newest.project)}>I have an answer for you</button><button type="button" class="studio-say-x" aria-label="Close" onClick=${() => { lstore.set("b:studio-answer-shut", newest.a.id); setShut(newest.a.id); }}>✕</button></div>`}
@@ -7861,18 +7875,20 @@ const ROBOT = (() => {
   // A role at its usage limit: switched off like `pause`, the eyes shut (two flat lines), and an empty battery top right (an amber
   // outline round one thin red bar) that blinks slowly. The body does not move; it ends by itself at a known time.
   const BATT = `<g class="rb-batt"><rect x="34.5" y="2.5" width="9" height="6" rx="1.4" fill="${K}" stroke="#f2b53d" stroke-width="1.3"/><rect x="44" y="4.4" width="1.8" height="2.2" rx=".6" fill="#f2b53d"/><rect x="36" y="4.2" width="1.8" height="2.6" rx=".5" fill="#f0675b"/></g>`;
-  const centre = (s0, x) => {
+  const HAPPY = `<g class="rb-happy">${l("M14.6 22.6q3.4-4.4 6.8 0M26.6 22.6q3.4-4.4 6.8 0", "#fff", 2.3)}${p("M19.5 26.6q4.5 4.6 9 0z", C.studio)}</g>`;
+  const centre = (s0, x, happy) => {
     const s = s0 === "idle" ? "awake" : s0;   // at rest he is awake like the drawing: eyes open, the crew's smile, full opacity, no Z
     const k = C.studio, core = c(24, 23, 17, k), screen = r(11.5, 13.5, 25, 18, 7.5, K), shadow = e(24, 47, 8, 1.3, "rgba(0,0,0,.35)");
     if (s === "limit") return `<svg viewBox="0 0 48 48" aria-hidden="true">${shadow}<g filter="grayscale(1)" opacity=".6">${ring(true)}${core}</g>${screen}${l("M15.4 23h5.4M27.2 23h5.4", "#969daa", 2.2)}${BATT}</svg>`;
     if (s === "pause" || s === "broken") return `<svg viewBox="0 0 48 48" aria-hidden="true">${shadow}<g filter="grayscale(1)" opacity=".6">${ring(true)}${core}</g>${screen}${r(17.6, 17, 4.6, 12.6, 1.6, "#969daa")}${r(25.8, 17, 4.6, 12.6, 1.6, "#969daa")}</svg>`;
-    const face = look(s, 18, 30, 21) + `<g transform="translate(0 -6.5)">${mouth(s, k)}</g>`;
+    // happy: two little arches and a wide filled smile in place of the eyes and mouth (a tap on him that opens his question box).
+    const face = happy && s !== "stuck" ? HAPPY : look(s, 18, 30, 21) + `<g transform="translate(0 -6.5)">${mouth(s, k)}</g>`;
     const extra = x === "spark" ? SPARK : x === "up" ? NOTE : badge(s);
     return `<svg viewBox="0 0 48 48" aria-hidden="true" class="rb-centre">${shadow}<g class="rb-hover">`
       + `<circle class="rb-halo" cx="24" cy="23" r="19" fill="${k}" filter="url(#rb-glow)"/>${ring(false)}${core}${screen}${face}${extra}</g></svg>`;
   };
-  const svg = (role, s, x) => {
-    if (role === "studio") return centre(s, x);
+  const svg = (role, s, x, happy) => {
+    if (role === "studio") return centre(s, x, happy);
     const k = s === "broken" ? `color-mix(in srgb, ${C[role]} 45%, #6b7280)` : C[role], big = role === "reviewer";
     // Paused is switched off: the shell goes grey and dim, and two upright lines on the dark screen take the face's place.
     if (s === "limit") return `<svg viewBox="0 0 48 48" aria-hidden="true"><g filter="grayscale(1)" opacity=".6">${hat[role](k, s)}${r(7, 14.5, 34, 28, 10, k)}${r(14.5, 42, 6.5, 4, 2, k)}${r(27, 42, 6.5, 4, 2, k)}</g>${r(10.5, 18.5, 27, 20, 8, K)}${l("M15.4 28.5h5.4M27.2 28.5h5.4", "#969daa", 2.2)}${BATT}</svg>`;
