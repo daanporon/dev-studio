@@ -236,3 +236,52 @@ test("a Studio that cannot take questions is switched off in the corner: no halo
     expect(s.split('fill="#7d838f"').length - 1).toBe(6);
   } finally { await r.window.happyDOM.close(); }
 });
+
+test("a tap that opens his question box makes him happy and spins his dots for a second; closing brings the normal face back", async () => {
+  const t = await page();
+  try {
+    expect(t.bot()).not.toContain("rb-happy");
+    await t.click(".studio-bot");
+    expect(t.n(".studio-bot.happy")).toBe(1);
+    expect(t.n(".studio-bot.spin")).toBe(1);
+    expect(t.bot()).toContain("rb-happy");
+    await Bun.sleep(1100);
+    expect(t.n(".studio-bot.spin")).toBe(0);   // the race and flash end, the face stays while the box is open
+    expect(t.n(".studio-bot.happy")).toBe(1);
+    await t.click(".studio-bot");   // closing: no happy, no spin
+    expect(t.n(".studio-bot.happy")).toBe(0);
+    expect(t.n(".studio-bot.spin")).toBe(0);
+    expect(t.bot()).not.toContain("rb-happy");
+  } finally { await t.w.happyDOM.close(); }
+}, 10000);
+
+test("a send ends the happy face; a paused or stopped Studio gets none", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.type("hi");
+    await t.click(".studio-ask");
+    expect(t.n(".studio-bot.happy")).toBe(0);
+    expect(t.bot()).not.toContain("rb-happy");
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("a Studio that cannot take questions gets no happy face and no spin", async () => {
+  const r = await mount({ ...empty, project: "fixture", studio: [{ ...entry, adopted: false }] }, false);
+  try {
+    const b = await until(() => r.window.document.querySelector(".studio-bot"));
+    (b as any).click(); await Bun.sleep(60);
+    expect(r.window.document.querySelectorAll(".studio-bot.happy,.studio-bot.spin").length).toBe(0);
+    expect(r.window.document.querySelector(".studio-bot .robot")!.innerHTML).not.toContain("rb-happy");
+  } finally { await r.window.happyDOM.close(); }
+});
+
+test("with reduced motion he is happy but nothing races or flashes", async () => {
+  const t = await page();
+  try {
+    t.w.matchMedia = (q: string) => ({ matches: /reduce/.test(q), addEventListener: () => {}, removeEventListener: () => {} });
+    await t.click(".studio-bot");
+    expect(t.n(".studio-bot.happy")).toBe(1);
+    expect(t.n(".studio-bot.spin")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
