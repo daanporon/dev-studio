@@ -1165,10 +1165,6 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
   .studio-say{right:calc(78px + env(safe-area-inset-right,0px));bottom:calc(30px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 92px)}
 }
 .studio-bot.hop>.robot{animation:rb-hop .5s ease-out}
-/* The tap that opens his question box: his dots race for a second and his halo flashes (the happy face itself is drawn in the robot). */
-.studio-bot.spin .rb-ox,.studio-bot.spin .rb-oy{animation-duration:.35s}
-.studio-bot.spin .rb-halo{animation:rb-hf 1s ease-out}
-@keyframes rb-hf{0%{opacity:.6;transform:scale(1)}30%{opacity:1;transform:scale(1.35)}100%{opacity:.6;transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.studio-bot{transition:none}.studio-bot.hop>.robot{animation:none}}
 .studio-start .glyph{margin-right:4px}
 .studio-start-err{color:var(--red);font-size:12px}
@@ -1629,6 +1625,10 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .rb-oy{animation:rb-oy 4.5s cubic-bezier(.37,0,.63,1) infinite alternate}
 @keyframes rb-ox{0%{transform:translateX(-21px)}100%{transform:translateX(21px)}}
 @keyframes rb-oy{0%{transform:translateY(-4.6px)}100%{transform:translateY(4.6px)}}
+/* The tap that opens his question box: his dots race for a second and his halo flashes (the happy face itself is drawn in the robot). */
+.studio-bot.spin .rb-ox,.studio-bot.spin .rb-oy{animation-duration:.35s}
+.studio-bot.spin .rb-halo{animation:rb-hf 1s ease-out}
+@keyframes rb-hf{0%{opacity:.6;transform:scale(1)}30%{opacity:1;transform:scale(1.35)}100%{opacity:.6;transform:scale(1)}}
 .rb-batt{animation:rb-batt 3s ease-in-out infinite}
 @keyframes rb-batt{0%,60%,100%{opacity:1}75%,90%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.rb-batt{animation:none!important}}
