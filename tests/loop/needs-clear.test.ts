@@ -51,6 +51,18 @@ describe("Red PR still blocked", () => {
     pr(s, { state: "OPEN", gone_at: null, verdict: "ready" }); expect(gone(s, card())).toBe("the PR is no longer blocked");
     pr(s, { verdict: "blocked", since: T - 5 }); expect(gone(s, card())).toBe("a new blocked stretch began");
   });
+  // squads-stuck-after-account-reset U4: a new round of the stale ladder brings its own card.
+  test("goes when a new round of pokes began in its stretch, stays in its own round", () => {
+    const s = fx(); pr(s, {});
+    const round = (n: number, since = T - 100) => s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale-kinds" },
+      { squad: "lc", state: `round ${n}`, source: "loop", started_at: T, observed_at: T, result: JSON.stringify({ pr: 7, since: String(since), round: n, news: [], seen: {} }) });
+    const c = card({ squad: "lc", unit: "u1", round: 1 });
+    expect(gone(s, c)).toBe(false); // no round recorded yet
+    round(0); expect(gone(s, c)).toBe(false);
+    round(1); expect(gone(s, c)).toBe("a new round of pokes began");
+    expect(gone(s, card({ squad: "lc", unit: "u1", round: 2 }))).toBe(false);
+    round(1, T - 5); expect(gone(s, c)).toBe(false); // the round of another stretch
+  });
   test("no row for the PR: not judged", () => {
     expect(gone(fx(), card({ ref: "o/r#99" }))).toBeNull();
   });

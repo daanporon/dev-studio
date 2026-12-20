@@ -189,7 +189,8 @@ after `stale_repoke_min` minutes (default 30; 0 = only after a push) of quiet: i
 its worktree under 5% CPU, no check running. Pokes about open review threads name each unanswered one
 (author, file:line, link) and the reply tag; a PR held only by answered threads gets no pr-stale poke. If the PR is still not ready `stale_lead_min` minutes (default 30; 0 = off) after the
 Builder's second poke, the Lead gets one request naming the PR, its reasons and the Builder's
-state, and decides: look, re-dispatch or ask.
+state, and decides: look, re-dispatch or ask. A kind of blocker the PR has not had for `stale_rearm_h` hours
+(default 6) runs those pokes and that request once more, as `round 2 of this stretch`.
 
 **The squad Thinker rules first on a unit's spend** (builder-spend-pausing U1; `thinker_spend`, default on). When a
 unit passes its limit below `unit_spend_max`, the loop asks the squad's live Thinker (kind `spend`), and it rules with

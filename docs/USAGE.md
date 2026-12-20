@@ -888,6 +888,14 @@ Builder instead, and the card says which it is: `fixing · <reasons> · output 3
 when the PR opened and leaves `red <age>` out. The unit rows and the text board call a blocked PR `red PR`. This changes only what
 the board shows and counts, not the loop's pokes (`pr_stale_min`).
 
+**A red PR that stays red.** The loop pokes a blocked unit PR's Builder twice, then tells its Lead (`stale_lead_min`, 30
+minutes later), then puts a **Red PR still blocked** card under **Needs you** (`stale_alert_min`, 60 minutes after that). That
+ladder runs once per red stretch, from the read that blocks the PR until it is ready, merged or closed. When the PR then shows a
+kind of blocker it has not had for `stale_rearm_h` hours (6; review threads, a conflict, a failing check or changes requested),
+the ladder runs once more, a new round: the Builder's first poke says what is new, and the Lead's request and the card say
+`round 2 of this stretch`. The earlier round's card goes when the new round starts. A kind that keeps coming and going within
+those hours starts nothing; `stale_rearm_h 0` keeps one ladder per stretch.
+
 On the web board each squad has two dropdowns: **work units** (the list above, with
 each unit's live status and PR chip); with the light lane on (`max_light_builders` > 0) a light unit also carries a `light` chip next to its Tier (`light→normal` once its CPU passed `light_lane_cpu_h`; the tooltip names the rule and CPU-hours), and the Builders tile reads `normal x/max_builders · light y/max_light_builders` and **pipeline graph** (the unit dependency graph, with a node of its own, and its state, for each
 PR or other squad's unit a unit waits on; drawn with Mermaid — an add-on that needs internet to render; offline it degrades to the

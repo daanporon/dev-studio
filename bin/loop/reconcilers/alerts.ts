@@ -102,6 +102,7 @@ import { reality, UNKNOWN_KIND } from "../core/reality.ts";
 import { beforePause, builderOf, KEEP_GOING, KEEP_PAUSED, markKey, PAUSE_IT, pauseForSpend, RESUME, RUNAWAY_KIND, RUNAWAY_PAUSE_KIND, runawayCard, runawayMark, saveMark, stateOf, type SpendState } from "../squad/spend-card.ts";
 import { askThinker, capText, spendMax, thinkerSpend } from "../squad/spend-rulings.ts";
 import { builderStart, mega, span, unitSpend, weightedSpend } from "../squad/unit-spend.ts";
+import { staleState } from "../squad/stale-rounds.ts";
 
 const PICKER_STALE_S = 120;
 
@@ -690,14 +691,17 @@ function mergeCardGone(store: Store, project: string, a: Row, text: string, now:
 }
 
 // U4: a "Red PR still blocked" card (lifecycle.ts) goes when its PR merged, closed or is gone, is no
-// longer blocked, or began a new blocked stretch (its `blocked_since` moved). One from before names the PR in its text.
+// longer blocked, began a new blocked stretch (its `blocked_since` moved) or a new round of pokes (U4). One from before names the PR in its text.
 function prStaleGone(store: Store, project: string, a: Row, text: string): string | false | null {
   const row = prRowOf(store, project, a, text);
   if (!row) return null;
   if (row.state === "MERGED") return "the PR merged";
   if (row.state === "CLOSED" || row.gone_at != null) return "the PR closed";
   if (row.verdict !== "blocked") return "the PR is no longer blocked";
-  return a.blocked_since != null && row.since != null && Number(row.since) !== Number(a.blocked_since) ? "a new blocked stretch began" : false;
+  if (a.blocked_since != null && row.since != null && Number(row.since) !== Number(a.blocked_since)) return "a new blocked stretch began";
+  // squads-stuck-after-account-reset U4: a new round of the stale ladder began; its own card follows.
+  const st = a.round != null && a.squad && a.unit ? staleState(store, project, `${a.squad}/${a.unit}`) : null;
+  return st && st.since === String(a.blocked_since ?? "") && st.round + 1 > Number(a.round) ? "a new round of pokes began" : false;
 }
 
 // Why a poke-capped card is settled, or false while the member still owes the poke an answer: its member

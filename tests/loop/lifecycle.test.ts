@@ -521,8 +521,25 @@ describe("9: stale PR", () => {
     expect(got).toEqual([`poke pr-stale:threads|${T}#1#1`, `poke pr-stale:threads|${T}#2#1`]);
   });
 
+  // squads-stuck-after-account-reset U4: conflicting, a kind the PR has not had, starts round 2 once the two pokes went
+  // out; `behind` is no kind, so it takes round 2's second poke. With stale_rearm_h 0 the stretch keeps one ladder.
   test("a problem that changes across waiting keeps the episode's two-poke cap (since carries)", async () => {
     const { s } = squad([{ slug: "u1", pr: "7" }]);
+    const l = loop(s), got: string[] = [];
+    const blocked = (p: string) => pr(s, 7, { verdict: "blocked", reasons: JSON.stringify(p), problem: p, since: T });
+    const waiting = () => pr(s, 7, { verdict: "waiting", reasons: JSON.stringify("checks-running"), problem: null, since: T });
+    let at = T;
+    for (const p of ["threads", "checks-failing", "conflicting", "behind", "conflicting"]) {
+      blocked(p); got.push(...eps(await l.tick(at))); at += 700;
+      waiting(); got.push(...eps(await l.tick(at))); at += 700;
+    }
+    expect(got.filter((e) => e.startsWith("poke pr-stale:"))).toEqual([`poke pr-stale:threads|${T}#1#1`, `poke pr-stale:checks-failing|${T}#2#1`,
+      `poke pr-stale:conflicting|${T}|r1#1#1`, `poke pr-stale:behind|${T}|r1#2#1`]);
+  });
+
+  test("stale_rearm_h 0: a problem that changes across waiting keeps the stretch's two-poke cap", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]);
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "stale_rearm_h" }, { value: "0", observed_at: T });
     const l = loop(s), got: string[] = [];
     const blocked = (p: string) => pr(s, 7, { verdict: "blocked", reasons: JSON.stringify(p), problem: p, since: T });
     const waiting = () => pr(s, 7, { verdict: "waiting", reasons: JSON.stringify("checks-running"), problem: null, since: T });
@@ -963,7 +980,11 @@ describe("U77: a Builder hears its PR instead of polling", () => {
   const text = (a: Action[]) => String((only(a)[0].payload as Row).text);
   // U160: a pr-stale poke covers the PR state it was sent for, so pr-news only shows on its own once the
   // Builder's pr-stale pokes are spent (two sent for this stretch): preseed that.
-  const spent = (s: Store) => s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale" }, { squad: "lc", episode_key: `7|${T}`, count: 2, state: "poked", source: "loop", started_at: T, observed_at: T });
+  // The stale ladder is spent and stays so: re-arming off (squads-stuck-after-account-reset U4), or a new failing check would start a round.
+  const spent = (s: Store) => {
+    s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale" }, { squad: "lc", episode_key: `7|${T}`, count: 2, state: "poked", source: "loop", started_at: T, observed_at: T });
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "stale_rearm_h" }, { value: "0", observed_at: T });
+  };
   const blocked = (s: Store, sha: string, reasons: string, doc: Row = {}) => news(s, sha, "blocked", reasons, { problem: null }, doc);
 
   test("running checks poke nothing; a failed check pokes once naming it; a second tick nothing; a new failing head pokes again", async () => {
@@ -1071,7 +1092,11 @@ describe("U182: merge the base in, not rebase", () => {
   const only = (a: Action[]) => a.filter((x) => String(x.episode).startsWith("pr-news"));
   const text = (a: Action[]) => String((only(a)[0].payload as Row).text);
   // The Builder's pr-stale pokes are spent (two sent for this stretch), so pr-news shows on its own.
-  const spent = (s: Store) => s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale" }, { squad: "lc", episode_key: `7|${T}`, count: 2, state: "poked", source: "loop", started_at: T, observed_at: T });
+  // The stale ladder is spent and stays so: re-arming off (squads-stuck-after-account-reset U4), or a new failing check would start a round.
+  const spent = (s: Store) => {
+    s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale" }, { squad: "lc", episode_key: `7|${T}`, count: 2, state: "poked", source: "loop", started_at: T, observed_at: T });
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "stale_rearm_h" }, { value: "0", observed_at: T });
+  };
   const blocked = (s: Store, sha: string, reasons: string) => news(s, sha, "blocked", reasons, { problem: null });
 
   test("a conflicting PR's pr-news and pr-stale pokes say merge, never rebase", async () => {
@@ -1465,6 +1490,99 @@ describe("U178: one red stretch, bounded pokes", () => {
       expect(eps(a)).toEqual([`alert pr-stale:${NWO}#7|${T}`]);
       expect(String((a[0].payload as Row).text)).toContain("PR #7 (lc/u1) is still not merge-ready (threads:1)");
       expect(await l.tick(lead + 9000)).toEqual([]);
+    });
+
+    // squads-stuck-after-account-reset U4, the console-pin-parity U8 case: the ladder ran (two pokes, the Lead,
+    // the card), the PR stayed blocked, then conflicted again hours later and nobody heard.
+    describe("U4: a spent ladder runs once more on a new kind of blocker", () => {
+      const H = 3600;
+      const red = (s: Store, reasons: string, since = T) => pr(s, 7, { verdict: "blocked", reasons: JSON.stringify(reasons), problem: reasons.split(",")[0].replace(/:.*/, ""), since });
+      function rig(s: Store) {
+        const l = loop(s), got: Action[] = [];
+        const at = async (t: number) => { const a = await l.tick(t); got.push(...a); return a; };
+        return { at, got };
+      }
+      // Round 0: conflicting and a thread at T, then the thread alone; two pokes, the Lead, the card.
+      async function spent(s: Store) {
+        worker(s, LEAD, "idle", null, T - 3600);
+        const r = rig(s);
+        red(s, "conflicting,threads:1"); await r.at(T);
+        waiting(s); await r.at(T + 610);
+        red(s, "threads:1"); await r.at(T + 620);
+        await r.at(T + 620 + 1800); await r.at(T + 620 + 1800 + 3600);
+        expect(eps(r.got)).toEqual([`poke pr-stale:conflicting|${T}#1#1`, `poke pr-stale:threads|${T}#2#1`, `poke pr-stale-lead:7|${T}#lead#1`, `alert pr-stale:${NWO}#7|${T}`]);
+        for (let t = T + 3 * H; t < T + 8 * H; t += 1800) await r.at(t); // the thread alone for hours: silence
+        expect(r.got).toHaveLength(4);
+        r.got.length = 0;
+        return r;
+      }
+
+      test("conflicting again 8 h after it was last seen: round 2 runs the whole ladder once more", async () => {
+        const { s } = squad([{ slug: "u1", pr: "7" }]);
+        const r = await spent(s);
+        const at = T + 8 * H + 300;
+        red(s, "conflicting,threads:1"); const first = await r.at(at);
+        expect(eps(first)).toEqual([`poke pr-stale:conflicting|${T}|r1#1#1`]);
+        expect(String((first[0].payload as Row).text)).toContain("PR #7 for your unit u1 has a new blocker (it conflicts with the base) after the loop's earlier pokes; it is not merge-ready (conflicting,threads:1).");
+        waiting(s); await r.at(at + 610);
+        red(s, "conflicting,threads:1"); expect(eps(await r.at(at + 620))).toEqual([`poke pr-stale:conflicting|${T}|r1#2#1`]);
+        const lead = await r.at(at + 620 + 1800);
+        expect(eps(lead)).toEqual([`poke pr-stale-lead:7|${T}|r1#lead#1`]);
+        expect(String((lead[0].payload as Row).text)).toContain("This is round 2 of this stretch: the loop's earlier pokes ran, then a new blocker showed up (it conflicts with the base).");
+        const card = await r.at(at + 620 + 1800 + 3600);
+        expect(eps(card)).toEqual([`alert pr-stale:${NWO}#7|${T}|r1`]);
+        expect(card[0].payload).toMatchObject({ card: "pr_stale", unit: "u1", fields: { round: 2, blocked_since: T } });
+        expect(String((card[0].payload as Row).text)).toContain("poked twice in round 2 of this stretch (a new blocker: it conflicts with the base)");
+        expect(String((card[0].payload as Row).text)).toContain("unless a kind of blocker it has not seen on the PR for 6 h shows up");
+      });
+
+      test("a kind flapping, or back after 2 h, starts nothing; one never seen starts round 3", async () => {
+        const { s } = squad([{ slug: "u1", pr: "7" }]);
+        const r = await spent(s);
+        let t = T + 8 * H;
+        red(s, "conflicting,threads:1"); await r.at(t += 300);
+        waiting(s); await r.at(t += 610);
+        red(s, "conflicting,threads:1"); await r.at(t += 10); // round 2's two pokes: spent
+        expect(eps(r.got)).toEqual([`poke pr-stale:conflicting|${T}|r1#1#1`, `poke pr-stale:conflicting|${T}|r1#2#1`]);
+        r.got.length = 0;
+        for (let i = 0; i < 8; i++) { red(s, i % 2 ? "conflicting,threads:1" : "threads:1"); await r.at(t += 1800); } // flapping
+        for (let i = 0; i < 4; i++) { red(s, "threads:1"); await r.at(t += 1800); } // conflicting gone 2 h
+        red(s, "conflicting,threads:1"); await r.at(t += 1800);
+        expect(eps(r.got).filter((e) => e.startsWith("poke pr-stale:"))).toEqual([]);
+        red(s, "checks-failing,threads:1"); const third = await r.at(t += 60);
+        expect(eps(third).filter((e) => e.startsWith("poke pr-stale:"))).toEqual([`poke pr-stale:checks-failing|${T}|r2#1#1`]);
+        expect(String((third.find((a) => String(a.episode).startsWith("pr-stale:"))!.payload as Row).text)).toContain("has a new blocker (a failing check)");
+      });
+
+      test("a ladder spent before any record of its kinds starts no round on the first tick; a kind after that does", async () => {
+        const { s } = squad([{ slug: "u1", pr: "7" }]);
+        s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale" }, { squad: "lc", episode_key: `7|${T}`, count: 2, state: "poked", source: "loop", started_at: T, observed_at: T });
+        const r = rig(s);
+        red(s, "conflicting,threads:1"); await r.at(T + 8 * H);
+        expect(eps(r.got).filter((e) => e.startsWith("poke pr-stale:"))).toEqual([]);
+        red(s, "checks-failing,conflicting,threads:1"); await r.at(T + 8 * H + 600);
+        expect(eps(r.got).filter((e) => e.startsWith("poke pr-stale:"))).toEqual([`poke pr-stale:checks-failing|${T}|r1#1#1`]);
+      });
+
+      test("stale_rearm_h 0: the ladder runs once per stretch, as before", async () => {
+        const { s } = squad([{ slug: "u1", pr: "7" }]);
+        s.upsert("config", { project: "fx", file: "limits.conf", key: "stale_rearm_h" }, { value: "0", observed_at: T });
+        const r = await spent(s);
+        red(s, "conflicting,threads:1"); await r.at(T + 8 * H + 300);
+        red(s, "checks-failing,conflicting,threads:1"); await r.at(T + 8 * H + 900);
+        expect(r.got).toEqual([]);
+      });
+
+      test("a PR that leaves blocked and comes back starts at round 0", async () => {
+        const { s } = squad([{ slug: "u1", pr: "7" }]);
+        const r = await spent(s);
+        red(s, "conflicting,threads:1"); await r.at(T + 8 * H + 300);
+        expect(eps(r.got)).toEqual([`poke pr-stale:conflicting|${T}|r1#1#1`]);
+        pr(s, 7, { verdict: "ready", reasons: JSON.stringify(""), problem: null, since: null }); await r.at(T + 8 * H + 900);
+        const T2 = T + 8 * H + 1200;
+        red(s, "conflicting", T2); expect(eps(await r.at(T2)).filter((e) => e.startsWith("poke pr-stale:"))).toEqual([`poke pr-stale:conflicting|${T2}#1#1`]);
+        expect((s.get("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale-kinds" }) as Row).episode_key).toBe(`7|${T2}`);
+      });
     });
 
     // U275: the second pr-stale nudge after stale_repoke_min of quiet, no push needed.
