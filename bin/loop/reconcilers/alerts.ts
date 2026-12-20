@@ -699,7 +699,6 @@ function prStaleGone(store: Store, project: string, a: Row, text: string): strin
   if (row.state === "CLOSED" || row.gone_at != null) return "the PR closed";
   if (row.verdict !== "blocked") return "the PR is no longer blocked";
   if (a.blocked_since != null && row.since != null && Number(row.since) !== Number(a.blocked_since)) return "a new blocked stretch began";
-  // squads-stuck-after-account-reset U4: a new round of the stale ladder began; its own card follows.
   const st = a.round != null && a.squad && a.unit ? staleState(store, project, `${a.squad}/${a.unit}`) : null;
   return st && st.since === String(a.blocked_since ?? "") && st.round + 1 > Number(a.round) ? "a new round of pokes began" : false;
 }

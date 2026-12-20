@@ -542,8 +542,6 @@ export function run(ctx: TickCtx): Action[] {
         updates.set(nwo, list);
       } else if (u.status === "dispatched" && !blocked) onTrack.add(String(pr.ref));
       const staleRepoke = envOr(store, project, "DS_LOOP_STALE_REPOKE_MIN", "stale_repoke_min", 30);
-      // squads-stuck-after-account-reset U4: a stretch whose ladder is spent runs it once more (a new round) when a
-      // blocker kind not seen on the PR for stale_rearm_h hours shows up (squad/stale-rounds.ts). Round 0 keeps the old keys.
       const rearmH = envOr(store, project, "DS_LOOP_STALE_REARM_H", "stale_rearm_h", 6);
       const { round, news: roundNews } = staleRound(store, project, topic, slug, pr, blocked, rearmH,
         (k) => (row?.episode_key === k && Number(row.count ?? 0) >= 2) || slr?.episode_key === k, t);

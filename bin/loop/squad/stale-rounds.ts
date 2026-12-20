@@ -9,8 +9,8 @@
 //
 // The loop keeps, per unit, the PR's last-seen time of each kind (squad/blocker-kinds.ts), stamped every tick the
 // kind is there, so a kind that flaps on and off never starts a second round while it keeps coming back; the first
-// record of a PR starts nothing. State is
-// the `lifecycle:stale-kinds` episode's `result` (JSON); a new stretch (another `since`) starts at round 0 again.
+// record of a PR starts nothing. State is the `lifecycle:stale-kinds` episode's `result` (JSON); a new stretch
+// (another `since`) starts at round 0 again.
 import type { Row, Store } from "../core/store.ts";
 import { blockerKinds } from "./blocker-kinds.ts";
 
