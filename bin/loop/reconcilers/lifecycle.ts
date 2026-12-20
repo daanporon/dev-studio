@@ -116,6 +116,7 @@ import { finishGate, type Gate } from "../squad/finish-gate.ts";
 import { UPDATE_FAILED } from "../fulfil/update-branch.ts";
 import { debriefOn } from "../squad/archive-debrief.ts";
 import { runningHold } from "../squad/running-hold.ts";
+import { HOLD_NEWS, holdNews } from "../squad/hold-news.ts";
 import { AFK_HOLD, mergeHolds } from "../squad/afk.ts";
 import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, approvalHolds } from "../squad/approval.ts";
 
@@ -509,7 +510,8 @@ export function run(ctx: TickCtx): Action[] {
       const nk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:news" }, nr = store.get("episodes", nk);
       const rk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:required-wait" }, rwr = store.get("episodes", rk);
       const hk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:finish-hold" }, hr = store.get("episodes", hk);
-      if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); continue; }
+      const hn = store.get("episodes", { project, subject: `${topic}/${slug}`, kind: HOLD_NEWS });
+      if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); end(hn); continue; }
       // feedback-fixes-plan U1: a PR that a unit marked for a person's approval records (squad/approval.ts) waits on a
       // release of its head, whichever unit reaches it. Until then an auto-merge armed on it (before the mark, or by
       // hand) is turned off, whatever else holds it.
@@ -523,8 +525,12 @@ export function run(ctx: TickCtx): Action[] {
       } else if (!autoOn(pr) || !reasonsOf(pr).length) endDisarmCard(store, project, String(pr.ref));
       if (waitingForRuling(u)) {
         end(row); end(mr); end(slr); end(nr); end(rwr); end(hr);
+        // squads-stuck-after-account-reset U1: a running hold stays quiet to the Builder, but the Lead hears of a new blocker.
+        const hold = runningHold(u);
+        if (hold) holdNews(store, project, topic, slug, hold, pr, t); else end(hn);
         continue;
       }
+      end(hn);
       const updating = loopUpdates(store, project, pr, u, dflt);
       if (updating && nwo && dflt) {
         const list = updates.get(nwo) ?? [];

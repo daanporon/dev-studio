@@ -141,6 +141,41 @@ describe("Builders waiting for a ruling", () => {
     expect((await l.tick(T + 4 * 3600 + 60)).some((a) => a.member === B && a.kind === "poke")).toBe(true);
   });
 
+  // squads-stuck-after-account-reset U1: a held unit's PR that gains a new kind of blocker tells the Lead, once per kind.
+  test("a held unit's PR with a new blocker tells the Lead once per kind and never pokes the Builder", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7", running_hold: { why: "merge at end of day" } }]);
+    const set = (reasons: string, since: number) => pr(s, 7, { verdict: reasons ? "blocked" : "ready", reasons: JSON.stringify(reasons), problem: reasons || null, since, detail: "full", doc: JSON.stringify({ headRefOid: "aaa" }) });
+    const mail = () => s.db.query("SELECT subject, body FROM messages WHERE project = 'fx' AND to_role = 'lead'").all() as Row[];
+    worker(s, LEAD, "idle");
+    const l = loop(s);
+    set("", T);
+    expect(await l.tick(T)).toEqual([]);
+    expect(mail()).toHaveLength(0);
+    set("threads:6", T + 60);
+    expect(await l.tick(T + 60)).toEqual([]);
+    expect(mail()).toHaveLength(1);
+    expect(String(mail()[0].body)).toContain("6 unanswered review thread(s)");
+    expect(String(mail()[0].body)).toContain("set-unit-hold u1 off");
+    expect(await l.tick(T + 120)).toEqual([]);
+    expect(mail()).toHaveLength(1);
+    set("conflicting,threads:6", T + 180);
+    await l.tick(T + 180);
+    expect(mail()).toHaveLength(2);
+    expect(String(mail()[1].body)).toContain("conflicts with the base");
+    set("", T + 240); await l.tick(T + 240);
+    set("threads:2", T + 300); await l.tick(T + 300);
+    expect(mail()).toHaveLength(2);
+  });
+
+  test("a hold set while the PR already conflicts sends nothing for it", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7", running_hold: { why: "known conflict" } }]);
+    pr(s, 7, { verdict: "blocked", reasons: JSON.stringify("conflicting"), problem: "conflicting", since: T, detail: "full", doc: JSON.stringify({ headRefOid: "aaa" }) });
+    worker(s, LEAD, "idle");
+    const l = loop(s);
+    await l.tick(T); await l.tick(T + 60);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM messages WHERE project = 'fx' AND to_role = 'lead'").get()).toEqual({ n: 0 });
+  });
+
   test("a dispatched unit with a blocking question stays quiet, held or not", async () => {
     for (const hold of [false, true]) {
       const { s } = squad([{ slug: "u1", pr: "7", hold }]);
