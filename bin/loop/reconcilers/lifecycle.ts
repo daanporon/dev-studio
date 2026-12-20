@@ -90,6 +90,8 @@
 // a second poke due (stale_repoke_min after the first) but never sent starts that timer at its due time.
 // U178: a PR still blocked stale_alert_min (default 60; 0 = off) after that request raises one Studio
 // alert for the stretch; nothing re-pokes the Builder or the Lead on a timer.
+// squads-stuck-after-account-reset U4: a spent ladder runs once more, a round, when a blocker kind not seen on
+// the PR for stale_rearm_h hours (default 6; 0 = off) shows up (squad/stale-rounds.ts).
 // The step-11 ready poke is U7's (the plan's "merge-unblock poke" wording names it; see the PR).
 import { recordLane } from "../capacity/unit-lanes.ts";
 import { cancellationActions } from "../squad/cancel.ts";
@@ -117,6 +119,8 @@ import { UPDATE_FAILED } from "../fulfil/update-branch.ts";
 import { debriefOn } from "../squad/archive-debrief.ts";
 import { runningHold } from "../squad/running-hold.ts";
 import { HOLD_NEWS, holdNews } from "../squad/hold-news.ts";
+import { blockerText } from "../squad/blocker-kinds.ts";
+import { roundKey, STALE_KINDS, staleRound } from "../squad/stale-rounds.ts";
 import { AFK_HOLD, mergeHolds } from "../squad/afk.ts";
 import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, approvalHolds } from "../squad/approval.ts";
 
@@ -511,7 +515,7 @@ export function run(ctx: TickCtx): Action[] {
       const rk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:required-wait" }, rwr = store.get("episodes", rk);
       const hk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:finish-hold" }, hr = store.get("episodes", hk);
       const hn = store.get("episodes", { project, subject: `${topic}/${slug}`, kind: HOLD_NEWS });
-      if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); end(hn); continue; }
+      if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); end(hn); end(store.get("episodes", { project, subject: `${topic}/${slug}`, kind: STALE_KINDS })); continue; }
       // feedback-fixes-plan U1: a PR that a unit marked for a person's approval records (squad/approval.ts) waits on a
       // release of its head, whichever unit reaches it. Until then an auto-merge armed on it (before the mark, or by
       // hand) is turned off, whatever else holds it.
@@ -538,12 +542,17 @@ export function run(ctx: TickCtx): Action[] {
         updates.set(nwo, list);
       } else if (u.status === "dispatched" && !blocked) onTrack.add(String(pr.ref));
       const staleRepoke = envOr(store, project, "DS_LOOP_STALE_REPOKE_MIN", "stale_repoke_min", 30);
+      const rearmH = envOr(store, project, "DS_LOOP_STALE_REARM_H", "stale_rearm_h", 6);
+      const { round, news: roundNews } = staleRound(store, project, topic, slug, pr, blocked, rearmH,
+        (k) => (row?.episode_key === k && Number(row.count ?? 0) >= 2) || slr?.episode_key === k, t);
+      const rs = round > 0 ? `|r${round}` : "", nth = `round ${round + 1} of this stretch`;
+      const newText = roundNews.map((k) => blockerText(store, project, pr, k)).join("; ");
       // The sweep's stale_prs pokes: ready or a wait on required:* alone ends the episode, any other
       // waiting arms a second poke.
       if (pr.verdict === "ready" || (pr.verdict === "waiting" && requiredOnly(all.filter(Boolean)))) { end(row); end(slr); } // the full list, as github.ts's carrySince reads it
       else if (pr.verdict === "waiting") { if (row && row.state !== "armed") store.upsert("episodes", sk, { state: "armed", observed_at: t }); }
       else if (blocked && babysits && m && tree(bwt) && !gateFailOnly && !updating) {
-        const key = `${pr.pr}|${pr.since ?? ""}`, same = row?.episode_key === key, n = same ? Number(row!.count ?? 0) : 0;
+        const key = roundKey(pr, round), same = row?.episode_key === key, n = same ? Number(row!.count ?? 0) : 0;
         // U182: merge the base in, never rebase; only a `base_update rebase` project keeps the rebase wording.
         const sf = stateFile(store, project, topic), fix = (baseUpdate(store, project) === "rebase"
           ? "Fix it — rebase/resolve conflicts, fix the red check, answer the unanswered review threads — "
@@ -568,8 +577,10 @@ export function run(ctx: TickCtx): Action[] {
         let q: { prompt: boolean } | null = null;
         const told = () => tell(store, project, topic, slug, pr, prNews(store, project, pr, u, u.status === "dispatched", sf, dflt)?.key ?? null, t);
         if (n === 0 || (same && row!.state === "armed" && n < 2)) {
-          const text = `dev-studio loop: PR #${pr.pr} for your unit ${slug} is not merge-ready (${reasons}).${threadList(pr)}${pullFirst(store, project, pr)} ${fix}`;
-          const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}#${n + 1}`, { allowWorking: claude(m) });
+          const text = n === 0 && round > 0
+            ? `dev-studio loop: PR #${pr.pr} for your unit ${slug} has a new blocker (${newText}) after the loop's earlier pokes; it is not merge-ready (${reasons}).${threadList(pr)}${pullFirst(store, project, pr)} ${fix}`
+            : `dev-studio loop: PR #${pr.pr} for your unit ${slug} is not merge-ready (${reasons}).${threadList(pr)}${pullFirst(store, project, pr)} ${fix}`;
+          const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}${rs}#${n + 1}`, { allowWorking: claude(m) });
           out.push(...w.actions);
           if (w.status === "sent") store.upsert("episodes", sk, { squad: topic, episode_key: key, count: n + 1, state: "poked", source: "loop", started_at: same ? row!.started_at : t, observed_at: t,
             next_at: n + 1 >= 2 ? t : null });
@@ -578,7 +589,7 @@ export function run(ctx: TickCtx): Action[] {
           // U275: the Builder went quiet after the first poke without pushing: the second comes after
           // stale_repoke_min, so the Lead and card timers (which run from it) follow.
           const text = `dev-studio loop: PR #${pr.pr} for your unit ${slug} is still not merge-ready (${reasons}) and nothing has changed for ${staleRepoke} min.${threadList(pr)} ${fix}`;
-          const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}#2`, { allowWorking: q.prompt });
+          const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}${rs}#2`, { allowWorking: q.prompt });
           out.push(...w.actions);
           if (w.status === "sent") { store.upsert("episodes", sk, { squad: topic, episode_key: key, count: 2, state: "poked", source: "loop", observed_at: t, next_at: t }); told(); }
         } else if (same) {
@@ -587,17 +598,17 @@ export function run(ctx: TickCtx): Action[] {
           const last = toldOf(store.get("episodes", nk), pr.since), session = Math.max(Number(m.placed_at ?? 0), Number(m.cleared_at ?? 0));
           if (session > (last?.at ?? Number(row!.observed_at ?? 0))) {
             const text = `dev-studio loop: PR #${pr.pr} for your unit ${slug} is still not merge-ready (${reasons}); an earlier session of yours was told, this one was not.${threadList(pr)} ${fix}`;
-            const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}#s${session}`);
+            const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}${rs}#s${session}`);
             out.push(...w.actions);
             if (w.status === "sent") told();
           }
         }
       }
-      // U70: the Builder's two pokes did not fix it; its Lead hears once per stale stretch.
+      // U70: the Builder's two pokes did not fix it; its Lead hears once per stale stretch (and round, U4).
       // board-empty-state-and-port U4: the ladder never freezes on a poke that can't be sent. With one
       // poke sent, the second is due stale_repoke_min after it; if wake() never sent it (limited, a
       // draft, paused, really working, not quiet), the Lead's timer runs from that due time.
-      const staleLead = envOr(store, project, "DS_LOOP_STALE_LEAD_MIN", "stale_lead_min", 30), skey = `${pr.pr}|${pr.since ?? ""}`;
+      const staleLead = envOr(store, project, "DS_LOOP_STALE_LEAD_MIN", "stale_lead_min", 30), skey = roundKey(pr, round);
       const pokesSent = row?.episode_key === skey ? Number(row.count ?? 0) : 0;
       const leadFrom = pokesSent >= 2 ? (row!.next_at != null ? Number(row!.next_at) : null)
         : pokesSent === 1 && staleRepoke > 0 ? Number(row!.observed_at ?? 0) + staleRepoke * 60 : null;
@@ -607,17 +618,21 @@ export function run(ctx: TickCtx): Action[] {
         const ws = bwt ? String(worker(bwt)?.state ?? "gone") : "gone";
         const after = pokesSent >= 2 ? `${staleLead} min after its Builder's second pr-stale poke`
           : `${staleRepoke + staleLead} min after its Builder's first pr-stale poke (the second, due ${staleRepoke} min after it, could not be sent)`;
-        const text = `dev-studio loop: PR #${pr.pr} for unit ${slug} is still not merge-ready (${reasons}) ${after}; the Builder is ${ws}. Look at it, re-dispatch the unit, or ask the operator. (One request per stale stretch.)`;
-        const w = wake(ctx, lead, text, "pr-stale-lead", `${pr.pr}|${pr.since ?? ""}#lead`);
+        const again = round > 0 ? ` This is ${nth}: the loop's earlier pokes ran, then a new blocker showed up (${newText}).` : "";
+        const once = rearmH > 0 ? "(One request per stale stretch, and one more each time a new kind of blocker starts another round.)" : "(One request per stale stretch.)";
+        const text = `dev-studio loop: PR #${pr.pr} for unit ${slug} is still not merge-ready (${reasons}) ${after}; the Builder is ${ws}.${again} Look at it, re-dispatch the unit, or ask the operator. ${once}`;
+        const w = wake(ctx, lead, text, "pr-stale-lead", `${skey}#lead`);
         out.push(...w.actions);
         if (w.status === "sent") store.upsert("episodes", sl, { squad: topic, episode_key: skey, count: 1, state: "sent", source: "loop", started_at: t, observed_at: t });
       }
-      // U178: still blocked stale_alert_min after the Lead's request: one Studio alert per stretch, no further poke.
+      // U178: still blocked stale_alert_min after the Lead's request: one Studio alert per stretch (and round, U4), no further poke.
       const staleAlert = envOr(store, project, "DS_LOOP_STALE_ALERT_MIN", "stale_alert_min", 60);
       if (blocked && !gateFailOnly && lead && staleAlert > 0 && slr?.episode_key === skey && slr.state === "sent" && t >= Number(slr.started_at ?? 0) + staleAlert * 60) {
-        out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: `pr-stale:${pr.ref}|${pr.since ?? ""}`,
-          payload: { title: "Red PR still blocked", card: "pr_stale", fields: { ref: pr.ref, pr: pr.pr, url: pr.url ?? null, blocked_since: pr.since ?? null },
-            text: `PR #${pr.pr}${pr.url ? ` ${pr.url}` : ""} (${topic}/${slug}) is still not merge-ready (${reasons}) ${staleAlert} min after its Lead was told, and its Builder was poked ${pokesSent >= 2 ? "twice" : "once (a second poke could not be sent)"}. The loop pokes no one again for this stretch. Its Lead can re-dispatch the unit or ask the operator; this card goes when the PR merges, closes or is no longer blocked.` } });
+        out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: `pr-stale:${pr.ref}|${pr.since ?? ""}${rs}`,
+          payload: { title: "Red PR still blocked", card: "pr_stale", unit: slug, fields: { ref: pr.ref, pr: pr.pr, url: pr.url ?? null, blocked_since: pr.since ?? null, round: round + 1 },
+            text: `PR #${pr.pr}${pr.url ? ` ${pr.url}` : ""} (${topic}/${slug}) is still not merge-ready (${reasons}) ${staleAlert} min after its Lead was told, and its Builder was poked ${pokesSent >= 2 ? "twice" : "once (a second poke could not be sent)"}${round > 0 ? ` in ${nth} (a new blocker: ${newText})` : ""}. ${rearmH > 0
+              ? `The loop pokes no one again for this stretch unless a kind of blocker it has not seen on the PR for ${rearmH} h shows up, which starts one more round.`
+              : "The loop pokes no one again for this stretch."} Its Lead can re-dispatch the unit or ask the operator; this card goes when the PR merges, closes or is no longer blocked${rearmH > 0 ? ", or a new round starts" : ""}.` } });
         store.upsert("episodes", sl, { state: "alerted", observed_at: t });
       }
       // U179: a PR waiting on required:<context> alone, none a human gate (those take the pr-question

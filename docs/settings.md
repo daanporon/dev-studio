@@ -232,6 +232,7 @@ Two keys KTD16 named stay per project, because they are bound to a project:
 | `stale_repoke_min` | Minutes of quiet (no push, Builder idle at its prompt, its worktree under 5% CPU, no check running) after a blocked unit PR's first pr-stale poke before the second comes without a push; `0` = only after a push | 30 |
 | `stale_lead_min` | Minutes after a Builder's second pr-stale poke (or after the second's due time, `stale_repoke_min` after the first, when it could not be sent) before a unit PR still not merge-ready is reported to its Lead, once per red stretch | 30 | non-negative integer, `0` = never | `DS_LOOP_STALE_LEAD_MIN` |
 | `stale_alert_min` | Minutes after that Lead request before a unit PR still blocked raises one Studio alert for the stretch (U178) | 60 | non-negative integer, `0` = never | `DS_LOOP_STALE_ALERT_MIN` |
+| `stale_rearm_h` | Hours a blocker kind (review threads, a conflict, a failing check, changes requested) must have been off a blocked unit PR whose stale ladder already ran before its return runs the ladder once more, a new round: two Builder pokes, the Lead, the card (squads-stuck-after-account-reset U4) | 6 | non-negative integer, `0` = never (one ladder per stretch) | `DS_LOOP_STALE_REARM_H` |
 | `empty_turn_min` | Minutes a Builder, Tester or Researcher sits idle after its turn ended on a question typed in its own terminal (last paragraph ends in `?`, or lists numbered or lettered options) before the loop pokes it once to ask its Lead with `orch.sh ask` instead. A second such turn within the hour also files one request to its Lead. Quiet for a reply to the operator's board line, and for a member with an open ask, unread mail, a dialog, a usage limit or a finish record (stall-checks U2) | 3 | non-negative integer, `0` = off | `DS_SWEEP_EMPTY_TURN_MIN` |
 | `rest_min` | Minutes every member of a running feature squad sits idle while open units cannot move (a unit waits on a cancelled one, its Builder start failed, its plan lost approval), with no question open and no PR on its way, before the loop pokes the Lead once for that stop. A Lead that turned working after the poke has answered it; one that never wakes is poked again, then a "Squad at rest: Lead did not answer" card is raised | 30 | non-negative integer, `0` = off | `DS_LIMIT_REST_MIN` |
 | `prompt_wait_min` | Minutes a Builder that Orca reads `working` may sit at its prompt before the loop nudges it: its transcript has not moved, its worktree is under 5% CPU, no review runs on its unit, the only thing open is a background command (say a wait loop that never ends) and the unit has no open PR. The nudge names the command; the idle ladder follows (a second nudge `stale_min` later, then a report to its Lead), and its Builder gets no quiet poke meanwhile (builder-idle-no-pr-card U1) | 20 | non-negative integer, `0` = off | `DS_SWEEP_PROMPT_WAIT_MIN` |
@@ -299,7 +300,11 @@ plus one per new session (placed or cleared after its last poke about the PR); p
 only for a new head or a blocking reason the stretch has not sent yet; the Lead one
 request `stale_lead_min` after the second poke (or after its due time when the loop could not
 send it: a limited, paused or busy Builder, a draft in its prompt); and the Studio one alert
-`stale_alert_min` after that.
+`stale_alert_min` after that. Once that ladder is spent (the Lead's request went out, or the
+Builder's two pokes did), a blocker kind (review threads, a conflict, a failing check, changes
+requested) the PR has not had for `stale_rearm_h` hours starts it once more, a new round, with
+the same steps and timers; the first record of a PR's kinds starts nothing
+(squads-stuck-after-account-reset U4).
 
 A unit PR that waits on `required:<context>` alone waits on a context nobody has posted,
 often the Builder's own ship receipt (U179). When none of those contexts is a human gate

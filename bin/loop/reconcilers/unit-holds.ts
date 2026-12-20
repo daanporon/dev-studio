@@ -8,7 +8,7 @@
 import type { Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { sendMessage } from "../messages/messages.ts";
-import { holdKinds } from "../squad/hold-news.ts";
+import { blockerKinds } from "../squad/blocker-kinds.ts";
 import { localTime, runningHold } from "../squad/running-hold.ts";
 
 // The unit's own PR as the Lead should read it: its state and the blocker kinds on it.
@@ -17,7 +17,7 @@ function prState(store: Store, project: string, doc: Row, squad: string, slug: s
   if (!n) return "not open yet";
   const pr = store.db.query("SELECT * FROM observed_prs WHERE project = ? AND pr = ? AND (ref = ? OR ref LIKE ?) LIMIT 1").get(project, n, `${squad}/${slug}`, `%#${n}`) as Row | null;
   if (!pr) return `#${n}, not seen yet`;
-  const kinds = holdKinds(pr);
+  const kinds = blockerKinds(pr);
   return `#${n} ${String(pr.state ?? "").toLowerCase() || "open"}${kinds.length ? ` with ${kinds.join(", ")}` : ", no blockers"}`;
 }
 
