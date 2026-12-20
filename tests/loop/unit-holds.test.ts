@@ -72,3 +72,27 @@ test("a closed outside PR, or a hold with no PR, stays until released by hand", 
   expect(doc(b.s, b.id).running_hold).toEqual({ why: "operator hold" });
   expect(leadMail(a.s)).toEqual([]);
 });
+
+test("a hold with an end time stays before it and is released once, with one Lead message, after it", () => {
+  const { s, id, squad, slug } = held({ why: "merge at end of day", until: T + 600 });
+  run(s, T + 300);
+  expect(doc(s, id).running_hold).toEqual({ why: "merge at end of day", until: T + 600 });
+  expect(leadMail(s)).toHaveLength(0);
+  run(s, T + 601);
+  expect(doc(s, id).running_hold).toBeUndefined();
+  expect(since(s, 0, { kinds: ["unit_hold_released"] }).map((e) => [e.squad, JSON.parse(String(e.payload))])).toEqual([[squad, { unit: slug, why: "merge at end of day", reason: "time" }]]);
+  const mail = leadMail(s);
+  expect(mail).toHaveLength(1);
+  expect(mail[0].body).toContain(`The hold on ${slug} (merge at end of day) ended at`);
+  expect(mail[0].body).toContain("usual pokes start again now");
+  run(s, T + 700);
+  expect(leadMail(s)).toHaveLength(1);
+  expect(since(s, 0, { kinds: ["unit_hold_released"] })).toHaveLength(1);
+});
+test("the end-time message names the PR's blockers", () => {
+  const { s, id } = held({ why: "later", until: T + 10 });
+  s.db.run("UPDATE units SET doc = ? WHERE id = ?", [JSON.stringify({ pr: "41", running_hold: { why: "later", until: T + 10 } }), id]);
+  s.upsert("observed_prs", { project: "fx", ref: "acme/up#41" }, { pr: 41, repo: "acme/up", state: "OPEN", reasons: JSON.stringify("threads:6,conflicting"), observed_at: T });
+  run(s, T + 20);
+  expect(leadMail(s)[0].body).toContain("#41 open with threads, conflicting");
+});

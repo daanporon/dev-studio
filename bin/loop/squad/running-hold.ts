@@ -5,13 +5,37 @@
 // an outside PR, an operator hold) and its Builder sits idle by order. While it is there, the loop sends
 // the unit no pokes: no idle-Builder nudge or report (liveness.ts), no PR stale, news, merge-ready or PR
 // question step (lifecycle.ts), and it does not merge the PR. `set-unit-hold <slug> off` releases it by
-// hand; with `pr`, the outside PR merging releases it too (reconcilers/unit-holds.ts, which tells the Lead).
+// hand; with `pr`, the outside PR merging releases it too, and with `until`, that time passing does (reconcilers/unit-holds.ts, which tells the Lead).
 //
 // It is not the planned unit's `hold` (column and flag): a planned held unit that the Lead dispatched by
 // hand keeps that flag and its usual pokes (U160), so this hold has a field of its own.
 import type { Row } from "../core/store.ts";
 
-export type RunningHold = { why: string; pr?: string };
+export type RunningHold = { why: string; pr?: string; until?: number };
+
+// `--until <time>` as epoch seconds: an ISO time, `HH:MM` (today, tomorrow once it has passed, host time zone)
+// or `+<n>h` / `+<n>m`. Null when it is none of these.
+export function untilOf(v: string, now: number): number | null {
+  const s = v.trim();
+  let m = /^\+(\d+)([hm])$/.exec(s);
+  if (m) return now + Number(m[1]) * (m[2] === "h" ? 3600 : 60);
+  m = /^(\d{1,2}):(\d{2})$/.exec(s);
+  if (m) {
+    if (Number(m[1]) > 23 || Number(m[2]) > 59) return null;
+    const d = new Date(now * 1000); d.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    if (d.getTime() / 1000 <= now) d.setDate(d.getDate() + 1);
+    return Math.floor(d.getTime() / 1000);
+  }
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s)) return null;
+  const t = Date.parse(s);
+  return Number.isNaN(t) ? null : Math.floor(t / 1000);
+}
+
+// A local `YYYY-MM-DD HH:MM` for an epoch in seconds (the host's time zone).
+export function localTime(epoch: number): string {
+  const d = new Date(epoch * 1000), z = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`;
+}
 
 // `owner/name#n` or a GitHub PR URL, as `owner/name#n`; null when it is neither.
 export function prRef(v: string): string | null {
@@ -25,7 +49,7 @@ export function prRef(v: string): string | null {
 export function holdOf(u: Row | null | undefined): RunningHold | null {
   const h = u?.running_hold as Row | null | undefined;
   if (!u || u.status !== "dispatched" || !h || typeof h !== "object" || typeof h.why !== "string" || !h.why.trim()) return null;
-  return { why: h.why, ...(typeof h.pr === "string" && h.pr ? { pr: h.pr } : {}) };
+  return { why: h.why, ...(typeof h.pr === "string" && h.pr ? { pr: h.pr } : {}), ...(typeof h.until === "number" && h.until > 0 ? { until: h.until } : {}) };
 }
 
 // The hold on a units row (status column, JSON doc), or null. A torn doc reads as no hold.

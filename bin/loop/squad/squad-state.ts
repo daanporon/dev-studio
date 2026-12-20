@@ -34,7 +34,7 @@ import { squadName } from "./display-name.ts";
 import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, unitParts, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
-import { holdOf, prRef } from "./running-hold.ts";
+import { holdOf, localTime, prRef, untilOf } from "./running-hold.ts";
 import { EXT_REF_FORMS, extStatusDone, parseExtRef, prRefState, prState, ticketStatus } from "./ext-ref.ts";
 import { defaultTicketService, ticketService } from "../../tracker/source.ts";
 import { approvalOf } from "./approval.ts";
@@ -78,7 +78,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   unit-tier        <slug>    (prints the unit's Builder tier; untagged or unknown = hard)
   set-unit-tier    <slug> <standard|hard>    (standard -> hard also marks it escalated)
   ready-units         (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
-  set-unit-hold    <slug> on|off [--why <text>] [--pr <owner/repo#n>]    (on requires a reason; a planned unit is frozen, a dispatched one waits on something outside the squad and gets no pokes until off, or until --pr merges; off releases only a reasoned hold)
+  set-unit-hold    <slug> on|off [--why <text>] [--pr <owner/repo#n>] [--until <ISO time|HH:MM|+Nh|+Nm>]    (on requires a reason; a planned unit is frozen, a dispatched one waits on something outside the squad and gets no pokes until off, or until --pr merges or --until passes (the first); off releases only a reasoned hold)
   set-unit-approval <slug> --why <text>    (its PR merges only once a person approved its head: the operator's Approve on the board, or a GitHub approval from a person with write access; never taken off)
   set-unit-urgent  <slug> on|off [--why <text>]    (on marks a planned or dispatched unit urgent — its Builder starts next, even at max_builders; refused on done or cancelled; off releases it)
   set-unit-wait    <slug> <epoch>    (no account/model free: hold the unit until then; "" clears)
@@ -993,15 +993,20 @@ function main(argv: string[]): void {
       need(2);
       const mode = a[1];
       if (!["on", "off"].includes(mode)) die(2, "squad-state: set-unit-hold: want on|off");
-      let why = "", prArg = "";
+      let why = "", prArg = "", untilArg = "";
       for (let i = 2; i < a.length; i++) {
         if (a[i] === "--why") why = value(i++, "squad-state: set-unit-hold: --why needs text");
+        else if (a[i] === "--until" && mode === "on") untilArg = value(i++, "squad-state: set-unit-hold: --until needs a time (ISO time, HH:MM, +Nh or +Nm)");
         else if (a[i] === "--pr" && mode === "on") prArg = value(i++, "squad-state: set-unit-hold: --pr needs <owner/repo#n> or a PR URL");
         else usage();
       }
       if (mode === "on" && !why.trim()) die(2, "squad-state: set-unit-hold on requires --why <text>");
       const pr = prArg === "" ? null : prRef(prArg);
       if (prArg !== "" && pr === null) die(2, `squad-state: set-unit-hold: --pr wants <owner/repo#n> or a GitHub PR URL (got '${prArg}')`);
+      const nowS = Math.floor(Date.now() / 1000);
+      const until = untilArg === "" ? null : untilOf(untilArg, nowS);
+      if (untilArg !== "" && until === null) die(2, `squad-state: set-unit-hold: --until wants an ISO time, HH:MM, +Nh or +Nm (got '${untilArg}')`);
+      if (until !== null && until <= nowS) die(2, `squad-state: set-unit-hold: --until ${untilArg} is in the past`);
       return set((d) => {
         const u = firstUnit(unitsOf(d), a[0]);
         if (!u) die(1, `squad-state: unit '${a[0]}' not found`);
@@ -1012,12 +1017,14 @@ function main(argv: string[]): void {
         if (u.status === "dispatched" && (mode === "on" || held)) {
           if (mode === "off") { units(d, (x) => { const n = { ...x }; delete n.running_hold; return n; }); return; }
           if (held) {
-            if (held.why === why && (held.pr ?? null) === pr) die(0);
+            if (held.why === why && (held.pr ?? null) === pr && (until === null || held.until === until)) die(0);
             die(1, `squad-state: unit '${a[0]}' is already held (${interp(held.why)}) — set-unit-hold ${a[0]} off first`);
           }
-          units(d, (x) => ({ ...x, running_hold: { why, ...(pr ? { pr } : {}) } }));
+          units(d, (x) => ({ ...x, running_hold: { why, ...(pr ? { pr } : {}), ...(until !== null ? { until } : {}) } }));
+          if (until !== null) say(`hold on ${a[0]} ends at ${localTime(until)}`);
           return;
         }
+        if (until !== null) die(1, `squad-state: set-unit-hold --until is for a dispatched unit (slug '${a[0]}' is ${alt(u.status, "planned")})`);
         if (pr !== null) die(1, `squad-state: set-unit-hold --pr is for a dispatched unit (slug '${a[0]}' is ${alt(u.status, "planned")})`);
         if (mode === "on" && u.status !== "planned") die(1, `squad-state: set-unit-hold on requires a planned or dispatched unit (slug '${a[0]}')`);
         if (u.hold && !u.hold_reason) {
