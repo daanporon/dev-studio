@@ -142,7 +142,7 @@ function finished({ store, project, now }: TickCtx): Action[] {
   for (const msg of rows) {
     if (NOT_SQUAD_ROLE.has(String(msg.from_role))) continue;
     const m = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = ? AND suffix = ? AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
-      .get(project, msg.squad, msg.to_role, msg.to_suffix ?? "") as Row | null;
+      .get(project, String(msg.squad), String(msg.to_role), String(msg.to_suffix ?? "")) as Row | null;
     const done = m ? finishedOneShot(store, m) : null;
     if (!m || done === null) continue;
     const to: Addr = { project: String(msg.from_project ?? project), squad: String(msg.from_squad), role: String(msg.from_role), suffix: String(msg.from_suffix ?? "") };
