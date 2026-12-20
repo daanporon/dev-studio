@@ -1655,13 +1655,18 @@ for (const w of [375, 402, 414]) for (const [name, project] of [["public", "dev-
   console.log(`ok   ${key}: height ${m.h} cut ${m.cut}`);
 }
 
-// The chat title keeps its leading "Chat ·" on one unbroken line at 390 and 320 px (a squad member's and the Studio's).
+// The Studio chat title keeps its leading "Chat ·" on one unbroken line at 390 and 320 px. A squad member's chat drops "Chat ·" on a phone
+// while the ⋯ member-controls button shows (PR 778): there the squad name is the title, on one line, level with the ✕.
 const TITLE = `(() => { const lead = document.querySelector(".chat .mhd .chat-lead"); if (!lead) return null;
   const hd = lead.closest(".mhd"), cs = getComputedStyle(lead), r = (e) => e && e.getBoundingClientRect();
+  const vis = (e) => !!e && getComputedStyle(e).display !== "none" && r(e).width > 0;
+  const sq = hd.querySelector(".chat-sqbtn .chat-swlabel"), acts = hd.querySelector(".chat-mctl .acts-btn");
+  const sqr = sq && r(sq), cl = r(hd.querySelector(".mclose"));
   const probe = document.createElement("span"); probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;font:" + cs.font; probe.textContent = lead.textContent.replace(/\\s+$/, ""); hd.appendChild(probe);
   const alone = r(probe).width, aloneH = r(probe).height; probe.remove();
   const sub = hd.querySelector(".chat-sub"), close = hd.querySelector(".mclose");
-  return { text: lead.textContent, h: r(lead).height, lh: aloneH, w: r(lead).width, alone, closeMid: r(close).top + r(close).height / 2, leadMid: r(lead).top + r(lead).height / 2, subEllipsis: !sub || getComputedStyle(sub).textOverflow === "ellipsis" || sub.scrollWidth <= sub.clientWidth + 1, hdH: r(hd).height,
+  return { leadShown: vis(lead), acts: vis(acts), sqW: sqr ? sqr.width : 0, sqH: sqr ? sqr.height : 0, sqLh: sq ? parseFloat(getComputedStyle(sq).lineHeight === "normal" ? 1.35 * parseFloat(getComputedStyle(sq).fontSize) : getComputedStyle(sq).lineHeight) : 0,
+    sqMidGap: sqr ? Math.abs(sqr.top + sqr.height / 2 - (cl.top + cl.height / 2)) : 99, overflow: hd.scrollWidth - hd.clientWidth, text: lead.textContent, h: r(lead).height, lh: aloneH, w: r(lead).width, alone, closeMid: r(close).top + r(close).height / 2, leadMid: r(lead).top + r(lead).height / 2, subEllipsis: !sub || getComputedStyle(sub).textOverflow === "ellipsis" || sub.scrollWidth <= sub.clientWidth + 1, hdH: r(hd).height,
     seg: !!hd.querySelector(".chat-seg, .chat-scr, .chat-scrtog"), tog: !!document.querySelector(".chat .chat-row .chat-scrtog") }; })()`;
 for (const w of [390, 320]) for (const who of ["member", "studio"]) {
   const key = `${w}/chat-title-${who}`;
@@ -1676,9 +1681,18 @@ for (const w of [390, 320]) for (const who of ["member", "studio"]) {
   if (!t) { if (who === "member") breaks.push(`${key}: the chat did not open`); else console.log(`skip ${key}: no Studio chat in this fixture`); continue; }
   if (who === "studio" && !t.text.startsWith("Chat · Studio")) { console.log(`skip ${key}: opened ${t.text}`); continue; }
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(t)}`); };
-  need(Math.abs(t.h - t.lh) <= 1, "the Chat · title is not one line");
-  need(t.w >= t.alone - 1, "the Chat · title is narrower than its own text");
-  need(Math.abs(t.closeMid - t.leadMid) <= 4, "the ✕ is not on the title's row");
+  if (who === "studio") {
+    need(Math.abs(t.h - t.lh) <= 1, "the Chat · title is not one line");
+    need(t.w >= t.alone - 1, "the Chat · title is narrower than its own text");
+    need(Math.abs(t.closeMid - t.leadMid) <= 4, "the ✕ is not on the title's row");
+  } else {
+    // Weakened on purpose: "Chat ·" is gone on a phone beside the ⋯ button, so the squad name is what is measured.
+    need(t.acts && !t.leadShown, "the ⋯ button is not shown with Chat · hidden");
+    need(t.sqW >= 60, "the squad name is under 60 px wide");
+    need(t.sqH <= t.sqLh * 1.5, "the squad name is not one line");
+    need(t.sqMidGap <= 4, "the ✕ is not level with the squad name");
+    need(t.overflow <= 0, "the header overflows");
+  }
   need(!t.seg, "a view switch is in the header");
   if (who === "member") need(t.tog, "no Screen toggle in the message box row");   // this member has a screen read
   need(t.subEllipsis, "the .chat-sub neither fits nor ends in an ellipsis");
@@ -1722,12 +1736,13 @@ for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what i
 }
 
 // chat-mode-squad-switching-fullscreen U22: while typing (keyboard up) the chat drops the tabs, "Chat ·", the screen-tail text and Ask, the
-// title names the member and the folded question is one line; without the keyboard all of it is there and the title names no role.
+// title names the member and the folded question is one line; without the keyboard the tabs, Ask and the ⋯ button are there ("Chat ·" is
+// hidden on a phone since PR 778) and the title names no role.
 // Without the keyboard Ask also stays on another member's tab, and neither title names an agent. (A phone has no Overview tab.)
 const COMPACT = `(() => { const box = document.querySelector(".mbox.chat"), hd = box.querySelector(".mhd"), B = box.getBoundingClientRect(), q = box.querySelector(".chat-dock.folded .chat-dtext");
   const shown = (e) => !!e && getComputedStyle(e).display !== "none" && e.getBoundingClientRect().width > 0;
   const send = box.querySelector(".chat-send").getBoundingClientRect();
-  return { tabs: shown(box.querySelector(".chat-tabs")), ntabs: box.querySelectorAll(".chat-tab").length, ask: shown(box.querySelector(".chat-askbtn")), lead: shown(hd.querySelector(".chat-lead")), sub: shown(hd.querySelector(".chat-sub")),
+  return { tabs: shown(box.querySelector(".chat-tabs")), ntabs: box.querySelectorAll(".chat-tab").length, ask: shown(box.querySelector(".chat-askbtn")), lead: shown(hd.querySelector(".chat-lead")), acts: shown(hd.querySelector(".chat-mctl .acts-btn")), sub: shown(hd.querySelector(".chat-sub")),
     who: shown(hd.querySelector(".chat-who")), role: (hd.querySelector(".chat-who") || {}).textContent, member: (box.querySelector('.chat-tab[aria-selected="true"] .chat-swlabel') || {}).textContent,
     close: shown(hd.querySelector(".mclose")), qlines: q ? q.getBoundingClientRect().height / parseFloat(getComputedStyle(q).lineHeight === "normal" ? 1.35 * parseFloat(getComputedStyle(q).fontSize) : getComputedStyle(q).lineHeight) : null,
     log: Math.round(box.querySelector(".chat-wrap").getBoundingClientRect().height), title: hd.textContent, kb: document.documentElement.classList.contains("kb-open"),
@@ -1762,7 +1777,7 @@ for (const kbh of [420, 0]) {
     need(c.who && !!c.role && c.role.startsWith(String(c.member).replace("…", "")), "typing: the title does not name the shown member");
     need(c.qlines <= 1.5, "typing: the folded question is more than one line");
   } else {
-    need(!c.kb && c.tabs && c.ask && c.lead && !c.who, "keyboard down: the tabs and Ask show and the title names no role");
+    need(!c.kb && c.tabs && c.ask && !c.lead && c.acts && !c.who, "keyboard down: the tabs, Ask and ⋯ show, Chat · is hidden and the title names no role");
     need(other.ask && other.member !== c.member, `keyboard down: no Ask on another member's tab ${JSON.stringify(other)}`);
     need(![c, other].some((x: any) => /· (claude|codex|muse)/.test(x.title)), `the title names an agent ${JSON.stringify(other)}`);
   }
