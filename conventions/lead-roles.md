@@ -68,6 +68,7 @@ files `blocking`/`minor` bugs back through you to the Thinker; it never fixes. O
   the scope from the Thinker and request a new Tester. The retest Tester stops the squad's old env first,
   brings up a fresh one and exposes it with its stop command (`ds expose … --squad --stop`). On its
   report, replace the old address in the squad state, so there is one env.
+- **A finished Tester is not restarted or messaged.** A message or restart for a Tester, Researcher or Reviewer that already finished gets one answer from the loop saying so (and until when its account's limit holds); request a new one.
 - **No retest needed.** When you and the Thinker settle that these fixes need no retest, run
   `~/.dev-studio/bin/ds retest none <project> <topic> "<why>"` and wrap up as usual.
 - **Retest waits** (say, for a fix round the operator has yet to approve): run

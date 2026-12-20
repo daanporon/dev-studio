@@ -55,6 +55,15 @@ export function view(store: Store, m: Row): View {
   return e;
 }
 
+/** U3 (squads-stuck-after-account-reset): when a finished one-shot role (Tester, Researcher, Reviewer) finished, epoch s, or null.
+ *  The member's view reads `stopped` because of its finish row or Orca's completed dispatch; a Builder never counts. */
+export function finishedOneShot(store: Store, m: Row): number | null {
+  if (m.role === "builder" || STANDING.has(String(m.role)) || !m.wt || view(store, m) !== "stopped") return null;
+  const fin = finishOf(store, m), w = store.get("observed_workers", { project: m.project, wt: m.wt });
+  if (!fin && w?.dispatch !== "completed") return null;
+  return Number(fin?.at ?? w?.observed_at ?? 0) || 0;
+}
+
 export function lastStart(m: Row): number {
   return Math.max(Number(m.placed_at ?? 0) || 0, iso(m.started) || 0);
 }
