@@ -83,7 +83,7 @@ Carries only the gaps Orca leaves:
   set-unit-approval <slug> --why "<text>"`, `by` the role that ran it). Never removed: a re-run of `register-plan`
   without the field keeps it. The approval itself is an episode in loop.db (`lifecycle:approval`, keyed by the head),
   not a state field (`docs/USAGE.md`, "A unit that needs your approval").
-- `units[].running_hold` — `{ why, pr? }`: a started unit waiting on something outside the squad (an
+- `units[].running_hold` — `{ why, pr?, until? }`: a started unit waiting on something outside the squad (an
   outside ticket, an outside PR, an operator hold), set with `squad-state.sh <file> set-unit-hold <slug>
   on --why "<text>" [--pr <owner/repo#n | PR URL>] [--until <ISO time | HH:MM | +Nh | +Nm>]` on a dispatched unit. It is not `hold`: the unit stays
   dispatched and its Builder sits idle by order. While it is set the loop sends the unit no pokes (no idle

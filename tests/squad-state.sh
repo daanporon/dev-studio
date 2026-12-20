@@ -969,6 +969,11 @@ check "full fixture validates against SCHEMA.json" "" "$(schema_errors "$A")"
 "$SS" "$A" set-debrief "set out / shipped / learned / open / cost
 Try it: nothing to try by hand — x" >/dev/null
 check "a debrief validates against SCHEMA.json" "" "$(schema_errors "$A")"
+"$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1
+"$SS" "$h" set-unit-status "$hs" dispatched --no-pr >/dev/null 2>&1
+"$SS" "$h" set-unit-hold "$hs" on --why x --until +1h >/dev/null 2>&1
+check "a running hold with until is held" "true" "$("$SS" "$h" get | jq -r '.units[0].running_hold.until != null')"
+check "a hold with --until validates against SCHEMA.json" "" "$(schema_errors "$h")"
 "$SS" "$A" set-unit-urgent x on --why 'need first' >/dev/null
 check "urgent unit validates against SCHEMA.json" "" "$(schema_errors "$A")"
 "$SS" "$A" revoke-plan p.md --why 'approved by mistake' >/dev/null
