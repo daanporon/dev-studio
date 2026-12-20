@@ -87,7 +87,9 @@ Carries only the gaps Orca leaves:
   outside ticket, an outside PR, an operator hold), set with `squad-state.sh <file> set-unit-hold <slug>
   on --why "<text>" [--pr <owner/repo#n | PR URL>]` on a dispatched unit. It is not `hold`: the unit stays
   dispatched and its Builder sits idle by order. While it is set the loop sends the unit no pokes (no idle
-  nudge or Lead report, no PR stale, news, merge-ready or PR-question step, no auto-merge), and the board
+  nudge or Lead report, no PR stale, news, merge-ready or PR-question step, no auto-merge), except that a new
+  blocker on the held PR (threads, a conflict, a failing check, a change request) reaches the Lead as one
+  message per kind (`bin/loop/squad/hold-news.ts`), and the board
   reads `waiting · Lead hold · <why>`. Release it with `set-unit-hold <slug> off`; with `pr`, that PR merging
   releases it too and the Lead gets a message (`bin/loop/reconcilers/unit-holds.ts`, event
   `unit_hold_released`); a closed, unmerged PR keeps it. The same reason and PR again changes nothing,
