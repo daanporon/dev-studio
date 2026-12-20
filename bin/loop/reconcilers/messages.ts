@@ -9,11 +9,13 @@
 // crash left sending past DOUBT_S (the poke waits 10 s for its turn) is settled delivered here,
 // never poked again, so a restart types nothing twice; the receiver's watch.sh still lists it.
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
-import { isOperatorQuestion, line, markDelivered, receiverWt, roleName, WAITING, type Message } from "../messages/messages.ts";
+import { isOperatorQuestion, line, markDelivered, receiverWt, roleName, sendMessage, WAITING, type Addr, type Message, type Sender } from "../messages/messages.ts";
 import { wake } from "../pause/wake.ts";
 import { STUDIO_SQUAD, studioReady, studioView } from "../squad/studio.ts";
 import { alertId } from "../core/actuator.ts";
 import { limitInt } from "../settings/limits.ts";
+import { finishedOneShot } from "../squad/member-state.ts";
+import type { Row } from "../core/store.ts";
 
 const SHOWN = 3;
 export const DOUBT_S = 120;
@@ -117,8 +119,52 @@ function unanswered(ctx: TickCtx): Action[] {
   return out;
 }
 
+// U3 (squads-stuck-after-account-reset): a message to, or a restart wish for, a finished one-shot role (Tester,
+// Researcher, Reviewer) used to go nowhere without a word. The sender hears once: it finished, it will not run
+// again, request a new one; a limited account adds until when a poke waits. The message row stays as it is; the
+// restart wish is cleared so the board shows no restart that will never come. Builders are out of scope.
+const LOOP: Sender = { project: "", squad: "", role: "loop", suffix: "", member: null };
+const NOT_SQUAD_ROLE = new Set(["loop", "operator", "unknown", "studio"]);
+const iso = (t: number) => new Date(t * 1000).toISOString().replace(/:\d\d\.\d+Z$/, "Z");
+
+function limitSentence(store: TickCtx["store"], m: Row, now: number): string {
+  const until = Number(m.limited_until ?? 0);
+  if (until > now) return ` Its account is at its usage limit until ${iso(until)}; a poke waits until then.`;
+  const w = store.get("observed_workers", { project: m.project, wt: m.wt });
+  const reset = w && !w.gone_at && w.limited ? String(w.limited).split("\t")[0] : "";
+  return w && !w.gone_at && w.limited ? ` Its account is at its usage limit${reset ? ` until ${reset}` : ""}; a poke waits until then.` : "";
+}
+
+function finished({ store, project, now }: TickCtx): Action[] {
+  const text = (m: Row, done: number) => `${m.squad}/${roleName(String(m.role), String(m.suffix ?? ""))} finished at ${iso(done)}`;
+  const request = (m: Row) => `Request a new ${m.role} instead (conventions/lead-roles.md, "Retest due").`;
+  const rows = store.db.query(`SELECT * FROM messages WHERE project = ? AND to_role != 'operator' AND read_at IS NULL AND delivered_at IS NULL AND from_squad IS NOT NULL ORDER BY id`).all(project) as Message[];
+  for (const msg of rows) {
+    if (NOT_SQUAD_ROLE.has(String(msg.from_role))) continue;
+    const m = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = ? AND suffix = ? AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
+      .get(project, msg.squad, msg.to_role, msg.to_suffix ?? "") as Row | null;
+    const done = m ? finishedOneShot(store, m) : null;
+    if (!m || done === null) continue;
+    const to: Addr = { project: String(msg.from_project ?? project), squad: String(msg.from_squad), role: String(msg.from_role), suffix: String(msg.from_suffix ?? "") };
+    sendMessage(store, { to, from: { ...LOOP, project, squad: String(msg.squad) }, subject: `${m.squad}/${roleName(String(m.role), String(m.suffix ?? ""))} has finished`,
+      body: `${text(m, done)} and will not run again. Your message "${msg.subject}" stays in its inbox. ${request(m)}${limitSentence(store, m, now)}`,
+      key: `finished-receiver:${msg.id}` }, now);
+  }
+  const wished = store.db.query("SELECT * FROM members WHERE project = ? AND restart_at IS NOT NULL AND COALESCE(restart_by, '') NOT IN ('loop', 'seed') AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id").all(project) as Row[];
+  for (const m of wished) {
+    const done = finishedOneShot(store, m);
+    if (done === null) continue;
+    const squad = String(m.squad);
+    sendMessage(store, { to: { project, squad, role: "lead", suffix: "" }, from: { ...LOOP, project, squad }, subject: `${squad}/${roleName(String(m.role), String(m.suffix ?? ""))} is not restarted`,
+      body: `${text(m, done)}; a finished ${m.role} is not restarted. ${request(m)}`,
+      key: `finished-restart:${m.id}:${m.restart_at}` }, now);
+    store.upsert("members", { id: m.id }, { restart_at: null, restart_mode: null, restart_by: null });
+  }
+  return [];
+}
+
 export function run(ctx: TickCtx): Action[] {
-  return [...deliver(ctx), ...chase(ctx), ...unanswered(ctx)];
+  return [...finished(ctx), ...deliver(ctx), ...chase(ctx), ...unanswered(ctx)];
 }
 
 function deliver(ctx: TickCtx): Action[] {
