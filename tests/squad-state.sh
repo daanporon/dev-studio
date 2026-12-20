@@ -458,6 +458,18 @@ check "running hold refusal keeps the hold" "$before" "$(cat "$h")"
 check "release a running hold" "0" "$("$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; echo $?)"
 check "release drops running_hold" "false dispatched" "$("$SS" "$h" get | jq -r '.units[0] | "\(has("running_hold")) \(.status)"')"
 check "a PR URL is stored as owner/repo#n" "acme/widgets#17" "$("$SS" "$h" set-unit-hold "$hs" on --why 'upstream fix' --pr https://github.com/acme/widgets/pull/17 >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0].running_hold.pr')"
+# squads-stuck-after-account-reset U2: --until ends a running hold at a time.
+check "--until refuses a bad time" "2" "$("$SS" "$h" set-unit-hold "$hs" on --why x --until 'someday' >/dev/null 2>&1; echo $?)"
+check "--until refuses a past time" "2" "$("$SS" "$h" set-unit-hold "$hs" on --why x --until 2001-01-01T00:00 >/dev/null 2>&1; echo $?)"
+check "off takes no --until" "2" "$("$SS" "$h" set-unit-hold "$hs" off --until +1h >/dev/null 2>&1; echo $?)"
+now_s="$(date +%s)"
+"$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1
+check "--until +2h stores epoch seconds about two hours ahead" "ok" "$("$SS" "$h" set-unit-hold "$hs" on --why 'merge later' --until +2h >/dev/null 2>&1; "$SS" "$h" get | jq -r --argjson n "$now_s" '.units[0].running_hold.until | if . >= $n+7190 and . <= $n+7260 then "ok" else "bad \(.)" end')"
+"$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1
+check "--until HH:MM lands within a day, in the future" "ok" "$("$SS" "$h" set-unit-hold "$hs" on --why x --until 03:07 --pr acme/widgets#5 >/dev/null 2>&1; "$SS" "$h" get | jq -r --argjson n "$now_s" '.units[0].running_hold | if .until > $n and .until <= $n+86460 and .pr == "acme/widgets#5" then "ok" else "bad" end')"
+"$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1
+check "--until ISO time is stored" "4102444800" "$("$SS" "$h" set-unit-hold "$hs" on --why x --until 2100-01-01T00:00:00Z >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0].running_hold.until')"
+"$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1
 "$SS" "$h" set-unit-status "$hs" "done" --no-pr >/dev/null
 check "leaving dispatched drops the running hold" "false" "$("$SS" "$h" get | jq -r '.units[0] | has("running_hold")')"
 hand "$h" '.units[0].status = "dispatched" | .units[0].hold = true | .units[0].hold_reason = "operator freeze"'
@@ -957,6 +969,11 @@ check "full fixture validates against SCHEMA.json" "" "$(schema_errors "$A")"
 "$SS" "$A" set-debrief "set out / shipped / learned / open / cost
 Try it: nothing to try by hand — x" >/dev/null
 check "a debrief validates against SCHEMA.json" "" "$(schema_errors "$A")"
+"$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1
+"$SS" "$h" set-unit-status "$hs" dispatched --no-pr >/dev/null 2>&1
+"$SS" "$h" set-unit-hold "$hs" on --why x --until +1h >/dev/null 2>&1
+check "a running hold with until is held" "true" "$("$SS" "$h" get | jq -r '.units[0].running_hold.until != null')"
+check "a hold with --until validates against SCHEMA.json" "" "$(schema_errors "$h")"
 "$SS" "$A" set-unit-urgent x on --why 'need first' >/dev/null
 check "urgent unit validates against SCHEMA.json" "" "$(schema_errors "$A")"
 "$SS" "$A" revoke-plan p.md --why 'approved by mistake' >/dev/null

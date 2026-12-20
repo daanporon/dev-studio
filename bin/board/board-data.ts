@@ -58,7 +58,7 @@ import { LOGIN_ENDED, liveLoginHolds } from "../loop/capacity/login.ts";
 import { approvedPlans, readyLine } from "../loop/reconcilers/ready.ts";
 import { canonPath } from "../loop/squad/plan-approved.ts";
 import { unitWishes } from "../loop/squad/queued-builder.ts";
-import { holdOf } from "../loop/squad/running-hold.ts";
+import { holdOf, localTime } from "../loop/squad/running-hold.ts";
 import { extStatusDone, parseExtRef, prRefUrl, prState, TICKET_KIND, ticketInfo } from "../loop/squad/ext-ref.ts";
 import { defaultTicketService } from "../tracker/source.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
@@ -2514,7 +2514,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       // U9: a started unit the Lead held on something outside the squad (squad/running-hold.ts) reads the same, with its reason.
       const rhold = us === "dispatched" ? holdOf({ ...x, status: us }) : null;
       const leadHold = us === "dispatched" && (!!x.hold || !!rhold);
-      const holdTitle = rhold ? `Lead hold · ${rhold.why}${rhold.pr ? ` (until ${rhold.pr} merges)` : ""}` : "Lead hold";
+      const holdTitle = rhold ? `Lead hold · ${rhold.why}${rhold.pr ? ` (until ${rhold.pr} merges)` : ""}${rhold.until ? ` (until ${localTime(rhold.until).slice(11)})` : ""}` : "Lead hold";
       const waitTitle = waiting ? String(waiting.title || waiting.question || waiting.id)
         : leadHold ? holdTitle
         : us === "dispatched" && !pr && failedReport(db, label, topic, slug, x?.builder_wt) ? "Lead · ended with no PR" : null;

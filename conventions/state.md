@@ -83,16 +83,18 @@ Carries only the gaps Orca leaves:
   set-unit-approval <slug> --why "<text>"`, `by` the role that ran it). Never removed: a re-run of `register-plan`
   without the field keeps it. The approval itself is an episode in loop.db (`lifecycle:approval`, keyed by the head),
   not a state field (`docs/USAGE.md`, "A unit that needs your approval").
-- `units[].running_hold` — `{ why, pr? }`: a started unit waiting on something outside the squad (an
+- `units[].running_hold` — `{ why, pr?, until? }`: a started unit waiting on something outside the squad (an
   outside ticket, an outside PR, an operator hold), set with `squad-state.sh <file> set-unit-hold <slug>
-  on --why "<text>" [--pr <owner/repo#n | PR URL>]` on a dispatched unit. It is not `hold`: the unit stays
+  on --why "<text>" [--pr <owner/repo#n | PR URL>] [--until <ISO time | HH:MM | +Nh | +Nm>]` on a dispatched unit. It is not `hold`: the unit stays
   dispatched and its Builder sits idle by order. While it is set the loop sends the unit no pokes (no idle
   nudge or Lead report, no PR stale, news, merge-ready or PR-question step, no auto-merge), except that a new
   blocker on the held PR (threads, a conflict, a failing check, a change request) reaches the Lead as one
   message per kind (`bin/loop/squad/hold-news.ts`), and the board
   reads `waiting · Lead hold · <why>`. Release it with `set-unit-hold <slug> off`; with `pr`, that PR merging
   releases it too and the Lead gets a message (`bin/loop/reconcilers/unit-holds.ts`, event
-  `unit_hold_released`); a closed, unmerged PR keeps it. The same reason and PR again changes nothing,
+  `unit_hold_released`); a closed, unmerged PR keeps it. With `--until` (stored as `running_hold.until`, epoch seconds)
+  the loop lifts the hold at that time (`unit_hold_released`, reason `time`) and tells the Lead the PR's state; whichever of `--pr` and
+  `--until` comes first lifts it. A hold meant to last until a time sets `--until`: a time in the reason alone wakes no one. The same reason and PR again changes nothing,
   another refuses until `off`. Dropped when the unit leaves dispatched.
 - `name` — the squad's display name (rename-squads-option): one line of at most 60 characters, set with `squad-state.sh <file> set-name "<name>"` (trimmed; `""` removes it; refused for a squad with no live doc or a closed one) or `ds rename <project>/<topic> "<name>"`. The board shows it beside the topic slug, which stays the key everywhere; absent = the slug.
 - `keep_researchers` — `true` keeps the squad's finished Researchers and their worktrees until the squad closes or suspends; set with `squad-state.sh <file> keep-researchers on|off` (off removes it; any other value exits 2). Absent, the loop retires a Researcher that finished and whose agent is gone: its notes rescued, its worktree removed, a dirty one kept as a leftover.
