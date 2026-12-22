@@ -91,8 +91,8 @@ resync(){ SEED="$TMP/seed-ev.json" LAVISH_AXI_STATE_DIR="$TMP/lv2" mkdb "$LBL"; 
 printf '#!/bin/sh\nexit 1\n' > "$TMP/namestub"; chmod +x "$TMP/namestub"
 ff(){ DS_SQUAD_NAME_CMD="$TMP/namestub" DS_STATE_ROOT="$DBR" BACKEND="$TMP/fakeb" DS_LAVISH_START="$LVSTART" DS_LOOP_PICKER_TYPE_MS=50 DS_LOOP_SEND_TRIES=1 TMPDIR="$TMP" bun "$ROOT/tests/board-fulfil.ts" "$LBL"; }
 # dbq <sql>: the rows as a JSON array (loop.db read-only).
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const d = new Database(process.argv[2], { readonly: true });' \
+printf '%s\n' 'const { openDb } = require(process.env.OPEN_DB);' \
+  'const d = openDb(process.argv[2], { readonly: true });' \
   'console.log(JSON.stringify(d.query(process.argv[3]).all()));' > "$TMP/dbq.ts"
 dbq(){ bun "$TMP/dbq.ts" "$DBR/loop.db" "$1"; }
 resync
@@ -172,8 +172,8 @@ eq "events: bad squad is 400"         "$(curl -s -o /dev/null -w '%{http_code}' 
 # three bad rows (a failed request, a failed action, an error toast). Naming a dispatch id is
 # board-serve-run.sh's.
 WTX="0a1b2c3d-0000-4000-8000-00000000d3a0::/x/ds-$LBL-builder-u8-x-sq"
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path, project, wt] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
+printf '%s\n' 'const { openDb } = require(process.env.OPEN_DB);' \
+  'const [, , path, project, wt] = process.argv, d = openDb(path), at = Math.floor(Date.now() / 1000);' \
   'const ev = (kind, payload, member = null) => d.run("INSERT INTO events (at, project, squad, member, kind, payload) VALUES (?, ?, ?, ?, ?, ?)", [at, project, "sq", member, kind, JSON.stringify(payload)]);' \
   'ev("squad_state", { cmd: "add-member", args: ["builder", "u8-x", wt, "--owns", "U8"] });' \
   'ev("request_done", { id: 90, kind: "send-role", result: { ok: false, error: "send-worker: no answer" } });' \
@@ -208,8 +208,8 @@ eq "web board: rows painted by sev, a type picker, the modal keeps the raw data"
 eq "web board: event log at the bottom, older/newer + squad filter" "$(grep -cF 'fetch("api/events?"' "$ROOT/web/board.html")$(grep -cF 'data-ev="older"' "$ROOT/web/board.html")$(grep -cF 'data-ev="newer"' "$ROOT/web/board.html")$(grep -cF '<option value="">all squads</option>' "$ROOT/web/board.html")" "1111"
 # event-log-filters U1: the Studio's rows (squad _studio), rows with no squad, one member, a category,
 # the noise switch, and GET /api/events/lists (tests/loop/board-events-api.test.ts has the rest).
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path, project, wt] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
+printf '%s\n' 'const { openDb } = require(process.env.OPEN_DB);' \
+  'const [, , path, project, wt] = process.argv, d = openDb(path), at = Math.floor(Date.now() / 1000);' \
   'const ev = (squad, kind, member = null) => d.run("INSERT INTO events (at, project, squad, member, kind, payload) VALUES (?, ?, ?, ?, ?, ?)", [at, project, squad, member, kind, "{}"]);' \
   'ev("_studio", "studio_adopted"); ev(null, "service_started"); ev("sq", "tick_slow", wt); ev("sq", "message_sent", wt);' > "$TMP/evseed5.ts"
 bun "$TMP/evseed5.ts" "$DBR/loop.db" "$LBL" "$WTX"
@@ -236,8 +236,8 @@ eq "events: the crew page is the unindexed scan's rows" "$(curl -s "$EV?squad=sq
 # event-log-filters U4: a bounded search (q=, its `searched` cursor, one slice of 6 ids a request) and the
 # message details of a page (tests/loop/board-events-search.test.ts has the rest). Seeded: a row naming
 # #584, 7 rows after it, then a message_sent whose message is delivered and unread.
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path, project] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
+printf '%s\n' 'const { openDb } = require(process.env.OPEN_DB);' \
+  'const [, , path, project] = process.argv, d = openDb(path), at = Math.floor(Date.now() / 1000);' \
   'const ev = (kind, payload) => d.run("INSERT INTO events (at, project, squad, member, kind, payload) VALUES (?, ?, ?, ?, ?, ?)", [at, project, "sq", null, kind, JSON.stringify(payload)]);' \
   'ev("toast", { text: "look at PR #584" }); for (let i = 0; i < 7; i++) ev("unit_done", { n: i });' \
   'd.run("INSERT INTO messages (key, project, squad, to_role, to_suffix, from_role, subject, body, sent_at, delivered_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", ["u4-k", project, "sq", "builder", "u8-x", "lead", "u4 handoff", "the body", at, at + 1]);' \
@@ -290,7 +290,7 @@ eq "answer: path in topic is 400"    "$(post -H "$O" -H "$CT" -d "{\"project\":\
 eq "answer: empty answer is 400"     "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"topic\":\"ans\",\"id\":\"q9\",\"answer\":\"  \"}" "$U")" "400"
 # reasked-question-shows-answered U1: two askings share an id (q9: the first answered from the board, the second
 # open); the answer names the asking it saw by `since` and answers that row only.
-bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1]);
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]);
   d.run("INSERT INTO questions (project, squad, id, asker, blocking, question, asked_at, status, answer, answered_via, answered_at, doc) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)",
     [process.argv[2], "ans", "q9", "lead", "notes?", Date.parse("2026-10-08T08:00:00Z") / 1000, "answered", "first", "board", 1, "{}"]);' "$DBR/loop.db" "$LBL"
 eq "answer since: the first asking's since is 409" "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"topic\":\"ans\",\"id\":\"q9\",\"answer\":\"x\",\"since\":\"2026-10-08T08:00:00Z\"}" "$U")" "409"
@@ -322,7 +322,7 @@ eq "picker: a refusal files nothing"  "$(dbq "SELECT COUNT(*) AS n FROM requests
 # to press for its tool call (the screen no longer showed it); the board then offers only the terminal.
 eq "permission: other text is 409"    "$(post -H "$O" -H "$CT" -d "{\"project\":\"$LBL\",\"topic\":\"ans\",\"id\":\"pp1\",\"answer\":\"Yes, and don't ask again\"}" "$U")" "409"
 has "permission: other text says Yes or No" "$(cat "$TMP/post.out")" "takes Yes or No"
-bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1]);
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]);
   d.run("INSERT INTO requests (project, squad, member, kind, payload, requested_by, created_at, done_at, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [process.argv[2], "ans", "wTh", "answer", JSON.stringify({ id: "pp2", answer: "Yes", tool_use_id: "toolu_1", via: "board" }), "board", 1, 2,
      JSON.stringify({ ok: false, error: "not pressed", why: "the screen shows a different command", prompt_changed: true })]);' "$DBR/loop.db" "$LBL"
@@ -412,7 +412,7 @@ eq "web board: past answers page through api/questions" "$(grep -cF 'fetch("api/
 # U5: GET /api/briefing reads one brief from the documents rows.
 resync
 BU="http://127.0.0.1:$PORT/api/briefing"
-bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1]); d.run("INSERT OR REPLACE INTO documents (project, path, mtime, body, observed_at) VALUES (?, ?, 1, ?, 1)", process.argv[2], process.argv[2] + "/briefings/2026-11-12.md", "# Brief 2026-11-12\n\nShipped #409.\n");' "$DBR/loop.db" "$LBL"
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]); d.run("INSERT OR REPLACE INTO documents (project, path, mtime, body, observed_at) VALUES (?, ?, 1, ?, 1)", process.argv[2], process.argv[2] + "/briefings/2026-11-12.md", "# Brief 2026-11-12\n\nShipped #409.\n");' "$DBR/loop.db" "$LBL"
 eq "U5: briefing for a date is 200" "$(curl -s -o "$TMP/br.json" -w '%{http_code}' "$BU?project=$LBL&date=2026-11-05")" "200"
 jt "U5: ... with that brief's markdown" "$TMP/br.json" '.markdown | startswith("# Brief 2026-11-05")'
 eq "U5: an unknown date is 404" "$(curl -s -o /dev/null -w '%{http_code}' "$BU?project=$LBL&date=2026-01-01")" "404"
@@ -663,7 +663,7 @@ eq "roles: bad model is 400"         "$(rp "{\"project\":\"$LBL\",\"role\":\"bui
 eq "roles: foreign Origin is 403"    "$(post -H 'Origin: http://evil.example' -H "$CT" -d "{\"project\":\"$LBL\",\"role\":\"builder\",\"reset\":true}" "$RU")" "403"
 # /api/briefing (U1): {markdown, prs} for an older day; an unknown day is 404.
 BU="http://127.0.0.1:$PORT/api/briefing"
-bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1]); d.run("INSERT OR REPLACE INTO documents (project, path, mtime, body, observed_at) VALUES (?, ?, 1, ?, 1)", [process.argv[2], process.argv[2] + "/briefings/2026-11-12.md", "# Brief 2026-11-12\n\nShipped #409.\n"]);' "$DBR/loop.db" "$LBL"
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]); d.run("INSERT OR REPLACE INTO documents (project, path, mtime, body, observed_at) VALUES (?, ?, 1, ?, 1)", [process.argv[2], process.argv[2] + "/briefings/2026-11-12.md", "# Brief 2026-11-12\n\nShipped #409.\n"]);' "$DBR/loop.db" "$LBL"
 eq "briefing: GET is 200" "$(curl -s -o "$TMP/bg.json" -w '%{http_code}' "$BU?project=$LBL&date=2026-11-12")" "200"
 jt "briefing: returns markdown and a prs object" "$TMP/bg.json" '(.markdown | startswith("# Brief 2026-11-12")) and (.prs | type == "object")'
 eq "briefing: unknown day is 404" "$(curl -s -o /dev/null -w '%{http_code}' "$BU?project=$LBL&date=2020-01-01")" "404"
@@ -685,7 +685,7 @@ eq "skills: a required MCP server can't be turned off" "$(sp "{\"project\":\"$LB
 eq "skills: reset with no edits is 409" "$(sp "{\"project\":\"$LBL\",\"role\":\"builder\",\"reset\":true}")" "409"
 eq "skills: foreign Origin is 403"   "$(post -H 'Origin: http://evil.example' -H "$CT" -d "{\"project\":\"$LBL\",\"role\":\"builder\",\"reset\":true}" "$SU")" "403"
 # Import / Export in Settings (settings-export-import U3): the export text, the plan, the apply.
-bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1]); for (const [f, k, v] of [["limits.conf", "hooks_ts", "1"], ["limits.conf", "auto_merge", "merge"], ["limits.conf", "limit_pct", "80"], ["limits.conf", "cleanup_on_close", "rm -rf x"]]) d.run("INSERT OR REPLACE INTO config (project, file, key, value, comment, observed_at) VALUES (?, ?, ?, ?, NULL, 1)", ["importsrc", f, k, v])' "$DBR/loop.db"
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]); for (const [f, k, v] of [["limits.conf", "hooks_ts", "1"], ["limits.conf", "auto_merge", "merge"], ["limits.conf", "limit_pct", "80"], ["limits.conf", "cleanup_on_close", "rm -rf x"]]) d.run("INSERT OR REPLACE INTO config (project, file, key, value, comment, observed_at) VALUES (?, ?, ?, ?, NULL, 1)", ["importsrc", f, k, v])' "$DBR/loop.db"
 IU="http://127.0.0.1:$PORT/api/settings-import"
 EU="http://127.0.0.1:$PORT/api/settings-export"
 ip(){ post -H "$O" -H "$CT" -d "$2" "$1"; }
@@ -713,7 +713,7 @@ eq "import: foreign Origin is 403" "$(post -H 'Origin: http://evil.example' -H "
 eq "import: apply without picks is 400" "$(ip "$IU" "{\"project\":\"$LBL\",\"from\":\"importsrc\",\"picks\":[]}")" "400"
 eq "import: apply with a bad file is 400" "$(ip "$IU" "{\"project\":\"$LBL\",\"from\":\"importsrc\",\"picks\":[{\"file\":\"../x\",\"key\":\"a\"}]}")" "400"
 eq "import: apply is 202" "$(ip "$IU" "{\"project\":\"$LBL\",\"from\":\"importsrc\",\"picks\":[{\"file\":\"limits.conf\",\"key\":\"limit_pct\",\"expect\":null}]}")" "202"
-eq "import: one settings-import request row" "$(bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1], { readonly: true }); const r = d.query("SELECT count(*) n, json_extract(payload, \"$.from\") f, project FROM requests WHERE kind = ?").get("settings-import") as any; console.log(r.n, r.f, r.project)' "$DBR/loop.db")" "1 importsrc $LBL"
+eq "import: one settings-import request row" "$(bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true }); const r = d.query("SELECT count(*) n, json_extract(payload, \"$.from\") f, project FROM requests WHERE kind = ?").get("settings-import") as any; console.log(r.n, r.f, r.project)' "$DBR/loop.db")" "1 importsrc $LBL"
 eq "roles: form post is 415"         "$(post -H "$O" -H 'Content-Type: application/x-www-form-urlencoded' -d 'a=b' "$RU")" "415"
 eq "roles: refusals changed nothing" "$(DS_STATE_ROOT="$DBR" "$ROOT/bin/commands/roles.sh" list "$LBL" | awk '$1=="builder"{print $3}')" "opus"
 eq "roles: reset without override is 409" "$(rp "{\"project\":\"$LBL\",\"role\":\"builder\",\"reset\":true}")" "409"
@@ -1214,7 +1214,7 @@ ff
 eq "request: close wrote no Studio file" "$(find "$RD" -maxdepth 1 -name 'board-close-*.txt' ! -name "board-close-ans-$C1.txt" | wc -l | tr -d ' ')" "0"
 eq "request: no Studio file for restart, suspend, resume or reload" "$(find "$RD" -maxdepth 1 -regextype posix-extended -regex '.*/board-(restart|suspend|resume|reload)-.*' | wc -l | tr -d ' ')" "0"
 # board-actions-as-wishes U2: the update is the loop's own `update` request, not a line for the Studio.
-UPQ="$(bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1],{readonly:true});const r=d.query("SELECT kind, done_at, result FROM requests WHERE kind = ? AND project = ?").all("update",process.argv[2]);console.log(r.length+"|"+r.map((x)=>(x.done_at?"done":"open")+" "+x.result).join("|"))' "$DBR/loop.db" "$LBL")"
+UPQ="$(bun -e 'const {openDb}=require(process.env.OPEN_DB);const d=openDb(process.argv[1],{readonly:true});const r=d.query("SELECT kind, done_at, result FROM requests WHERE kind = ? AND project = ?").all("update",process.argv[2]);console.log(r.length+"|"+r.map((x)=>(x.done_at?"done":"open")+" "+x.result).join("|"))' "$DBR/loop.db" "$LBL")"
 has "request: one update request, failed off the live root" "$UPQ" "1|done"
 has "request: update fails with the live-root reason"        "$UPQ" "not the live state root"
 eq "request: update leaves no Studio file"  "$(ls "$RD"/board-update-*.txt 2>/dev/null | wc -l | tr -d ' ')" "0"

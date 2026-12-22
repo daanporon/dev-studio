@@ -5,6 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 for f in bin conventions roles AGENTS.md; do ln -s "$ROOT/$f" "$TMP/$f"; done
@@ -32,7 +33,7 @@ bun="$(command -v bun 2>/dev/null || true)"
 
 pass=0; fail=0
 ck() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "  FAIL: $1 — want [$3] got [$2]" >&2; fi; }
-sql() { "${bun:-bun}" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+sql() { "${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
   for (const r of d.query(process.argv[2]).values()) console.log(r.map((v) => v ?? "").join("\t"))' "$S/loop.db" "$1"; }
 # close-role finds its root beside bin/: run it through the temp root's symlinked bin.
 run() { (cd "$TMP" && "$TMP/bin/commands/close-role.sh" "$@"); }
@@ -62,7 +63,7 @@ ck "dispatched: no wish" "$(sql "SELECT want FROM members WHERE suffix = 'u2' AN
 
 # U4: the Lead cannot mark u2 done (and so close its Builder) while its PR #41 is not merged. The PR is
 # found the way the lifecycle reconciler finds it: by <nwo>#<pr> through the squad repo's github config.
-sqlw() { "${bun:-bun}" -e 'const { Database } = require("bun:sqlite"); new Database(process.argv[1]).run(process.argv[2]);' "$S/loop.db" "$1"; }
+sqlw() { "${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); openDb(process.argv[1]).run(process.argv[2]);' "$S/loop.db" "$1"; }
 SS="$TMP/bin/role/squad-state.sh"
 sqlw "INSERT INTO config (project, file, key, value, observed_at) VALUES ('fx', 'github', 'repo:fx', 'o/fx', 1)"
 rc=0; out="$("$SS" "$SF" set-unit-status u2 "done" 2>&1)" || rc=$?

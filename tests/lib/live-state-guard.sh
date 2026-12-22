@@ -15,9 +15,9 @@ live_state_snapshot() {
     { [ -d "$f/squads" ] || [ -f "$f/dispatcher.json" ]; } && printf 'entry %s\n' "${f##*/}"
   done
   [ -f "$dir/loop.db" ] || return 0
-  bun -e '
-    import { Database } from "bun:sqlite";
-    const d = new Database(process.argv[1], { readonly: true });
+  OPEN_DB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/open-db.ts" bun -e '
+    const { openDb } = require(process.env.OPEN_DB);
+    const d = openDb(process.argv[1], { readonly: true });
     try { for (const r of d.query("SELECT label FROM projects").all() as { label: string }[]) console.log("project " + r.label); } catch {}' "$dir/loop.db" 2> /dev/null || true
 }
 live_state_leaks() { comm -13 <(sort -u "$1") <(sort -u "$2"); }

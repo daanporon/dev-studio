@@ -7,6 +7,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 TMP="$(mktemp -d)"
 mkdir -p "$TMP/state"; export DS_STATE_ROOT="$TMP/state"   # temp root: no write to the live state (U253)
 LABEL="pickseam-$$"; SD="$DS_STATE_ROOT/$LABEL"
@@ -62,7 +63,7 @@ SF="$SD/squads/t.json"; mkdir -p "$SD/squads"
 # --- add-role: a wish writer; the loop picks and starts (U157) -----------------------
 printf '{"home_repo":"path:/r"}' > "$SD/dispatcher.json"
 newsquad() { printf '{"lead_wt":"wtLead","status":"running","units":[{"slug":"u2","status":"planned","deps":["u1"],"tier":"hard"}]}' > "$SF"; mkdir -p "$TMP/state/$LABEL/squads"; : > "$TMP/calls"; }
-dbq() { bun -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+dbq() { bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
   for (const r of d.query(process.argv[2]).values()) console.log(r.map((v) => v ?? "").join("\t"))' "$TMP/state/loop.db" "$1"; }
 addrole() { sync; "$ROOT/bin/commands/add-role.sh" "$LABEL" t "$@"; }
 
@@ -84,7 +85,7 @@ eq "add-role lead: refused" "$rc" "2"
 
 # --- one login, two folders (issue #125 U3) -----------------------------------------------
 newsquad; two; usage claude a 10 $((N + 1800)) 18 - -; usage claude b 72 $((N + 7200)) 41 - -; sync
-bun -e 'const { Database } = require("bun:sqlite"); new Database(process.argv[1]).run("UPDATE accounts SET login_id = ?, is_default = (account = ?) WHERE agent = ? AND account IN (?, ?)", ["L1", "b", "claude", "a", "b"])' "$TMP/state/loop.db"
+bun -e 'const { openDb } = require(process.env.OPEN_DB); openDb(process.argv[1]).run("UPDATE accounts SET login_id = ?, is_default = (account = ?) WHERE agent = ? AND account IN (?, ?)", ["L1", "b", "claude", "a", "b"])' "$TMP/state/loop.db"
 eq "one login: the default folder is offered, though the other has more room" \
   "$("$ROOT/bin/ds" pick "$LABEL" builder --tier standard 2>/dev/null | cut -f4)" "b"
 

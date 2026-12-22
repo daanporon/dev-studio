@@ -2,6 +2,7 @@
 # board-setup.sh — the fixture squad, fake backend, mkdb/render/board helpers and jt/eq every tests/board*.sh file builds (sourced, not run).
 # The caller sets ROOT and `set -euo pipefail`; this sets LBL, SD, TMP, DBR, NP and the counters.
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 . "$ROOT/tests/lib.sh"
 LBL="zzboard_$$"; SD="$DS_STATE_ROOT/$LBL/squads"
 TMP="$(mktemp -d)"
@@ -73,7 +74,7 @@ mkdb(){ # <label>...
   [ -z "${MEMBER_WISH:-}" ] || DS_STATE_ROOT="$st" "$ROOT/bin/ds" want member $MEMBER_WISH >/dev/null
   # U256: after the cut-over the served board's settings writes are config rows in $DBR/loop.db, the
   # only copy; carry each project's rows into the rebuilt db before it replaces that one.
-  [ ! -f "$DBR/loop.db" ] || bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1]);d.run("ATTACH ? AS old",[process.argv[2]]);d.run("INSERT OR REPLACE INTO main.config SELECT * FROM old.config WHERE project <> \x27\x27")' "$st/loop.db" "$DBR/loop.db"
+  [ ! -f "$DBR/loop.db" ] || bun -e 'const {openDb}=require(process.env.OPEN_DB);const d=openDb(process.argv[1]);d.run("ATTACH ? AS old",[process.argv[2]]);d.run("INSERT OR REPLACE INTO main.config SELECT * FROM old.config WHERE project <> \x27\x27")' "$st/loop.db" "$DBR/loop.db"
   rm -f "$DBR"/loop.db*; mv "$st"/loop.db* "$DBR"/; rm -rf "$st"
 }
 # The PATH every render gets: this one minus orca, gh and git.
@@ -99,7 +100,7 @@ eq() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo " 
 export DS_LIMIT_COMPACT_IDLE_MIN=7  # an env-set limit for the /api/limits tests
 board(){ mkdb "$1"; render "$@" --json; }
 # helpers the parts share (defined mid-file in the one-file board test)
-dbw(){ bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1]);d.run(process.argv[2])' "$DBR/loop.db" "$1"; }
+dbw(){ bun -e 'const {openDb}=require(process.env.OPEN_DB);const d=openDb(process.argv[1]);d.run(process.argv[2])' "$DBR/loop.db" "$1"; }
 mq(){ printf '{"status":"%s","type":"feature","members":[{"role":"lead","wt":"wl"}%s],"units":%s}' "$2" "$3" "$4" > "$SD/$1.json"; }
 ds_of(){ echo ".squads[] | select(.topic==\"$1\") | $2"; }
 has(){ if printf '%s' "$2" | grep -F -- "$3" >/dev/null; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — missing [$3]" >&2; fi; }

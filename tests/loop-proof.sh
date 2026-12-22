@@ -18,6 +18,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 # shellcheck disable=SC1091 source=tests/lib.sh
 . "$ROOT/tests/lib.sh"
 
@@ -58,7 +59,7 @@ pass() { STEP=$((STEP + 1)); log "PASS $STEP: $*"; }
 
 # q <sql>: tab-separated rows from loop.db, read-only.
 q() {
-  "$BUN" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+  "$BUN" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
     for (const r of d.query(process.argv[2]).values()) console.log(r.map((v) => v ?? "").join("\t"))' "$S/loop.db" "$1"
 }
 ds() { "$H/bin/ds" "$@"; }
@@ -301,7 +302,7 @@ crash_start() {
   "$H/bin/role/squad-state.sh" "$SF" add-unit "$su" --tier standard --hold >/dev/null
   if [ -n "$account" ]; then
     # What the board's override writes, without a board: this member on this account.
-    "$BUN" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]); d.run("PRAGMA busy_timeout = 5000"); d.run(process.argv[2])' "$S/loop.db" \
+    "$BUN" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]); d.run(process.argv[2])' "$S/loop.db" \
       "INSERT INTO overrides (member, account, set_by, set_at) VALUES ('$LABEL/$TOPIC/builder/$su', '$account', 'proof', $(date +%s))"
   fi
   ds request builder --unit "$su" --squad "$LABEL/$TOPIC" --by proof --spec "You are a throwaway Builder in an automated proof. Do nothing: no commands, no worker_done. End your turn." >/dev/null
