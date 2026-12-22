@@ -4999,7 +4999,7 @@ function cardActions(n, data) {
     ...((n.options || []).includes("Start review") ? [{ key: "start-review", label: "Start review", cls: "btn sm pri", answer: "Start review" }] : []),
     { key: "skip-review", label: "Skip this week", cls: "btn sm", answer: "Skip" }];
   if (n.squad === "_studio") {
-    const spec = cardLogin(n, data);
+    const spec = n.login ? cardLogin(n, data) : null;
     if (spec) out.push({ key: "relogin", label: openLoginOf(data.account_adds || [], spec) ? "Continue login" : "Log in again", cls: "btn sm pri", spec });
     if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act });
     if (n.card_squad) out.push({ key: "show", label: "Show squad", cls: "btn sm" });
