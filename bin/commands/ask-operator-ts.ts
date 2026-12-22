@@ -12,10 +12,15 @@ import { LABEL_FORM, PLAIN_HEADING, PLAIN_LABELS, REVISION_LABELS, approvedCopyP
 import { dbPath, now, openReadOnly } from "../loop/core/store.ts";
 import { AFK_RULES, RISKS, afkLine } from "../loop/squad/afk.ts";
 
-export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; a plan-* id with a *-plan.md doc asks for plan approval] [--follows <id> --because "<one line>" | --separate] — raise a question to the operator (ask-operator.sh)`;
+export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--blocked-by "<what stops it now>"] [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; a plan-* id with a *-plan.md doc asks for plan approval] [--follows <id> --because "<one line>" | --separate] — raise a question to the operator (ask-operator.sh)`;
 
-const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<why>" [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; plan approval: id plan-<short> and --doc <…-plan.md>] [--follows <id> --because "<one line>" | --separate] [--picker <tool_use_id> <transcript_path> <true|false> [--permission <tool> <helper-agent|""> <shown-text> <cwd>]]';
+const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<why>" [--blocked-by "<what stops it now>"] [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; plan approval: id plan-<short> and --doc <…-plan.md>] [--follows <id> --because "<one line>" | --separate] [--picker <tool_use_id> <transcript_path> <true|false> [--permission <tool> <helper-agent|""> <shown-text> <cwd>]]';
 
+// advise-now (conventions/escalation.md, "Advise now, unless something blocks it"): does the recommended
+// label wait, park or file the work? "don't wait" and "lift the hold" say the opposite, so they go first.
+const NOT_WAITING = /\b(?:(?:don['’]?t|do not|no|not|never|without|stop)\s+(?:wait(?:ing)?|park|hold|defer|file)|(?:lift|release|remove|drop|end|clear)\s+(?:(?:the|its|this|that)\s+)?hold)\b/gi;
+const WAITING = /\b(?:waits?|parks?|later|holds?|defers?|postpones?)\b|^\s*file\b|\bfile\s+(?:it|them|this|a|an|as|for)\b/i;
+const waits = (label: string): boolean => WAITING.test(label.replace(NOT_WAITING, " "));
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
 const isLeadOrBuilder = (a: string): boolean => a === "lead" || a === "builder" || a.startsWith("builder-");
 const isThinker = (a: string): boolean => a === "thinker" || a.startsWith("thinker-");
@@ -63,6 +68,7 @@ async function main(argv: string[]): Promise<number> {
   const CHOICES: { label: string; does: string }[] = [];
   let Q = "", SUG = "", WHY = "", OPTS = "";
   let FOLLOWS = "", BECAUSE = "", SEPARATE = false;
+  let BLOCKED_BY = ""; // advise-now: what stops the work now, the card's "Why not now"
   let ASKED = ""; // afk-quieter: the operator's request a plan decided while they are away was written for
   let AFK_RISK = "", RISK_WHY = ""; // afk-decide (conventions/afk.md): the asker's rating while the operator is away
   // --follows/--because/--separate, in either form: consumes the flag at the head of `rest`.
@@ -115,6 +121,7 @@ async function main(argv: string[]): Promise<number> {
         if (!(rest.length >= 5 && rest[1] !== "" && rest[3] !== "")) bad("--permission needs <tool> <helper-agent> <shown-text> <cwd>");
         PERMISSION = { picker_kind: "permission", tool: rest[1], agent: rest[2], shown: rest[3], cwd: rest[4] }; rest = rest.slice(5);
       }
+      else if (a === "--blocked-by") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--blocked-by needs one line: what stops the work now"); BLOCKED_BY = rest[1].replace(/\s+/g, " ").trim(); rest = rest.slice(2); }
       else if (THREAD_FLAGS.includes(a)) threadFlag();
       else if (a === "--afk-risk") { if (rest.length < 2) bad("--afk-risk needs low, medium or high"); AFK_RISK = rest[1]; rest = rest.slice(2); }
       else if (a === "--asked") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--asked needs the operator's request in one line"); ASKED = rest[1].replace(/\s+/g, " ").trim(); rest = rest.slice(2); }
@@ -363,6 +370,9 @@ async function main(argv: string[]): Promise<number> {
     refuse(`NOT decided — ${ID}: a plan approval is never low: rate it medium (after you reviewed your own plan once more) with --recommend approved, or high`);
   if (DECIDE && planApproval && SUG !== "approved")
     refuse(`NOT decided — ${ID}: a plan approval decided as medium takes the option \`approved\` (--recommend approved); anything else waits for the operator as high`);
+  // Advice to wait names what blocks the work. PR questions, plan approvals, mirrored pickers and the loop's own cards are left alone.
+  if (!BLOCKED_BY && !PR && !planApproval && !PICKER_TID && ASKER !== "loop" && ASKER !== "sweep" && waits(SUG))
+    refuse(`NOT on the board — you recommend "${SUG}", which waits, parks or files the work: recommend doing it now, or name what stops it now with --blocked-by "<another unit, PR, person or date it needs, or a size that needs its own plan>" ("not urgent" or "outside the first plan" is no blocker; conventions/escalation.md, "Advise now")`);
   if (DECIDE) return decide();
 
   // side-loop-host u8b: a side member's picker hook runs this on main (picker-hook-ts, a split call), where the
@@ -377,6 +387,7 @@ async function main(argv: string[]): Promise<number> {
   picker = { ...picker, ...threaded };
   if (planApproval) picker = { ...picker, plan_approval: true };
   if (AFK_RISK) picker = { ...picker, afk_risk: AFK_RISK, risk_why: RISK_WHY };
+  if (BLOCKED_BY) picker = { ...picker, why_not_now: BLOCKED_BY };
   {
     const rc = await ss([STATE, "enqueue-question", ID, ASKER, BLOCKING, Q, wt, SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(picker), PR, DOC_PATH]);
     if (rc !== 0) return rc; // wt: resolve clears its note
@@ -426,6 +437,7 @@ async function main(argv: string[]): Promise<number> {
     let extras: Record<string, any> = { afk_risk: AFK_RISK, risk_why: RISK_WHY, ...threaded };
     if (UNIT) extras = { ...extras, unit: UNIT };
     if (planApproval) extras = { ...extras, plan_approval: true };
+    if (BLOCKED_BY) extras = { ...extras, why_not_now: BLOCKED_BY };
     const dec = { risk: AFK_RISK, why: RISK_WHY, unit: UNIT, plan: DOC_PATH, asked: ASKED };
     const rc = await ss([STATE, "decide-question", ID, ASKER, BLOCKING, Q, "", SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(extras), "", DOC_PATH, JSON.stringify(dec)]);
     if (rc !== 0) return rc;

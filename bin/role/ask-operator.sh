@@ -4,6 +4,7 @@
 #   ask-operator.sh <state-file> <id> <asker> <blocking:true|false> --title "<~8 words>" --question "<markdown>" \
 #     --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<one line>" \
 #     [--follows <id> --because "<one line: what the operator said that moved it on>" | --separate]
+#     [--blocked-by "<what stops it now>"]
 #
 # The title is the board's one-line row; the board's overlay shows the question, each option with
 # what happens, and the recommended one pre-selected (plus a free-text answer).
@@ -11,6 +12,8 @@
 # bullets, then the ask in bold, a blank line between blocks (conventions/escalation.md). Over 300
 # characters with no line break prints a warning. An option label of one letter or digit is refused
 # (exit 2), except with --picker, whose labels mirror a live terminal picker.
+# --blocked-by: a recommended option that waits, parks or files work is refused (exit 1) without it; the
+# card shows it as "Why not now". PR questions, plan approvals, pickers and the loop's cards need none.
 # Old form, still accepted (agents on older prompts): … "<question>" "<suggestion>" "<why>" ["A|B|C"].
 # Every question carries the asker's suggested answer and why — required, so the operator can
 # accept in one step (/ds-q) instead of working it out from scratch.

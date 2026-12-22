@@ -589,5 +589,33 @@ DS_STATE_ROOT="$SRA" DS_MEMBER=proj/a/lead ask "$SA" k2 thinker "Pick a port" --
 DS_STATE_ROOT="$SRA" ask "$SA" k3 lead "Drop their ticket" --afk-risk high --risk-why "another team's ticket" >/dev/null; rc=$?
 eq "high goes on the board"                  "$rc:$(ids "$SA"):$(jq -r '.waiting_on_you[0].risk_why' "$SA")" "0:k3:another team's ticket"
 
+# advise-now: a recommended option that waits, parks or files work names what stops it now.
+SN="$SQD/c.json"
+# WA <recommended label> [extra flags]: an ordinary ask on a fresh state.
+WA() { local rec="$1"; shift; printf '{"status":"running","waiting_on_you":[]}' > "$SN"
+  "$A" "$SN" n1 thinker true --title "The small fix" --question "When?" --option "$rec" "x" --option "Do it now" "y" --recommend 1 --why w "$@" 2>&1; }
+for label in "File it" "File a follow-up" "Park it" "Wait for u2" "Do it later" "Hold the release" "Defer to the next plan" "Postpone"; do
+  out="$(WA "$label")"; rc=$?
+  eq "'$label' is refused without --blocked-by" "$rc:$(jq '.waiting_on_you | length' "$SN"):$(jq -r .status "$SN")" "1:0:running"
+done
+eq "..saying what to do" "$(printf '%s' "$out" | grep -c -e 'recommend doing it now, or name what stops it now with --blocked-by')" "1"
+"$A" "$SN" n1 thinker true "When?" "wait" "w" >/dev/null 2>&1; eq "the old form's waiting suggestion is refused too" "$?" "1"
+WA "Wait for u2" --blocked-by "  " >/dev/null; eq "an empty --blocked-by is refused" "$?" "2"
+WA "Wait for u2" --blocked-by "u2 rewrites the same file" >/dev/null; rc=$?
+eq "a named blocker is accepted and kept" "$rc:$(jq -r '.waiting_on_you[0].why_not_now' "$SN")" "0:u2 rewrites the same file"
+for label in "Do it now" "Fix now, don't wait" "Lift the hold" "Keep the file" "Use the latest" "Drop it"; do
+  WA "$label" >/dev/null; rc=$?
+  eq "'$label' needs no blocker" "$rc:$(jq -r '.waiting_on_you[0] | has("why_not_now")' "$SN")" "0:false"
+done
+printf '{"status":"running","waiting_on_you":[]}' > "$SN"
+"$A" "$SN" n2 thinker true --title t --question q --option "Wait" x --option "Do it now" y --recommend 2 --why w >/dev/null 2>&1; eq "a waiting option that is not recommended is fine" "$?" "0"
+"$A" "$SN" n3 loop false --title t2 --question q --option "Wait" x --option "Stop" y --recommend 1 --why w --separate >/dev/null 2>&1; eq "a card the loop raises needs no blocker" "$?" "0"
+S="$SQD/topic.json"; printf '{"status":"running","waiting_on_you":[]}' > "$S"
+"$A" "$S" plan-x thinker true --title "Approve plan?" --question "Approve?" --option "wait" "x" --option approve "y" --recommend 1 --why w --doc "$SQD/topic-x-plan.md" >/dev/null 2>&1
+eq "a plan approval needs no blocker" "$?" "0"
+printf '{"status":"running","waiting_on_you":[],"units":[{"slug":"u2","pr":2}]}' > "$SP"
+"$A" "$SP" pq9 thinker true --title T --question Q --option "Wait" a --option Beta b --recommend 1 --why w --pr 2 >/dev/null 2>&1
+eq "a PR question needs no blocker" "$?" "0"
+
 echo "ask-operator: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -23,7 +23,9 @@ Orca brief says — you stay running between turns and report through `ds` and `
      (`brainstorm_model:<own model>`; a Lavish mockup for a UI, saved in `state/<label>/pages/<topic>/` and opened with `lavish-axi <path>`; the worktree's `.lavish/` and `.scratch/` are lost on close), 2–4 options with a recommendation,
      then one blocking `direction-<short>` question.
    - **ask** — goal or done missing, or a product decision the operator owns hides in the work →
-     blocking `ask-operator.sh` questions, each with context and a recommendation.
+     blocking `ask-operator.sh` questions, each with context and a recommendation. Advise now, unless something blocks
+     it (`conventions/escalation.md`): a recommendation to wait, park or file needs `--blocked-by`. Good: "Wait for u2",
+     `--blocked-by "u2 rewrites the same file"`. Bad: "File it" because it is outside the first plan; recommend doing it now.
    - **investigate** — the framing asks why something happens or what something is → read-only
      findings doc, then a `direction-<short>` question (fix it? which part?). Method: `ce-explain`
      for a how/what question; `ce-debug` as a diagnosis-only request (it skips to Phase 4, so no
