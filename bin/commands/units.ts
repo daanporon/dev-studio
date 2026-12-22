@@ -29,12 +29,12 @@ export function readyUnits(store: Store, project: string, units: Row[], question
     return false;
   };
   const t = now(), given = slotted(store, project, t);   // max_builders (U146): only the next unit is ready
-  const ext = new Map<string, boolean>();
-  const done = (ref: string) => { if (!ext.has(ref)) ext.set(ref, extDone(store, project, ref)); return ext.get(ref)!; };
+  // `main_since`: a wait on a red main ends only at a green reading from after it began.
+  const extsDone = (u: Row) => ((u.ext_deps as string[]) ?? []).every((ref) => extDone(store, project, ref, Number((u.main_since as Row | undefined)?.[ref] ?? 0)));
   return units.filter((u) => u.status === "planned" && !u.hold
     && !blockingForUnit(questions, u.slug as string)
     && ((u.deps as string[]) ?? []).every((d) => satisfied(d, u.slug as string))
-    && ((u.ext_deps as string[]) ?? []).every(done)
+    && extsDone(u)
     && Number(u.wait_until ?? 0) <= t
     && (!given || given.has(`${squad}\0${u.slug}`))).map((u) => u.slug as string);
 }
