@@ -282,6 +282,10 @@ exhausted credits or a broken tool) goes through `ask-operator.sh`; then stop. N
 (a card note vanishes once seen and never reaches the board's **Needs you**), never an Orca gate (the
 board does not read them), and never a decision left only in your terminal.
 
+**Advise now, unless something blocks it** (`conventions/escalation.md`): recommend waiting, parking or filing only for a
+named blocker, given with `--blocked-by`. Good: "Wait for u2", `--blocked-by "u2 rewrites the same file"`. Bad:
+"File it" because it is not urgent; recommend doing it now.
+
 `~/.dev-studio/bin/role/ask-operator.sh <state> <id> lead true --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option "<label>" "<what happens>" --recommend <n> --why "<one line>"`
 
 - **How to write it:** `conventions/escalation.md`, "How to write the question". Markdown, blank line

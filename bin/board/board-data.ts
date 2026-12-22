@@ -2447,7 +2447,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       chat_label: typeof x.card_wt === "string" && x.card_wt ? String(x.asker ?? "the asker") : "the Lead",
       // titled: the asker wrote the one-line title; an older question gets its first sentence.
       title: permTitle(x) ?? x.title ?? shortTitle(String(x.question ?? ""), x), titled: !!x.title,
-      suggestion: x.suggestion ?? null, why: x.why ?? null, high_why: highWhy(x), options: arr(x.options),
+      suggestion: x.suggestion ?? null, why: x.why ?? null, high_why: highWhy(x), why_not_now: x.why_not_now ?? null, options: arr(x.options),
       choices: arr(x.choices).length ? arr(x.choices)
         : (arr(x.options).length ? arr(x.options) : x.suggestion ? [x.suggestion] : []).map((l) => ({ label: String(l), does: null })),
       since: x.since ?? null, age_min: ageMin(x.since),
@@ -3050,7 +3050,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       s.questions.map((q: any) => ({
         squad: s.topic, label: s.label, kind: q.blocking ? "blocking" : "question", id: q.id, since: q.since ?? null, from: q.asker, chat_wt: q.chat_wt ?? null, chat_label: q.chat_label ?? null,
         text: q.question, title: q.title, titled: q.titled, choices: q.choices,
-        suggestion: q.suggestion, why: q.why, high_why: q.high_why, options: q.options, age_min: q.age_min, command: null,
+        suggestion: q.suggestion, why: q.why, high_why: q.high_why, why_not_now: q.why_not_now, options: q.options, age_min: q.age_min, command: null,
         source: q.source ?? null, picker_answerable: q.picker_answerable ?? null, picker_refused: q.picker_refused ?? null, ...shownFields(q), pending: q.pending === true,
         pr: q.pr ?? null, repo_slug: s.repo_slug ?? null, follows: q.follows, thread: q.thread, discussed_at: q.discussed_at,
         plan_approval: q.plan_approval === true, doc: q.doc ?? null, plain: q.plain ?? null, plain_from: q.plain_from ?? null, facts: q.facts ?? null, revision: q.revision ?? null, changes: q.changes ?? null,
@@ -3445,6 +3445,7 @@ export function renderText(b: Board): string {
       o.push(`   ${q.blocking ? "‼ BLOCKING" : "❗"} ${q.asker}: ${text.length > 100 ? text.slice(0, 100) + "…" : text} (${ag}) — ${where}`);
       if (q.shown) o.push(...String(q.shown).split("\n").map((l) => `      │ ${l}`));
       if (q.high_why) o.push(`      rated high risk: ${q.high_why}`.replace(/[\t\n]/g, " "));
+      if (q.why_not_now) o.push(`      why not now: ${q.why_not_now}`.replace(/[\t\n]/g, " "));
       if (q.suggestion && q.source !== "picker") o.push(`      suggested: ${q.suggestion}${q.why ? " — " + q.why : ""}`.replace(/[\t\n]/g, " "));
     }
     for (const p of s.proposals) o.push(proposalLine(s.label, s.topic, p));
@@ -4338,6 +4339,7 @@ function chatQuestionsAll(db: Db, project: string, topic: string) {
       // The suggestion is redacted as the labels are, so the Question view can match it to its option.
       suggestion: x.suggestion == null ? null : redact(String(x.suggestion)), why: x.why == null ? null : redact(String(x.why)),
       high_why: highWhy(x) && redact(highWhy(x)!),
+      why_not_now: x.why_not_now ? redact(String(x.why_not_now)) : null,
       repo_slug: slug, plan_approval: isPlanApproval(x), doc: linkedDoc(db, project, x),
       ...(typeof x.shown === "string" ? redactDeep({ ...shownFields(x), asker: String(x.asker ?? "") }) : {}),
     })).sort((a: any, b: any) => (a.blocking ? 0 : 1) - (b.blocking ? 0 : 1) || String(a.since ?? "").localeCompare(String(b.since ?? "")));
