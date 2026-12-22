@@ -1,4 +1,4 @@
-// cardPlace (bin/board/card-place.ts): which Studio cards are Needs-you asks, loop notes, or held back.
+// cardPlace (bin/board/card-place.ts): which Studio cards are Needs-you asks, wait on a squad's row, are not shown or are held back.
 import { Glob } from "bun";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -35,14 +35,31 @@ describe("cardPlace", () => {
   ])("needs: %s", (_n, a) => expect(cardPlace(a, NOW)).toBe("needs"));
 
   test.each([
-    ["Red PR", { id: "loop-rca_wt-a", title: "sq · lead: Red PR still blocked" }],
-    ["Poke unanswered, other reason", { kind: "poke_unanswered", reason: "compact", id: "x", title: "sq · lead: Poke unanswered" }],
-    ["Poke unanswered, no reason", { kind: "poke_unanswered", id: "x", title: "sq · lead: Poke unanswered" }],
-    ["Merge card from a rate limit", { kind: "merge_card", id: "x", title: "Auto-merge not armed", text: "GraphQL: API rate limit already exceeded" }],
+    ["a card from before kinds that nothing tells", { id: "loop-rca_wt-a", title: "sq · lead: Red PR still blocked" }],
+    ["Poke unanswered with no squad", { kind: "poke_unanswered", id: "x", title: "sq · lead: Poke unanswered" }],
     ["Loop stalled", { id: "loop-stall-1", title: "Loop stalled" }],
-  ])("note: %s", (_n, a) => expect(cardPlace(a, NOW)).toBe("note"));
+    ["Stop command failed", { kind: "stop_failed", id: "x", title: "Stop command failed" }],
+    ["a squad kind with no squad", { kind: "pr_stale", id: "x", title: "Red PR still blocked", since: ago(1) }],
+  ])("needs, nothing to sit on: %s", (_n, a) => expect(cardPlace(a, NOW)).toBe("needs"));
 
-  test("a debrief card is needs whatever its id, however old (never a loop note)", () => {
+  test("a merge card from a rate limit is not shown", () => {
+    expect(cardPlace({ kind: "merge_card", id: "x", title: "Auto-merge not armed", text: "GraphQL: API rate limit already exceeded" }, NOW)).toBe("quiet");
+  });
+
+  const red = { kind: "pr_stale", id: "x", squad: "sq", title: "Red PR still blocked" };
+  test("a squad card waits lead_card_needs_h from its first raise, then is needs", () => {
+    expect(cardPlace({ ...red, since: ago(11 * 60) }, NOW)).toBe("squad");
+    expect(cardPlace({ ...red, since: ago(13 * 60) }, NOW)).toBe("needs");
+    expect(cardPlace({ ...red, since: ago(60), first_since: ago(13 * 60) }, NOW)).toBe("needs");
+    expect(cardPlace({ ...red, since: ago(1) }, NOW, 10, 240, 0)).toBe("needs");
+    expect(cardPlace({ ...red, since: ago(3 * 60) }, NOW, 10, 240, 2)).toBe("needs");
+  });
+  test("a squad card stays on a held squad's row, and is needs with no row", () => {
+    expect(cardPlace({ ...red, since: ago(13 * 60) }, NOW, 10, 240, 12, "held")).toBe("squad");
+    expect(cardPlace({ ...red, since: ago(1) }, NOW, 10, 240, 12, "none")).toBe("needs");
+  });
+
+  test("a debrief card is needs whatever its id, however old", () => {
     for (const a of [{ reason: "debrief-x", id: "loop-debrief-x-abc", title: "Debrief: x" }, { id: "sweep-debrief-x-1", title: "Debrief: x" },
       { id: "sweep-debrief-x-1", title: "Debrief: x", since: ago(7 * 24 * 60) }, { reason: "debrief-x", id: "loop-debrief-x-abc", since: ago(7 * 24 * 60) }])
       expect(cardPlace(a, NOW)).toBe("needs");
@@ -54,18 +71,18 @@ describe("cardPlace", () => {
     expect(debriefTopic({ id: "brief-2026-11-16" })).toBeNull();
   });
 
-  test("U9: a squad's request refusal is a note for refusal_needs_min, then needs; any other refusal is needs", () => {
+  test("U9: a squad's request refusal waits on the row for refusal_needs_min, then needs; any other refusal is needs", () => {
     const c = { kind: "loop_refusal", subject: "req:11246", squad: "sq", id: "x", title: "Loop action refused" };
-    expect(cardPlace({ ...c, since: ago(5) }, NOW, 10, 240)).toBe("note");
-    expect(cardPlace({ ...c, since: ago(239) }, NOW, 10, 240)).toBe("note");
+    expect(cardPlace({ ...c, since: ago(5) }, NOW, 10, 240)).toBe("squad");
+    expect(cardPlace({ ...c, since: ago(239) }, NOW, 10, 240)).toBe("squad");
     expect(cardPlace({ ...c, since: ago(241) }, NOW, 10, 240)).toBe("needs");
     expect(cardPlace({ ...c, subject: "start:sq", since: ago(5) }, NOW, 10, 240)).toBe("needs");
     expect(cardPlace({ ...c, squad: undefined, since: ago(5) }, NOW, 10, 240)).toBe("needs");
   });
 
-  test("U2: a stopped review of a squad unit is a note for refusal_needs_min, then needs; with no squad it is needs", () => {
+  test("U2: a stopped review of a squad unit waits on the row for refusal_needs_min, then needs; with no squad it is needs", () => {
     const c = { kind: "review_stopped", squad: "sq", id: "x", title: "Reviews stopped: sq U1" };
-    expect(cardPlace({ ...c, since: ago(5) }, NOW, 10, 240)).toBe("note");
+    expect(cardPlace({ ...c, since: ago(5) }, NOW, 10, 240)).toBe("squad");
     expect(cardPlace({ ...c, since: ago(241) }, NOW, 10, 240)).toBe("needs");
     expect(cardPlace({ ...c, squad: undefined, since: ago(5) }, NOW, 10, 240)).toBe("needs");
   });
@@ -79,17 +96,17 @@ describe("cardPlace", () => {
     expect(cardPlace({ id: "loop-studio.limit-z", title: "Studio out of credits", since: ago(3) }, NOW)).toBe("later");
   });
 
-  test("provider-billing-fallback U4: an account out of credits is Needs-you after the grace; the moved note is a note", () => {
+  test("provider-billing-fallback U4: an account out of credits is Needs-you after the grace; the moved card is not shown", () => {
     const card = { kind: "out_of_credits", id: "loop-credits.card_muse_default-k", title: "muse/default out of credits" };
     expect(cardPlace({ ...card, since: ago(3) }, NOW)).toBe("later");
     expect(cardPlace({ ...card, since: ago(10) }, NOW)).toBe("needs");
-    expect(cardPlace({ kind: "credits_moved", id: "loop-credits.moved_muse_default-k", title: "muse/default out of credits", since: ago(60) }, NOW)).toBe("note");
+    expect(cardPlace({ kind: "credits_moved", id: "loop-credits.moved_muse_default-k", title: "muse/default out of credits", since: ago(60) }, NOW)).toBe("quiet");
   });
 
-  test("claude-login-ended U3: a login-ended card is Needs-you at once; the moved note is a note", () => {
+  test("claude-login-ended U3: a login-ended card is Needs-you at once; the moved card is not shown", () => {
     const card = { kind: "login_ended", id: "loop-login.card_claude_x-k", title: "work: login ended" };
     expect(cardPlace({ ...card, since: ago(0) }, NOW)).toBe("needs");
-    expect(cardPlace({ kind: "login_moved", id: "loop-login.moved_claude_x-k", title: "claude/x login ended", since: ago(60) }, NOW)).toBe("note");
+    expect(cardPlace({ kind: "login_moved", id: "loop-login.moved_claude_x-k", title: "claude/x login ended", since: ago(60) }, NOW)).toBe("quiet");
   });
 
   test("studio.ctx and Restart failed never wait", () => {
@@ -122,24 +139,23 @@ describe("loopnotes U3: cards that need a person", () => {
       expect(cardPlace({ ...c, since: new Date((NOW - 3600) * 1000).toISOString() }, NOW)).toBe("needs");
     }
   });
-  test("an unrelated title is still a note", () => {
-    expect(cardPlace({ id: "sweep-other-1", title: "Something else", since: new Date((NOW - 3600) * 1000).toISOString() }, NOW)).toBe("note");
+  test("an unrelated title is needs at once", () => {
+    expect(cardPlace({ id: "sweep-other-1", title: "Something else", since: new Date((NOW - 60) * 1000).toISOString() }, NOW)).toBe("needs");
   });
 });
 
-// card places U2: where every kind goes. `note` = shown as a loop note for now (`squad` and `quiet` kinds).
-const PLACES: Record<"needs" | "squad" | "quiet" | "note", string[]> = {
+// Where every kind goes.
+const PLACES: Record<"needs" | "squad" | "quiet", string[]> = {
   needs: ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "pr_read_failing", "ticket_watch_failed", "start_failed",
     "agent_busy", "start_stuck", "start_blocked", "host_tidy", "settings_file", "restart_by_hand", "send_failed", "message_undelivered",
     "action_unhandled", "pr_answer_empty", "pr_human_gates", "leftover_stuck", "merge_card", "out_of_credits", "login_ended", "agent_broken",
     "agent_unknown", "agent_rebroke", "studio_limited", "studio_context", "studio_adopt", "studio_start", "studio_move_up",
     "studio_move_backend", "restart_failed", "lifecycle_failed", "cancel_failed", "account_skills", "questions_dropped", "debrief",
     "archive_slow", "permission_prompt", "dialog_held", "self-review", "reset_expiring", "runaway_unit", "runaway_pause",
-    "ext_dep_missing", "main_red", "disk_low", "ticks_slow", "feedback_words", "review_stopped", "loop_refusal"],
+    "ext_dep_missing", "main_red", "disk_low", "ticks_slow", "feedback_words", "review_stopped", "loop_refusal", "stop_failed"],
   squad: ["pr_stale", "msg_unanswered", "merge_waits_lead", "work_left", "plan_unapproved", "old_pr_open", "stop_ignored", "rebind_failed",
     "rebind_settle_failed", "run_mail_stuck", "stray_terminal", "duplicate_agent", "poke_not_taken", "poke_unanswered", "nest_drift", "tracker"],
   quiet: ["credits_moved", "login_moved", "gh_cache_cleared"],
-  note: ["stop_failed"],
 };
 const HEALS = ["out_of_credits", "agent_broken", "agent_unknown", "agent_rebroke", "pr_read_failing", "ticket_watch_failed", "start_failed",
   "send_failed", "merge_card", "studio_limited", "studio_adopt", "lifecycle_failed"];
@@ -156,7 +172,8 @@ describe("U2: the table of card kinds", () => {
   test.each(rows)("%s is %s", (kind, place) => {
     const card = { kind, id: "x", title: "t", squad: "sq" };
     expect(CARD_KINDS[kind]?.place).toBe(place);
-    expect(cardPlace({ ...card, since: ago(500) }, NOW)).toBe(place === "needs" ? "needs" : "note");
+    expect(cardPlace({ ...card, since: ago(500) }, NOW)).toBe(place);
+    if (place === "squad") expect(cardPlace({ ...card, since: ago(13 * 60) }, NOW)).toBe("needs");
     if (place === "needs") expect(cardPlace({ ...card, squad: undefined, since: ago(5) }, NOW)).toBe(HEALS.includes(kind) ? "later" : "needs");
     expect(!!CARD_KINDS[kind]?.stays).toBe(STAYS.includes(kind));
   });
@@ -206,6 +223,36 @@ describe("U2: age does not end a card that stays", () => {
       s.db.run("INSERT INTO observed_alerts (project, id, doc, observed_at) VALUES ('p', ?, ?, ?)",
         [a.id, JSON.stringify({ ...a, asker: "sweep", title: "t", since: ago(25 * 60) }), NOW]);
     expect(dropAlerts({ store: s, project: "p", now: NOW } as never).map((a) => (a.payload as { id: string }).id)).toEqual(["brief-2026-11-12"]);
+  });
+
+  const fixture = (card: Record<string, unknown>, status = "in-progress") => {
+    const d = mkdtempSync(join(tmpdir(), "zzloop-"));
+    temps.push(d);
+    const s = open(d);
+    stores.push(s);
+    s.upsert("squads", { project: "p", topic: "sq" }, { status, doc: {}, observed_at: NOW, updated_at: NOW });
+    s.db.run("INSERT INTO observed_alerts (project, id, doc, observed_at) VALUES ('p', 'c', ?, ?)",
+      [JSON.stringify({ id: "c", asker: "sweep", title: "t", squad: "sq", ...card }), NOW]);
+    return s;
+  };
+  const ended = (s: Store, hours: number) => dropAlerts({ store: s, project: "p", now: NOW + hours * 3600 } as never).length;
+
+  test("a squad card's day starts when it moves to Needs-you, counted from its first raise", () => {
+    const s = fixture({ kind: "pr_stale", since: ago(0), first_since: ago(0) });
+    expect(ended(s, 35)).toBe(0);
+    expect(ended(s, 36)).toBe(1);
+  });
+  test("a squad card's day does not run while its squad is on hold", () => {
+    const s = fixture({ kind: "pr_stale", since: ago(48 * 60) }, "on-hold");
+    expect(ended(s, 0)).toBe(0);
+    s.db.run("UPDATE squads SET status = 'in-progress' WHERE topic = 'sq'");
+    expect(ended(s, 23)).toBe(0);
+    expect(ended(s, 24)).toBe(1);
+  });
+  test("a Rebind failed card is there at 25 hours and gone a day after it moved", () => {
+    const s = fixture({ kind: "rebind_failed", since: ago(0) });
+    expect(ended(s, 25)).toBe(0);
+    expect(ended(s, 36)).toBe(1);
   });
 
   test("the card for a merge that waits on the Lead still goes once its PR merged", () => {

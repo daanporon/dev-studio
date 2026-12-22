@@ -37,7 +37,7 @@ test("a text with no list leads with its first sentence and keeps the whole text
 
 const item = (over: any) => ({ squad: "_studio", label: "fixture", kind: "studio", card_squad: null, id: "a1", title: TITLE, titled: true, text: DISK, choices: [], options: [], act: null, age_min: 3, about: null, from: null, why: "free 8% < 15%", alert: alertView(DISK, TITLE), ...over });
 const rig = async (rows: any[]) => {
-  const r = await mount({ ...board, needs_you: rows, loop_notes: [] }, false);
+  const r = await mount({ ...board, needs_you: rows }, false);
   const w = r.window, doc = w.document, posts: any[] = [], copied: string[] = [];
   w.fetch = async (url: string, init?: any) => {
     if (init && init.body && /^api\/(answer|request)$/.test(String(url))) posts.push({ url: String(url), ...JSON.parse(init.body) });

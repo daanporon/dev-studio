@@ -118,7 +118,7 @@ describe("credits card (provider-billing-fallback U4)", () => {
     expect(await tick(s, T + 120, WAIT)).toEqual([]);
   });
 
-  test("every member moved off: one loop note naming where, cleared when the hold ends", async () => {
+  test("every member moved off: one quiet card naming where, cleared when the hold ends", async () => {
     const s = imported();
     muse(s, BUILDER, SCREEN);
     expect(await tick(s, T, OTHER)).toEqual([]);

@@ -687,7 +687,7 @@ test("an old-id and a new-id Debrief card both show in Needs you, with linked PR
     title: "Debrief: " + topic, titled: true, text: `1. Set out to do ${topic}.\n2. Shipped #123 and #45.`, choices: [], options: ["Mark read"], act: null, age_min: 3000, about: null, repo_slug: "o/r", ...extra });
   const oldC = mk("loop-debrief-oldy-1uy1p7zj2un2e", "oldy"), newC = mk("sweep-debrief-newy-1", "newy");
   const archived = { topic: "newy", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], plans: [], lavish: [], debrief: "NEWY-ARCHIVED-BODY" };
-  const r = await mount({ ...board, needs_you: [oldC, newC], loop_notes: [], archived: [archived] }, false);
+  const r = await mount({ ...board, needs_you: [oldC, newC], archived: [archived] }, false);
   const w = r.window, doc = w.document, posts: any[] = [];
   w.fetch = async (url: string, init?: any) => {
     if (String(url) === "api/answer") posts.push(JSON.parse(init.body));
@@ -700,7 +700,7 @@ test("an old-id and a new-id Debrief card both show in Needs you, with linked PR
     expect(notes.map((n) => n.querySelector(".sq").textContent)).toEqual([expect.stringContaining("Debrief · oldy"), expect.stringContaining("Debrief · newy")]);
     expect(notes[0].querySelectorAll('a[href="https://github.com/o/r/pull/123"]').length).toBe(1);
     expect(notes[0].querySelector(".lndet.dbr")).not.toBeNull();
-    expect(doc.querySelectorAll(".lnnote").length).toBe(0);
+    expect(doc.querySelectorAll(".sqcard").length).toBe(0);
     notes[1].querySelector('[data-ev="open-debrief"]').dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     await wait(100);
     expect(doc.body.textContent).toContain("NEWY-ARCHIVED-BODY");

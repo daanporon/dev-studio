@@ -2964,7 +2964,11 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     };
   }) : [];
   const spendCards = new Map<string, SpendCard>(); // by `<project>/<card id>`
-  const allAlerts = (db ? labels.flatMap((l) => db.all("SELECT doc FROM observed_alerts WHERE project = ? ORDER BY rowid", l).map((r) => {
+  const allAlerts = (db ? labels.flatMap((l) => {
+    // The squads with a row on this project's board, for the cards that wait on a Lead.
+    const statuses = new Map(db.all("SELECT topic, status FROM squads WHERE project = ? AND COALESCE(status, '') != 'closed' AND doc IS NOT NULL", l).map((r) => [String(r.topic), r.status]));
+    const limits = { graceMin: dsLimit(db, l, "needs_grace_min"), refusalMin: dsLimit(db, l, "refusal_needs_min"), leadH: dsLimit(db, l, "lead_card_needs_h") };
+    return db.all("SELECT doc FROM observed_alerts WHERE project = ? ORDER BY rowid", l).map((r) => {
     const x = parse(r.doc) ?? {};
     const text = String(x.question ?? x.text ?? "");
     // A debrief card's repo is its archived squad's (resolved like a live squad's), before the project's.
@@ -2974,6 +2978,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     const acts = alertActs(x);
     const sc = spendCard(x);
     if (sc) spendCards.set(`${l}/${x.id}`, sc);
+    const { place, had_min, left_min } = placeAlert({ ...x, text }, NOW(), limits, statuses);
     return {
       debrief: dTopic, repo_slug: aslug, pr: cardPr(db, l, x.ref, aslug), act: cardAct(x.act),
       project: l, id: x.id ?? null, from: typeof x.asker === "string" && x.asker !== "sweep" ? x.asker : null, text, title: x.title ?? shortTitle(text, x),
@@ -2985,12 +2990,13 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       // the answer acts (2+ options, or the card's `acts_on_answer` marker); a lone option is shown as `when`.
       ...alertAnswers(x),
       suggestion: acts ? (x.suggestion ?? null) : null, why: x.why ?? null, options: arr(x.options),
-      age_min: ageMin(x.since),
-      place: placeAlert({ ...x, text }, NOW(), db ? dsLimit(db, l, "needs_grace_min") : null, db ? dsLimit(db, l, "refusal_needs_min") : null),
+      // A card on a squad's row is as old as its first raise, which its Lead's time counts from.
+      age_min: ageMin(place === "squad" ? x.first_since ?? x.since : x.since),
+      place, had_min, left_min,
     };
-  })) : []).concat(githubCards, hostCards, behindCards).filter((a) => a.id).sort((a, b) => (b.age_min ?? 0) - (a.age_min ?? 0));
-  // U1: only the asks are Needs-you. The rest are loop notes (newest first), also on their squad's row;
-  // a card still in its grace period is held back until it has lasted.
+  }); }) : []).concat(githubCards, hostCards, behindCards).filter((a) => a.id).sort((a, b) => (b.age_min ?? 0) - (a.age_min ?? 0));
+  // Only the asks are Needs-you. A card that waits on its Lead is on its squad's row; a `quiet` one is not shown,
+  // and a card still in its grace period is held back until it has lasted.
   const studioAlerts = allAlerts.filter((a) => a.place === "needs");
   // U287: one card per PR: a Lead's copy of a merge card goes when the Studio's card names the same PR.
   const studioMergePrs = new Set(studioAlerts.filter((a) => a.card === "merge_card" && a.pr).map((a) => `${a.project}:${a.pr!.num}`));
@@ -3005,9 +3011,8 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     title: `${s.topic} is done — try it out, then Close squad${dTail}`, titled: true,
     text: `${s.topic} is done — try it out, then Close squad${dTail}`, choices: [], suggestion: null, why: null, options: [], age_min: null, command: null,
   }; });
-  const loopNotes = allAlerts.filter((a) => a.place === "note").sort((a, b) => (a.age_min ?? 0) - (b.age_min ?? 0))
-;
-  for (const s of squads) s.notes = loopNotes.filter((n) => n.project === s.label && n.squad === s.topic);
+  const squadCards = allAlerts.filter((a) => a.place === "squad").sort((a, b) => (b.age_min ?? 0) - (a.age_min ?? 0));
+  for (const s of squads) s.cards = squadCards.filter((n) => n.project === s.label && n.squad === s.topic);
   // `stall`: 3+ running Leads' activity went stale within ~2 minutes of each other — that's
   // the watcher/session host stopping, not N separate squads.
   const stale = squads.filter((s) => s.lead.verdict === "not responding" && s.lead.since_s != null).map((s) => s.lead.since_s as number);
@@ -3069,13 +3074,12 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     studio_alerts: alertsNow,
     project_proposals: projectProposals,
     studio: db ? labels.flatMap((l) => studioOf(db, l, accts) ?? []) : [],
-    loop_notes: loopNotes,
     // U24: every open squad / role / project override (the squad card and the Settings tab list them, each with Clear).
     overrides: db ? broaderOverrides(db) : [],
     // The inbox: every question from squads that aren't suspended or on hold, and every proposed squad of a
     // listed squad: blocking first, then approvals, then questions, oldest first; each carries the command to copy.
     needs_you: [...studioAlerts.map((a) => ({
-      squad: "_studio", label: a.project, kind: "studio", card_squad: a.squad, repo_slug: a.repo_slug, pr: a.pr, act: a.act, card: a.card, reason: a.reason, debrief: a.debrief ?? null, about: a.squad ? [a.squad, a.unit].filter(Boolean).join(" ") : null, ...(a.card === "host-join" || a.card === "host-update" ? { host: (a as any).host, fingerprint: (a as any).fingerprint, ...(a.card === "host-join" ? { main_fingerprint: (a as any).main_fingerprint } : {}) } : {}), id: a.id, from: a.from, text: a.text, title: a.title, titled: true, chat_wt: a.chat_wt, chat_label: a.chat_label,
+      squad: "_studio", label: a.project, kind: "studio", card_squad: a.squad, ...((a as any).had_min ? { lead_had_min: (a as any).had_min } : {}), repo_slug: a.repo_slug, pr: a.pr, act: a.act, card: a.card, reason: a.reason, debrief: a.debrief ?? null, about: a.squad ? [a.squad, a.unit].filter(Boolean).join(" ") : null, ...(a.card === "host-join" || a.card === "host-update" ? { host: (a as any).host, fingerprint: (a as any).fingerprint, ...(a.card === "host-join" ? { main_fingerprint: (a as any).main_fingerprint } : {}) } : {}), id: a.id, from: a.from, text: a.text, title: a.title, titled: true, chat_wt: a.chat_wt, chat_label: a.chat_label,
       choices: a.choices, when: a.when, acts_on_answer: a.acts_on_answer, suggestion: a.suggestion, why: a.why, options: a.options, age_min: a.age_min, command: null, alert: alertView(a.text, a.title),
     })), ...[...active.flatMap((s) =>
       s.questions.map((q: any) => ({
@@ -3589,9 +3593,9 @@ export const LIMIT_GROUPS: (LimitMatch & { slug: string; subs?: LimitMatch[] })[
   ] },
   { name: "PRs & merging", slug: "prs", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "merge_ready_repoke_min", "thinker_threads", "thinker_rule_min"] },
   { name: "Review", slug: "review", prefixes: ["review_"] },
-  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "web_terminal", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"], subs: [
+  { name: "Board & machine", slug: "board", keys: ["link_listen", "board_https", "web_terminal", "host_grace_min", "ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "update_run_max_min", "board_stale_ticks", "flow_stuck_floor_min", "flow_quiet_min", "needs_grace_min", "refusal_needs_min", "lead_card_needs_h", "loop_stall_banner_n", "loop_stall_banner_min", "tick_alarm_ms", "tick_alarm_windows", "expose_down_min", "expose_stop_s", "expose_warn_min"], prefixes: ["machine_", "link_"], subs: [
     { name: "Tickets", prefixes: ["ticket_", "tracker"] },
-    { name: "Board warnings", keys: ["board_stale_ticks", "refusal_needs_min", "needs_grace_min"], prefixes: ["flow_", "loop_stall_", "tick_alarm_"] },
+    { name: "Board warnings", keys: ["board_stale_ticks", "refusal_needs_min", "needs_grace_min", "lead_card_needs_h"], prefixes: ["flow_", "loop_stall_", "tick_alarm_"] },
     { name: "Machine thresholds", prefixes: ["machine_"] },
     { name: "Exposed links & updates", keys: ["update_run_max_min"], prefixes: ["expose_"] },
     { name: "Remote access & side hosts", keys: ["board_https", "web_terminal", "host_grace_min"], prefixes: ["link_"] },

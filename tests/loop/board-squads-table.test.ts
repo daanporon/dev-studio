@@ -11,7 +11,7 @@ const empty = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.jso
 const page = readFileSync(join(ROOT, "web/board.html"), "utf8");
 const squad = (topic: string, over: any = {}) => ({ label: "fixture", topic, status: "running", display_status: "implementing", topic_plan: null, plans: [], members: [], units: [], ...over });
 const archived = { label: "fixture", topic: "old", framing: "an old one", progress: { total: 1, done: 1 }, prs: [], plans: [], closed_at: "2026-01-02T00:00:00Z" };
-const board = (squads: any[], over: any = {}) => ({ ...empty, project: "fixture", project_controls: true, projects: [{ label: "fixture" }], squads, archived: [archived], needs_you: [], loop_notes: [], ...over });
+const board = (squads: any[], over: any = {}) => ({ ...empty, project: "fixture", project_controls: true, projects: [{ label: "fixture" }], squads, archived: [archived], needs_you: [], ...over });
 const wait = (ms = 60) => new Promise((x) => setTimeout(x, ms));
 
 async function open(b: any) {

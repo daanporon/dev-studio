@@ -10,7 +10,7 @@ const empty = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.jso
 const squad = (topic: string, status: string) => ({ label: "fixture", topic, status, display_status: status, topic_plan: null, plans: [], members: [], units: [] });
 const item = { squad: "asking", label: "fixture", kind: "question", card_squad: null, id: "q1", title: "T", titled: true, text: "T", choices: [], options: [], act: null, age_min: 3, about: null, from: "lead" };
 const board = (project: string, needs: any[]) => ({ ...empty, project, new_answers: 1, projects: [{ label: "fixture" }],
-  header: { ...empty.header, needs: needs.length, blocking: 0, quiet: 1 }, needs_you: needs, loop_notes: [],
+  header: { ...empty.header, needs: needs.length, blocking: 0, quiet: 1 }, needs_you: needs,
   squads: [squad("asking", "waiting-on-you"), squad("busy", "running")] });
 const wait = (ms: number) => new Promise((x) => setTimeout(x, ms));
 

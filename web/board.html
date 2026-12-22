@@ -1035,10 +1035,6 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .qnote .lndet.dbr{white-space:pre-line}
 .qnote.sent .l2{color:var(--mut)}
 .qnote .ok{color:var(--green);font:12px var(--mono)}
-.lnrow{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--line);cursor:pointer;font-size:12.5px;color:var(--mut)}
-.lnrow:hover{background:var(--panel2)}
-.lnrow .sp{flex:1}
-.lnrow .hint{color:var(--mut);font-size:12px}
 /* ===== Alerts: system alerts ===== */
 .al{min-width:0;overflow-wrap:anywhere}
 .al-lead{font-size:13px;margin-top:3px}
@@ -1063,16 +1059,15 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .qnote .l1>.sq{flex:1 1 0;min-width:0;display:flex;white-space:nowrap}
 .qnote .sqn{min-width:0;overflow:hidden;text-overflow:ellipsis} .qnote .sqx{flex:none}
 .qnote .l1>.qpr,.qnote .l1>button{order:3;flex:0 0 auto} .qnote .qpr .prchip{margin-left:0} .qnote>.prop-why{order:4}
-.lnrow{flex-wrap:wrap;gap:4px 10px} .lnrow>span:first-child{order:1;white-space:nowrap} .lnrow>.sp{order:1} .lnrow>select,.lnrow>button{order:2} .lnrow>.hint{order:3;flex:1 1 100%}
 }
 /* ===== Alerts: line notes ===== */
-.lnnote{padding:8px 14px 8px 34px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut)}
-.lnnote .l1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.lnnote .sp{flex:1}
-.lnnote .sq{font:12px var(--mono)}
-.lnnote .l2{color:var(--text,inherit);margin-top:3px}
-.lnnote .lndet{font-size:12px;white-space:normal;overflow-wrap:anywhere;margin-top:2px}
-.sqnotes{margin-left:6px;font:11px var(--mono);color:var(--mut);border:1px solid var(--line);border-radius:9px;padding:0 6px;cursor:pointer}
+.sqcard{padding:8px 0;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut)}
+.sqcard .l1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sqcard .sp{flex:1}
+.sqcard .sq{font:12px var(--mono)}
+.sqcard .l2{color:var(--text,inherit);margin-top:3px}
+.sqcard .lndet,.sqcard .moves{font-size:12px;white-space:normal;overflow-wrap:anywhere;margin-top:2px}
+.sqcards{margin-left:6px;font:11px var(--mono);color:var(--mut);border:1px solid var(--line);border-radius:9px;padding:0 6px;cursor:pointer}
 .box .qrow{grid-template-columns:96px minmax(0,1fr) 80px 48px;padding:9px 4px}
 .box .qrow.pa{grid-template-columns:minmax(0,2fr) minmax(0,1fr) auto}
 .qrow.pa:focus-visible{outline:2px solid var(--amber);outline-offset:-2px}
@@ -1091,7 +1086,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .tab.on{background:#283040;border-color:#3a4458;color:var(--fg)}
 .tab.blk{color:var(--red)}
 .tab.on.blk{color:#ff7b72}
-.docs .plan:focus-visible,.qrow[role=button]:not(.pa):focus-visible,.qnote[role=button]:focus-visible,.brief-nav button:focus-visible,.lnrow:focus-visible,.sqnotes:focus-visible,.c-open[role=button]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.docs .plan:focus-visible,.qrow[role=button]:not(.pa):focus-visible,.qnote[role=button]:focus-visible,.brief-nav button:focus-visible,.sqcards:focus-visible,.c-open[role=button]:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
 .tab.done{color:var(--green)}
 .qbody{padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:12px}
 .qbody .top{display:flex;align-items:center;gap:8px;font:12px var(--mono);color:var(--mut)}
@@ -4876,11 +4871,11 @@ const discussedQ = new Map();
 const discussKey = (project, topic, id) => project + "/" + topic + "/" + id;
 // The done-squad and morning-brief rows an AFK project keeps in its away list instead of Needs you.
 const awayCards = (data) => (data.away || []).flatMap((a) => a.cards || []);
-const pruneSent = (data) => { // drop the marks of askings no longer on the board (Needs-you, away lists and loop notes)
+const pruneSent = (data) => { // drop the marks of askings no longer on the board (Needs-you, away lists and squad rows)
   const rows0 = [...(data.needs_you || []), ...awayCards(data)];
   // U5: a safety-check card whose press was refused is live again, terminal-only: its mark goes, so nothing says "pressed".
   const live = new Set([...rows0.filter((n) => !(n.source === "picker" && n.picker_kind === "permission" && n.picker_answerable !== true)).map(akey),
-    ...(data.loop_notes || []).map((n) => n.project + "/_studio/" + n.id)]);
+    ...(data.squads || []).flatMap((q) => q.cards || []).map((n) => n.project + "/_studio/" + n.id)]);
   for (const k of [...sentQ.keys()]) if (!live.has(k)) sentQ.delete(k);
   const listed = new Set(rows0.map(akey));
   for (const k of [...pressedQ]) if (!listed.has(k)) pressedQ.delete(k);
@@ -4965,8 +4960,8 @@ async function sendAnswer(label, topic, id, answer, since) {
   await post("api/answer", { project: label, topic, id, answer, ...(since ? { since } : {}) });
   const at = hhmmss(new Date()).slice(0, 5); sentQ.set(askingKey(label + "/" + topic + "/" + id, since), at); return at;
 }
-// U6: Dismiss all handles each note on its own. A 409 (the note is not open, or already dismissed) counts as
-// dismissed: it is marked in sentQ so it hides, and the rest go on. Any other error is counted for one toast.
+// Each card is dismissed on its own. A 409 (the card is not open, or already dismissed) counts as dismissed: it
+// is marked in sentQ so it hides, and the rest go on. Any other error is counted for one toast.
 async function dismissEach(list, send = sendAnswer) {
   let failed = 0, last = "";
   for (const n of list) {
@@ -4978,7 +4973,7 @@ async function dismissEach(list, send = sendAnswer) {
   }
   return { failed, last };
 }
-// A note's title as the card text has it: "<squad> · <role>: <title>"; the squad and role show on line 1, so strip them.
+// A card's title as the card text has it: "<squad> · <role>: <title>"; the squad and role show on line 1, so strip them.
 const noteSplit = (n) => { const m = String(n.title || "").match(/^(?:(.+?) · )?(?:([a-z-]+): )?([\s\S]*)$/); return { role: m && m[2] || "", title: m ? m[3] : n.title }; };
 const noteTitle = (n) => noteSplit(n).title;
 // True when a Needs-you row's title already shows its text. An untitled question's title is cut from its text the way
@@ -5006,36 +5001,30 @@ function openBriefs() {
 function openEvents(o) {
   window.dispatchEvent(new CustomEvent("ds-evlog", { detail: o || {} }));
 }
-// U1: Studio cards that are loop status, not asks: a closed toggle row at the bottom of Needs-you.
-function LoopNotes({ notes, open, setOpen, sq, setSq, toast, onShow }) {
-  const [busy, setBusy] = useState(false);
+// The cards that wait on this squad's Lead, in the squad's opened row: each moves to Needs-you when its time is up.
+function LeadCards({ s, toast }) {
+  const [busy, setBusy] = useState(null);
   const [, bump] = useState(0);
-  const squads = [...new Set(notes.map((n) => n.squad).filter(Boolean))].sort();
-  const shown = notes.filter((n) => !sentQ.has(n.project + "/_studio/" + n.id) && (sq === "all" || n.squad === sq));
-  if (notes.length === 0) return null;
-  const dismiss = async (list) => {
-    setBusy(true);
+  const cards = (s.cards || []).filter((n) => !sentQ.has(n.project + "/_studio/" + n.id));
+  if (cards.length === 0) return null;
+  const dismiss = async (n) => {
+    setBusy(n.id);
     try {
-      const r = await dismissEach(list);
+      const r = await dismissEach([n]);
       bump((x) => x + 1);
-      if (r.failed) toast(r.failed + " not dismissed: " + r.last);
-    } finally { setBusy(false); }
+      if (r.failed) toast("not dismissed: " + r.last);
+    } finally { setBusy(null); }
   };
-  return html`<div class="lnbox">
-    <div class="lnrow" role="button" tabIndex="0" aria-expanded=${open} onKeyDown=${rowKey} onClick=${() => setOpen(!open)}><span>${open ? "▾" : "▸"} ${notes.length} loop note${notes.length === 1 ? "" : "s"}</span>
-      <span class="hint">things the loop is watching; most clear themselves, the rest after a day</span><span class="sp"></span>
-      ${open && squads.length > 1 && html`<select class="sm" value=${sq} onClick=${(e) => e.stopPropagation()} onChange=${(e) => setSq(e.target.value)}>
-        <option value="all">all squads</option>${squads.map((s) => html`<option key=${s} value=${s}>${s}</option>`)}</select>`}
-      ${open && html`<button class="btn sm" disabled=${busy || shown.length === 0} onClick=${(e) => { e.stopPropagation(); dismiss(shown); }}>Dismiss all</button>`}</div>
-    ${open && shown.map((n) => html`<div key=${nkey(n)} class="lnnote">
-      <div class="l1"><span class="sq">${n.squad || "Studio"}${noteRole(n) ? " · " + noteRole(n) : ""} · ${fmtAge(n.age_min)}</span><span class="sp"></span>
+  return html`<div class="box sqcardbox" id=${"sqc-" + s.label + "/" + s.topic}><h3>With its Lead <span>no answer needed from you</span></h3>
+    ${cards.map((n) => html`<div key=${nkey(n)} class="sqcard">
+      <div class="l1"><span class="sq">${noteRole(n) ? noteRole(n) + " · " : ""}${fmtAge(n.age_min)}</span><span class="sp"></span>
         <${QPr} pr=${n.pr} />
-        ${n.squad && onShow && html`<button class="btn sm" onClick=${() => onShow(n.project, n.squad)}>Show squad</button>`}
         ${n.act && html`<${ActBtn} n=${n} toast=${toast} />`}
-        <button class="btn sm" disabled=${busy} onClick=${() => dismiss([n])}>Dismiss</button></div>
+        <button class="btn sm" disabled=${busy === n.id} onClick=${() => dismiss(n)}>Dismiss</button></div>
       <div class="l2">${linkedQ(noteTitle(n), n.repo_slug)}</div>
       ${n.text && n.text !== n.title && n.text !== noteTitle(n) && html`<div class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}</div>`}
       ${n.why && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}
+      <div class="moves">${n.left_min == null ? "stays here while the squad is suspended or on hold" : "moves to Needs you in " + fmtAge(n.left_min)}</div>
     </div>`)}
   </div>`;
 }
@@ -7982,6 +7971,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
       <${PauseInfo} pause=${s.pause} prerequisites=${prerequisites} />
       <${ExposedList} items=${s.exposed} id=${"sqx-" + s.label + "/" + s.topic} />
       ${(s.questions || []).length > 0 && html`<div class="box"><h3>Questions <span>click one to answer</span></h3><${QuestionRows} s=${s} setAsk=${setAsk} askKeys=${askKeys} /></div>`}
+      <${LeadCards} s=${s} toast=${toast} />
       ${s.override && html`<div class="box sqpin"><h3>Pinned for the squad <span>until cleared or the squad closes</span></h3><div><span class="badge pin">⚑ ${[[s.override.model, s.override.effort].filter(Boolean).join(" "), s.override.account ? "@" + acctEmail(s.override.account) : s.override.plan].filter(Boolean).join(" · ")}</span> <button class="btn sm ovr-clear" title="Clear the squad's pin: its next picks are automatic again" onClick=${() => override(s, { wt: null }, { scope: "squad", clear: true }, toast)}>Clear</button></div></div>`}
       ${(s.members || []).length > 0 && html`<div class=${"box crew" + (s.members.some((m) => m.override) ? " pinned" : "")}><h3 title=${s.limits ? "context amber from " + fmtTok(s.limits.context_warn) + ", red from " + fmtTok(s.limits.context_compact) + " (/ds-limits)" : ""}>Crew <span>context now</span></h3>
         <div class="m head"><span></span><span>Role</span><span>Phase</span><span class="num">Context</span><span>State</span><span>Model · Effort @ Account</span><span>Machine</span><span class="num">Spent 7d</span><span></span></div>
@@ -9834,8 +9824,6 @@ function App() {
   useEffect(() => { const k = (e) => { if (e.key === "Escape") setPlan(null); }; addEventListener("keydown", k); return () => removeEventListener("keydown", k); }, []);
 
   const [, qbump] = useState(0); // re-render after a Needs-you row's own button answers it
-  const [notesOpen, setNotesOpen] = useState(() => lstore.get("b:notes", false) === true);
-  const [notesSq, setNotesSq] = useState(() => { const v = lstore.get("b:notes-sq", "all"); return typeof v === "string" ? v : "all"; });
   const squads = (data && data.squads) || [];
   const st = useMemo(() => new Map(squads.map((s) => [s.label + "/" + s.topic, stats(s, data.flow)])), [data]);
   const shine = useMoments(data, st, err);
@@ -10051,7 +10039,7 @@ function App() {
     ${data.live_waiting.length > 0 && html`<div class="live-list">Waiting for input, not yet enqueued (poke the Lead): ${data.live_waiting.join(", ")}</div>`}
 
     ${sky && html`<${SkyLine} hour=${new Date().getHours()} />`}
-    ${(needsShown.length + awayRows.length > 0 || ((data.loop_notes || []).length > 0 && !sky)) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest" + (needsShown.some((n) => n.proposal || (n.choices || []).length || (n.squad !== "_studio" && n.kind !== "done" && n.kind !== "held")) ? " — click one to answer" : "") : "nothing needs you"}</small></h2>`}
+    ${(needsShown.length + awayRows.length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest" + (needsShown.some((n) => n.proposal || (n.choices || []).length || (n.squad !== "_studio" && n.kind !== "done" && n.kind !== "held")) ? " — click one to answer" : "") : "nothing needs you"}</small></h2>`}
     ${needsShown.length + awayRows.length > 0 && html`<div class="qlist">${awayRows.map((a) => html`<div key=${"away/" + a.project} class="qnote aw-row" onClick=${() => setAwayAt(a.project)}>
         <div class="l1"><span class="sq">${a.project}</span><span class="sp"></span><button class="btn sm" onClick=${(e) => { e.stopPropagation(); setAwayAt(a.project); }}>Open</button></div>
         <div class="l2">While you were away</div>
@@ -10065,7 +10053,7 @@ function App() {
       const asker = !brief && n.from && !who.includes(n.from) ? " · from " + n.from : "";
       const rowOnly = n.kind === "held" || n.squad === "_studio" || !!n.proposal; // no button of its own opens it
       return html`<div key=${nkey(n)} class="qnote" role=${rowOnly ? "button" : null} tabIndex=${rowOnly ? "0" : null} onKeyDown=${rowOnly ? rowKey : null} onClick=${() => openNeed(n)}>
-        <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq"><span class="sqn" title=${who + (slugOf(n) ? " · " + slugOf(n) : "")}>${who}</span>${slugOf(n) && html`<span class="sqx"> · ${slugOf(n)}</span>`}${asker && html`<span class="sqx"> · from ${n.from}</span>`}${fmtAge(n.age_min) && html`<span class="sqx"> · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span>`}</span><span class="sp"></span>
+        <div class="l1">${!brief && !debrief && html`<span class=${"kind " + n.kind}>${n.kind}</span>`}<span class="sq"><span class="sqn" title=${who + (slugOf(n) ? " · " + slugOf(n) : "")}>${who}</span>${slugOf(n) && html`<span class="sqx"> · ${slugOf(n)}</span>`}${asker && html`<span class="sqx"> · from ${n.from}</span>`}${fmtAge(n.age_min) && html`<span class="sqx"> · <span class=${"ag" + ((n.age_min || 0) > 24 * 60 ? " old" : "")}>${fmtAge(n.age_min)}</span></span>`}${n.lead_had_min > 0 && html`<span class="sqx"> · its Lead has had it ${fmtAge(n.lead_had_min)}</span>`}</span><span class="sp"></span>
           ${n.pr && html`<${QPr} pr=${n.pr} />`}
           ${n.proposal && html`<${DiscussButton} project=${n.label} topic=${n.squad} p=${n.proposal} studio=${data.studio} toast=${setToast} openChat=${openChat} cls="btn sm" />`}
           ${cardActions(n, data).filter((a) => a.card !== false).map((a) => html`<button key=${a.key} class=${a.cls} data-ev=${a.key === "mark-read" || a.key === "open-debrief" || a.key === "open-doc" ? a.key : null} disabled=${a.disabled} title=${a.key === "copy-command" ? n.command : null} onClick=${(e) => { e.stopPropagation(); runCardAction(n, a); }}>${a.label}</button>`)}</div>
@@ -10082,7 +10070,6 @@ function App() {
         ${n.spend_facts && html`<${SpendFacts} n=${n} />`}
         ${n.why && !isSysAlert(n) && html`<div class="lndet">Why: ${linkedQ(mdPlain(n.why), n.repo_slug)}</div>`}</div>`;
     })}</div>`}
-    <${LoopNotes} notes=${data.loop_notes || []} open=${notesOpen} setOpen=${(o) => { setNotesOpen(o); lstore.set("b:notes", o); }} sq=${notesSq} setSq=${(v) => { setNotesSq(v); lstore.set("b:notes-sq", v); }} toast=${setToast} onShow=${show} />
     ${startOpen && (data.project || typeof startOpen === "string") && html`<${StartSquad} project=${data.project || startOpen} projects=${data.projects} lift=${lifted.start} toast=${setToast} onClose=${() => setStartOpen(false)} />`}
     ${removeOpen && data.project && html`<${RemoveProject} label=${data.project} onClose=${() => setRemoveOpen(false)} onFiled=${filedRemoval} />`}
 
@@ -10109,7 +10096,7 @@ function App() {
         return html`<${React.Fragment} key=${k}>
           <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "") + focusRowClass(s)} onClick=${() => toggle(k)}>
             <${RowArrow} id=${"sqd-" + k} name=${squadName(s)} open=${isOpen} onToggle=${() => toggle(k)} />
-            <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" role="button" tabIndex="0" onKeyDown=${rowKey} title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class=${"sub" + (s.why ? " why" : "")} title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${s.why || sub}</div></div>
+            <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.cards || []).length > 0 && html`<span class="sqcards" role="button" tabIndex="0" onKeyDown=${rowKey} title="cards with this squad's Lead — open them" onClick=${(e) => { e.stopPropagation(); if (!isOpen) toggle(k); scrollSoon("sqc-" + k, { block: "nearest", behavior: null, ms: 60 }); }}>${s.cards.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class=${"sub" + (s.why ? " why" : "")} title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${s.why || sub}</div></div>
             <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}${(s.spend_paused || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" title=${explainText(s)}>paused for spend</span></div>`}<${LeadFlag} s=${s} /></span>
             <span class=${"c-units" + (shine.has(k) ? " shining" : "")}><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>

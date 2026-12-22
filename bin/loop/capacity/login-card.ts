@@ -11,7 +11,7 @@
 //                  ended holds the account again, as a new hold (a new card)
 //   Switch it off  switches the account off (setAccountEnabled false)
 // It clears itself (alert-clear) when the hold ends or nobody of the project is on the account. When every
-// member moved: one loop note, subject `login.moved|<agent>/<account>`, card kind login_moved, cleared when
+// member moved: one quiet card, subject `login.moved|<agent>/<account>`, card kind login_moved, cleared when
 // the hold ends. The members seen on a held account are kept in the episode
 // {subject login.card|<agent>/<account>, kind login-seen}, state {hold, wts}.
 import { alertId } from "../core/actuator.ts";

@@ -62,7 +62,7 @@
 //            unit is done or cancelled, its squad closed, its worktree removed, or the worktree's
 //            ds-review-stop file is missing or under 2 (the stop was lifted); an older card with no kind
 //            finds its unit by the branch and goes with "no unit has this branch" when none is found.
-//            The board shows one for a squad's unit as a loop note first and in Needs-you after refusal_needs_min.
+//            The board shows one for a squad's unit on the squad's row first and in Needs-you after refusal_needs_min.
 //   account-skills U3, a broken account   (`sweep-account-skills.<account>-<n>`, reconcilers/account-skills.ts):
 //            gone once the account's skills read `ok` or `warn:`, or its row is gone; skills NULL (a
 //            10-column accounts.tsv) cannot be judged, so the day-old rule applies.
@@ -94,7 +94,8 @@ import { envInt } from "../core/tick.ts";
 import { allDone } from "../pause/wake.ts";
 import { retestDue } from "../squad/retest.ts";
 import { gitDir } from "../io/git-dir.ts";
-import { cardStays, debriefTopic } from "../../board/card-place.ts";
+import { cardStays, debriefTopic, movesAt, waitsOnLead } from "../../board/card-place.ts";
+import { squadSeat, squadListed } from "../../board/needs-rules.ts";
 import { permissionMenu } from "../chat/menu.ts";
 import { cancellationReality, cancellationRepository, sharedBuilder, sharedPr, prNumber } from "../squad/cancel.ts";
 import { reviewOn } from "../squad/review-window.ts";
@@ -747,6 +748,23 @@ export function restartSettled(store: Store, project: string, m: Row | null, epi
   return alive(store, project, wt) && listed && !isLimited(store, project, m, now) ? "its member runs on a listed account" : false;
 }
 
+// Where the day of a card's age-out starts; null = it does not run. A `squad` card's day starts when it moves to
+// Needs-you, and does not run while its squad is suspended or on hold (a `cards-held` episode keeps the last time
+// it was, so the day starts again after a Restore).
+function dayStart(store: Store, project: string, a: Row, since: number, now: number): number | null {
+  if (waitsOnLead(a) !== "squad") return since;
+  const squad = typeof a.squad === "string" ? a.squad : "";
+  const sq = squad ? store.get("squads", { project, topic: squad }) : null;
+  const seat = squadSeat(squad, new Map(sq && squadListed(sq.status) ? [[squad, sq.status]] : []));
+  if (seat === "none") return since;
+  const key = { project, subject: squad, kind: "cards-held" }, held = Number(store.get("episodes", key)?.observed_at ?? 0);
+  if (seat === "held") {
+    if (now - held >= 60) store.upsert("episodes", key, { squad, episode_key: "held", started_at: now, ended_at: null, state: "held", source: "loop", observed_at: now });
+    return null;
+  }
+  return Math.max(since, movesAt(a, 0, limitInt(store, project, "lead_card_needs_h", 12)) ?? since, held);
+}
+
 // One `alert-clear` of the exact id per alert that went stale (the claim keys it by its `since`).
 export function dropAlerts(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx, out: Action[] = [];
@@ -756,7 +774,8 @@ export function dropAlerts(ctx: TickCtx): Action[] {
     try { a = JSON.parse(String(r.doc)) as Row; } catch { continue; }
     if (a.asker !== "sweep") continue;
     const since = isoS(a.since), gone = alertGone(store, project, a, now);
-    const why = gone ?? (!cardStays(a.kind) && since !== null && now - since >= DAY_S ? "over a day old with no repeat" : null);
+    const from = gone != null || cardStays(a.kind) || since === null ? null : dayStart(store, project, a, since, now);
+    const why = gone ?? (from !== null && now - from >= DAY_S ? "over a day old with no repeat" : null);
     if (!why) continue;
     out.push({ project, squad: null, subject: `drop:${r.id}`, kind: "alert-clear", episode: `drop@${String(a.since ?? "")}`,
       payload: { id: r.id, why } });

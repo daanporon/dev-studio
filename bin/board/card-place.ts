@@ -1,21 +1,24 @@
-// card-place.ts — sorts a Studio card into Needs-you, a loop note or held back (U1; pure).
-// `needs` = an ask only the operator can answer (Needs-you); `note` = loop status (the collapsed Loop notes
-// under Needs-you, and on its squad's row); `later` = a card that often heals itself, held back until it has
-// lasted `needs_grace_min`. board-data.ts feeds it the card and the clock.
-// The rule (U7): Needs-you holds every card that only leaves when the operator acts. CARD_KINDS says it per kind.
-// Two cards of a squad's unit wait on that squad's Lead first, as a note, until `refusal_needs_min`: a refusal of
-// the squad's request (U9) and a stopped review (U2: the Builder tells its Lead, who asks the operator before any
-// retry). A stopped review with no squad (no unit found) is needs at once.
-export type Place = "needs" | "note" | "later";
-export type CardLike = { subject?: unknown; squad?: unknown; id?: unknown; kind?: unknown; title?: unknown; since?: unknown; reason?: unknown; text?: unknown; question?: unknown };
+// card-place.ts — sorts a Studio card into Needs-you, its squad's row, hidden or held back (pure).
+// `needs` = an ask only the operator can answer (Needs-you); `squad` = it waits on that squad's Lead, on the
+// squad's row; `quiet` = nobody has to act, so it is not shown; `later` = a card that often heals itself, held
+// back until it has lasted `needs_grace_min`. board-data.ts feeds it the card and the clock.
+// Two kinds of card wait on a Lead first: a `squad` kind until `lead_card_needs_h` after its first raise, and a
+// refusal of the squad's request or a stopped review until `refusal_needs_min` (the Builder tells its Lead, who
+// asks the operator before any retry). Such a card with no squad row to sit on is needs at once; a `squad` card
+// of a suspended or on-hold squad stays on the row.
+export type Place = "needs" | "squad" | "quiet" | "later";
+export type CardLike = { subject?: unknown; squad?: unknown; id?: unknown; kind?: unknown; title?: unknown; since?: unknown; first_since?: unknown; reason?: unknown; text?: unknown; question?: unknown };
+// The squad row a card can sit on: open, held (its squad is suspended or on hold) or none.
+export type Seat = "open" | "held" | "none";
 
 // Every card kind and its place (card places U2; tests/loop/card-place.test.ts holds each source to it).
 // needs = only the operator can fix it. squad = its Lead can, so the card carries `squad`. quiet = nobody has to act
-// (`reason` says why). note = a loop note, not yet placed. `squad`, `quiet` and `note` all show as loop notes for now.
+// (`reason` says why).
 // grace = it often heals itself: held back for `needs_grace_min` first.
 // leadFirst = a squad's card waits on its Lead until `refusal_needs_min`.
 // stays = the problem lasts until someone fixes it and its source raises it once: age does not end it (alerts.ts).
-export type TablePlace = "needs" | "squad" | "quiet" | "note";
+// A `squad` card's day starts when it moves to Needs-you (alerts.ts).
+export type TablePlace = "needs" | "squad" | "quiet";
 export type CardKind = { place: TablePlace; grace?: true; leadFirst?: true; stays?: true; reason?: string };
 const needs: CardKind = { place: "needs" }, heals: CardKind = { place: "needs", grace: true }, lasts: CardKind = { place: "needs", stays: true };
 const lead: CardKind = { place: "needs", leadFirst: true }, squad: CardKind = { place: "squad" };
@@ -38,13 +41,11 @@ export const CARD_KINDS: Record<string, CardKind> = {
   credits_moved: quiet("the members already run elsewhere"),
   login_moved: quiet("the members already run elsewhere"),
   gh_cache_cleared: quiet("the loop already retried"),
-  stop_failed: { place: "note" },
+  stop_failed: needs,
 };
 
-// A card stored before it had a kind keeps its place by the id prefix or the title it had then.
-const NEEDS_ID = /^(loop|sweep)-studio\.(ctx|limit)-|^sweep-(account-skills|disk-pressure|tick-alarm|feedback)\.|^sweep-studio\.adopt-/;
-const NEEDS_TITLE = /(^|[ :·])(studio\.ctx|studio\.limit|Studio out of credits|Studio's account removed|Agent broken|Agent broke again|Agent presence unknown|Restart failed|Reviews? stopped|Loop action refused|Cancellation failed|Lifecycle failed)$/;
-// Cards that heal by themselves: they need the operator only if they last.
+// Cards that heal by themselves: they need the operator only if they last. A card stored before it had a kind
+// is told by the title or id prefix it had then.
 const GRACE_TITLE = /(^|[ :·])(Agent broken|Agent broke again|Agent presence unknown|Studio out of credits|Lifecycle failed)$/;
 const GRACE_ID = /^(loop|sweep)-studio\.(limit|adopt)-/;
 
@@ -63,25 +64,45 @@ export function debriefTopic(a: CardLike): string | null {
   return s(a.id).match(/^sweep-debrief-(.+)-[0-9]+$/)?.[1] ?? null;
 }
 
-export function cardPlace(a: CardLike, now: number, graceMin = 10, refusalMin = 240): Place {
+/** When the card was first raised (raising it again moves `since`, not this). */
+export const firstSince = (a: CardLike): number | null => epoch(a.first_since) ?? epoch(a.since);
+
+/** How a card waits on its squad's Lead: a `squad` kind, a refusal or stopped review (`first`), or not at all. */
+export function waitsOnLead(a: CardLike): "squad" | "first" | null {
+  if (debriefTopic(a) !== null || s(a.reason) === "all-done") return null;
+  const kind = s(a.kind), row = cardKind(kind);
+  if (row?.place === "squad") return "squad";
+  return row?.leadFirst && (kind !== "loop_refusal" || /^req:/.test(s(a.subject))) ? "first" : null;
+}
+
+/** When a card that waits on its Lead moves to Needs-you (epoch s); null when that cannot be told. */
+export function movesAt(a: CardLike, refusalMin = 240, leadH = 12): number | null {
+  const waits = waitsOnLead(a);
+  if (!waits) return null;
+  const from = waits === "squad" ? firstSince(a) : epoch(a.since);
+  return from === null ? null : from + (waits === "squad" ? leadH * 3600 : refusalMin * 60);
+}
+
+export function cardPlace(a: CardLike, now: number, graceMin = 10, refusalMin = 240, leadH = 12, seat: Seat = "open"): Place {
   const kind = s(a.kind), id = s(a.id), title = s(a.title);
   // U7: the morning brief and a finished squad wait on the operator, so they are needs, with no grace.
   if (/^(brief|sweep-debrief)-/.test(id) || debriefTopic(a) !== null || (kind === "poke_unanswered" && s(a.reason) === "all-done")) return "needs";
-  // U287: a merge card from a rate-limited merge is a note (the budget card covers it); any other one ("merge it
+  // U287: a merge card from a rate-limited merge is not shown (the budget card covers it); any other one ("merge it
   // by hand", "could not be armed") only a person clears, so it is Needs-you once it has lasted the grace.
   if (kind === "merge_card") {
-    if (/rate limit|HTTP 429/i.test(s(a.text) || s(a.question))) return "note";
+    if (/rate limit|HTTP 429/i.test(s(a.text) || s(a.question))) return "quiet";
     const since = epoch(a.since);
     return since != null && now - since < graceMin * 60 ? "later" : "needs";
   }
   // A kind the table does not know goes to Needs-you, never out of sight.
   const row = cardKind(kind);
-  if (!kind && !NEEDS_ID.test(id) && !NEEDS_TITLE.test(title)) return "note";
-  if (row && row.place !== "needs") return "note";
-  // U9, U2: a squad's refused one-off request, or stopped review, went to its Lead; it reaches the operator only if it lasts.
-  if (row?.leadFirst && s(a.squad) && (kind !== "loop_refusal" || /^req:/.test(s(a.subject)))) {
-    const since = epoch(a.since);
-    return since != null && now - since < refusalMin * 60 ? "note" : "needs";
+  if (row?.place === "quiet") return "quiet";
+  const waits = waitsOnLead(a);
+  if (waits) {
+    if (!s(a.squad) || seat === "none") return "needs";
+    if (seat === "held" && waits === "squad") return "squad";
+    const at = movesAt(a, refusalMin, leadH);
+    return at != null && now < at ? "squad" : "needs";
   }
   if (row?.grace || GRACE_TITLE.test(title) || GRACE_ID.test(id)) {
     const since = epoch(a.since);
