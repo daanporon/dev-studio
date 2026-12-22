@@ -50,7 +50,7 @@ import { planUnitFacts } from "../loop/squad/plan-lines.ts";
 import { blockingForUnit, discussedAt, entryOf, list, pressing, pressRefused, questionUnit, waiting as waitingQuestions } from "../loop/messages/questions.ts";
 import { promptTitle } from "../lib/permission-prompt.ts";
 import { DEFAULTS as BRIEFING_DEFAULTS, gaveUp as briefingGaveUp, localDate, nextSlot, parseDays, parseTime, scheduleSince } from "../loop/reconcilers/briefing.ts";
-import { limit, limitEnv, limitLine, sideAllowed } from "../loop/settings/limits.ts";
+import { limit, limitEnv, limitLine, SELF_START_SETTING, sideAllowed } from "../loop/settings/limits.ts";
 import { ANSWERED, ANSWERED_BY, ENDED, HELD, RECEIVER_PAUSED, RECEIVER_RUNNING, UNREAD, WAITING } from "../loop/messages/messages.ts";
 import { autoUseAt, autoUseH, skipped } from "../loop/capacity/reset-expiry.ts";
 import { askedList, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
@@ -3663,7 +3663,7 @@ export function limitsJson(project: string, root = stateRoot()) {
       // U25, KTD16: a `[host]` key is main's own (env, main's override, the default); a project row of it stays, unread.
       const host = isHostKey(key), hl = host ? hostLine(db.s.db, SELF, key, env) : null;
       const [value, source] = hl ? [first(hl.value), hl.value === null ? "unset" : hl.source === "host" ? "host" : hl.source!]
-        : process.env[env] ? [process.env[env]!, "env"]
+        : process.env[env] && key !== SELF_START_SETTING ? [process.env[env]!, "env"]
         : first(own?.value) ? [first(own?.value), "override"] : first(d.value) ? [first(d.value), "default"] : ["", "unset"];
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
       const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "watch_folders" ? WATCH_FOLDERS_HINT : key === "dev_studio_review" ? "auto, off or a project label" : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null;

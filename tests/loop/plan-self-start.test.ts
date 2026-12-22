@@ -6,6 +6,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Exec } from "../../bin/loop/core/actuator.ts";
 import disarm from "../../bin/loop/fulfil/merge-disarm.ts";
+import { limitsJson } from "../../bin/board/board-data.ts";
 import { callTool } from "../../bin/mcp/tools.ts";
 import { afkSeen, heldUnits } from "../../bin/loop/squad/afk.ts";
 import { LINE, planText, ROOT, selfStartRig, T, UNITS, type PlanParts, type Rig } from "./self-start-fixture.ts";
@@ -96,6 +97,11 @@ test("the setting has no environment override: a Thinker's own shell cannot swit
   const shown = f.ds(["limits-ts", "show", "--json", "shop"], "", env);
   expect(shown.out).toContain('"plan_self_start"');
   expect(JSON.parse(shown.out).limits.find((l: { key: string }) => l.key === "plan_self_start")).toMatchObject({ value: "off", source: "override" });
+  f.s.db.run("INSERT INTO config (project, file, key, value, observed_at) VALUES ('', 'limits.conf', 'plan_self_start', 'off', 1)");
+  process.env.DS_LIMIT_PLAN_SELF_START = "on";
+  try {
+    expect(limitsJson("shop", f.root)!.limits.find((l) => l.key === "plan_self_start")).toMatchObject({ value: "off", source: "override" });
+  } finally { delete process.env.DS_LIMIT_PLAN_SELF_START; }
   asked(f, f.start("q-dir", { env }), "plan_self_start is off for shop");
 });
 
