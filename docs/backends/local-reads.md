@@ -57,7 +57,7 @@ the side host came up the link. Setting up and losing a side host: [`../runbooks
 | `bin/loop/fulfil/worktree.ts` | The checks and the `git worktree` calls around removing a leftover worktree. |
 | `bin/loop/fulfil/cancel.ts` | A worktree's HEAD, read and set back (`rev-parse`, `update-ref`) when a unit is cancelled. A member on a side host: through its host jobs (below). |
 | `bin/loop/io/rescue.ts` | The untracked and ignored files in a worktree, copied into `state/<label>/pages/…` before the worktree is removed. |
-| `bin/loop/io/git-dir.ts`, `bin/loop/observers/reviews.ts` | A Builder worktree's git dir and the review-unit files kept there (`ds-review`, `ds-review-log`, `ds-review-stop`, `ds-review-start`). |
+| `bin/loop/io/git-dir.ts`, `bin/loop/observers/reviews.ts` | A Builder worktree's git dir and the review-unit files kept there (`ds-review`, `ds-review-log`, `ds-review-stop`, `ds-review-start`, `ds-review-findings`). |
 | `bin/loop/reconcilers/liveness.ts` | A worktree's HEAD (`git rev-parse HEAD`). |
 | `bin/loop/observers/cleanup.ts` | `git worktree list` of each project clone (helper checkouts, `ds-*` folders git lists but the backend does not). |
 | `bin/loop/squad/exposed.ts` | The worktree a `ds expose` runs in (`git rev-parse --show-toplevel`). Runs in the role's own shell, on the agents' host. |

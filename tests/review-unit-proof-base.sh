@@ -14,6 +14,13 @@ check "a swapped merge end/start proof succeeds" "0" "$rc"
 check "a swapped merge end/start writes the receipt" "present" "$([ -e "$PF" ] && echo present || echo absent)"
 has "a swapped merge end/start names the stage" "$(cat "$TMP/err")" "stage log: merge end/start swapped (skill log order), accepted"
 has "a swapped merge end/start is in the review log" "$(cat "$RP/.git/ds-review-log")" "stage log: merge end/start swapped"
+# Findings that cannot be saved (a folder sits at the file's path) cost a warning, never the receipt.
+rm -f "$PF" "$RP/.git/ds-review-findings"; mkdir "$RP/.git/ds-review-findings"
+proof_run trunk; rc=$?
+check "a review whose findings cannot be saved succeeds" "0" "$rc"
+check "...and writes the receipt" "present" "$([ -e "$PF" ] && echo present || echo absent)"
+has "...with a warning" "$(cat "$TMP/err")" "warning: could not keep the review's findings"
+rmdir "$RP/.git/ds-review-findings"
 # A moved base can be reported as its ref tip or the older merge-base SHA.
 gp checkout -q trunk; echo moved > "$RP/base-only"; gp add base-only; gp commit -q -m 'base advances'
 gp checkout -q feature

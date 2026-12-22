@@ -272,6 +272,7 @@ check "U171: ...writes the receipt" "$(g171 rev-parse HEAD)" "$(cut -f1 "$RF171"
 check "U171: ...with proof=1" "proof=1" "$(cut -f6 "$RF171" 2>/dev/null)"
 has   "U171: ...logging the reused run" "$(tail -1 "$RU171/.git/ds-review-log")" "reused 20"
 check "U171: ...clearing the saved run" "absent" "$([ -e "$RL171" ] && echo present || echo absent)"
+check "the passed re-check keeps its findings once, the refused runs none" "$(g171 rev-parse HEAD)" "$(jq -r .head "$RU171/.git/ds-review-findings" 2>/dev/null)"
 "$ROOT/bin/ds" account enable codex:cx1 >/dev/null
 
 # A re-check that still fails exits 4 with the same error and runs nothing.
