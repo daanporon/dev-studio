@@ -144,7 +144,8 @@ export function collect(label: string, root = stateRoot()): Status {
         continue;
       }
       if (!open.length) {
-        const ended = !units.length ? "no unit yet" : units.some((u) => u.state === "done") ? "all its units are done" : "all its units are cancelled";
+        const ended = !units.length ? "no unit yet" : units.every((u) => u.state === "done") ? "all its units are done"
+          : units.every((u) => u.state === "cancelled") ? "all its units are cancelled" : "no open unit left";
         if (busy) movingBy.set(squad, [`${ended} (an agent is working)`]);
         else if (!broken && !q.questions?.length && quiet != null && quiet > QUIET_S) {
           out.stalled_squads.push({ squad, minutes: quietMin, why: "no sign of work, and no unit in flight or queued" });
@@ -257,7 +258,7 @@ export function render(f: Status): string[] {
     ...section("On hold", f.on_hold, CAP.onHold, (h) => [`- ${h.squad}${h.title ? ` · ${h.title}` : ""} — ${h.note}`]),
     ...section("Moving", f.moving, CAP.moving, (m) => [`- ${m.squad}: ${m.units.slice(0, 4).join(", ")}${m.units.length > 4 ? `, and ${m.units.length - 4} more` : ""}`]),
     ...section("Waiting", f.waiting, CAP.waiting, (w) => [`- ${w.squad}: ${plural(w.units, "unit")}${w.reasons.length === 1
-      ? ` — ${w.reasons[0]!.why}` : `: ${w.reasons.map((x) => `${x.units} ${x.why}`).join(", ")}`}`], f.waiting.reduce((a, w) => a + w.units, 0)),
+      ? ` — ${w.reasons[0]!.why}` : `: ${w.reasons.map((x) => `${x.units} ${clip(x.why, 80)}`).join(", ")}`}`], f.waiting.reduce((a, w) => a + w.units, 0)),
     ...section("Next step, from the board", f.next_steps, CAP.next, (x) => [`- ${x.squad}: ${x.line}`]),
   ].map(mask);
   return out.length > MAX_LINES ? [...out.slice(0, MAX_LINES - 1), `… and ${out.length - MAX_LINES + 1} more lines`] : out;

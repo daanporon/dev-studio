@@ -384,6 +384,18 @@ describe("wording", () => {
     for (const sq of ["a", "b"]) f.s.db.run("UPDATE squads SET doc = json_set(doc, '$.worktrees', json_array(?)) WHERE topic = ?", [`wt_lead_${sq}`, sq]);
     expect(f.facts().moving.sort((a, b) => a.squad.localeCompare(b.squad))).toEqual([{ squad: "a", units: ["all its units are done (an agent is working)"] }, { squad: "b", units: ["no unit yet (an agent is working)"] }]);
   });
+  test("a done unit beside a cancelled one is not 'all done'", () => {
+    const f = setup();
+    f.squad("a"); f.unit("a", "u1", "done"); f.unit("a", "u2", "cancelled"); f.worker("wt_lead_a", "working", 1);
+    f.s.db.run("UPDATE squads SET doc = json_set(doc, '$.worktrees', json_array('wt_lead_a'))");
+    expect(f.facts().moving.map((m) => m.units)).toEqual([["no open unit left (an agent is working)"]]);
+  });
+  test("long hold reasons do not cut off the later counts", () => {
+    const f = setup();
+    f.squad("a");
+    for (const [i, why] of ["x", "y", "z"].entries()) f.unit("a", `u${i}`, "planned", { hold: 1 }, { hold: true, hold_reason: why.repeat(200) });
+    expect(f.text().match(/1 held: /g)?.length).toBe(3);
+  });
   test("long times read in hours from 120 min and days from 48 h; --json keeps minutes", () => {
     const f = setup();
     for (const [sq, min] of [["a", 119], ["b", 120], ["c", 2880]] as const) f.squad(sq, {}, min);
