@@ -1604,6 +1604,8 @@ available (not adopted, or its folder is gone), awake with an amber dot when an 
 grey the same way when the Studio stopped. Pausing a project or a squad does not pause the Studio. A chat reply is what the Studio writes
 after a line of yours; what it writes in a turn the loop started (such as after it answered your question) lights no dot. Click the robot for a speech bubble:
 
+- **Is everything OK?**, the button above the text box, sends that question to the Studio in one tap. It works like
+  **Ask**, and text already in the box stays there.
 - **Ask** sends your question to the Studio and closes the bubble; you do not wait for it. A gold spark beside the
   robot shows it was sent, and stays while your question is waiting for an answer. When the answer lands the robot hops once, holds up a note until you read it, and says
   `I have an answer for you`: click it to read the question and the answer (which marks it seen), open it on
