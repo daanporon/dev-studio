@@ -54,6 +54,11 @@ test("a tool-only turn is never the line", () => {
   expect(builder(board({ turns: [tool] })).doing).toBeUndefined();
 });
 
+for (const [name, text, line] of [
+  ["a code fence's language is not the line", "```bash\nbun test\n```\nRan it.", "bun test"],
+  ["an abbreviation does not end the sentence", "Checking the callers, e.g. the chat panel. Then more.", "Checking the callers, e.g. the chat panel."],
+]) test(name, () => expect(builder(board({ turns: [say(text)] })).doing.text).toBe(line));
+
 test("a sentence over 120 characters is cut to 120", () => {
   const text = builder(board({ turns: [say(LONG)] })).doing.text;
   expect(Array.from(text).length).toBeLessThanOrEqual(120);

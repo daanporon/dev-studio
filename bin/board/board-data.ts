@@ -4259,8 +4259,8 @@ function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(
 // (an assistant text turn; a tool call and a screen tail are none) with its time. null: no such message.
 const DOING_MAX = 120;
 function firstSentence(text: string): string {
-  const line = text.split("\n").map((l) => l.replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, "").replace(/\*\*|`/g, "").trim()).find((l) => /[\p{L}\p{N}]/u.test(l)) ?? "";
-  const s = /^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
+  const line = text.split("\n").filter((l) => !/^\s*(?:```|~~~)/.test(l)).map((l) => l.replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, "").replace(/\*\*|`/g, "").trim()).find((l) => /[\p{L}\p{N}]/u.test(l)) ?? "";
+  const s = /^.*?[.!?](?=\s+\p{Lu}|\s*$)/u.exec(line)?.[0] ?? line;
   const chars = Array.from(s);
   return chars.length > DOING_MAX ? chars.slice(0, DOING_MAX - 1).join("").trimEnd() + "…" : s;
 }
