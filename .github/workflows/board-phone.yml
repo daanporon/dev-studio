@@ -1,5 +1,6 @@
-# The board at phone size, on every PR into main. Not a required check: a Builder who changes the board reads its result.
-# The job always runs and always reports, and finishes early when the PR leaves the board alone: a job a `paths` filter
+# The board at phone size, on every PR into main and every push to main. Not a required check: a Builder who changes the
+# board reads its result. A red run on main after a green PR points at the check or at two PRs that clash.
+# The job always runs and always reports, and finishes early when the change leaves the board alone: a job a `paths` filter
 # skips never reports, so it could never become required.
 name: board-phone
 
@@ -8,9 +9,13 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [main]
+  push:
+    branches: [main]
 
+# One group per PR, so a new push to it cancels the older run. A push to main has no PR number and gets a group of its
+# own: no run on main is cancelled, also not a waiting one (a shared group keeps only one of those).
 concurrency:
-  group: board-phone-${{ github.event.pull_request.number }}
+  group: board-phone-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -27,18 +32,19 @@ jobs:
       matrix:
         part: [1, 2, 3, 4]
     steps:
-      # The checkout is the PR merged into its base, so HEAD^1 is the base: depth 2 is all the history needed.
+      # HEAD^1 is the base of a PR (the checkout is the PR merged into it) and the commit before on main (a PR is
+      # squashed into one commit): depth 2 is all the history needed.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2
-      - name: Does the PR change the board?
+      - name: Does the change touch the board?
         id: changed
         run: |
           files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
           if grep -E '^(web/board\.html$|bin/board/|tests/browser/|tests/lib/board-setup\.sh$)' <<<"$files"; then
             echo "board=true" >> "$GITHUB_OUTPUT"
           else
-            echo "This PR changes no board file: nothing to check."
+            echo "No board file changed: nothing to check."
           fi
       - uses: oven-sh/setup-bun@v2
         if: steps.changed.outputs.board == 'true'
