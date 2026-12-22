@@ -10,7 +10,8 @@ import { readFileSync } from "node:fs";
 import { afkSpell, heldUnits } from "../loop/squad/afk.ts";
 import { now, openReadOnly, type Row, type Store } from "../loop/core/store.ts";
 import { parse } from "../loop/core/cli.ts";
-import { limitInt } from "../loop/settings/limits.ts";
+import { limitInt, limitLine } from "../loop/settings/limits.ts";
+import { parseWatchFolders } from "../loop/squad/watch-folders-config.ts";
 import { debriefOn } from "../loop/squad/archive-debrief.ts";
 import { entryOf, pending } from "../loop/messages/questions.ts";
 import { listedProjectProposals, proposerLabel } from "../loop/squad/project-proposals.ts";
@@ -36,6 +37,7 @@ type SquadFacts = { squad: string; status: string; live: boolean; before: number
 export type Facts = {
   debrief_off?: boolean; // the project has `debrief off`: no debrief words in the render
   label: string; date: string; since: number; until: number;
+  watch?: string;   // `watch_folders` is on: the command that lists the watched changes
   // `count` is the board's `needs_count`: questions + Studio cards + done squads (the board lists proposals but does not count them).
   // `notes` are the board's loop notes (no answer needed), grouped by title; `squads` are blocked squads.
   needs: {
@@ -388,7 +390,9 @@ export function collect(s: Store, w: Window): Facts {
   const held = heldUnits(s, label).length;
   if (held) alerts.push({ id: "held-merges", title: held === 1 ? "1 merge waits on you" : `${held} merges wait on you`, text: "You changed a decision and its Thinker has not settled it yet.", age: null, new: false, ref: undefined, place: "needs", card: undefined });
   return {
-    label, date: w.date, since, until, ...(debriefOn(s, label) ? {} : { debrief_off: true }),
+    label, date: w.date, since, until,
+    ...(parseWatchFolders(limitLine(s, label, "watch_folders")) ? { watch: `bin/ds watched ${label} ${w.source === "request" ? `--date ${w.date}` : `--since ${since}`}` } : {}),
+    ...(debriefOn(s, label) ? {} : { debrief_off: true }),
     needs: { count: questions.length + alerts.length + done.length, notes, proposals, done, questions, alerts, squads: needSquads, accounts },
     progress,
     merged: { total: mergedTotal, before: mergedBefore, squads: mergedSquads },
@@ -410,11 +414,27 @@ export function scopeOf(title: unknown): string {
   const m = /^\s*(\w+)(?:\(([^)]*)\))?!?:/.exec(String(title ?? ""));
   return m ? (m[2]?.trim() || m[1]).toLowerCase() : "other";
 }
-const hm = (e: number) => new Date(e * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+export const hm = (e: number) => new Date(e * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
 const dayName = (e: number) => new Date(e * 1000).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
 const isoZ = (e: number) => new Date(e * 1000).toISOString().replace(/\.\d+Z$/, "Z");
 export const mergedLink = (repo: string, from: number, to: number) =>
   `https://github.com/${repo}/pulls?q=${encodeURIComponent(`is:pr is:merged merged:${isoZ(from)}..${isoZ(to)}`).replace(/%20/g, "+")}`;
+
+/** The GitHub repos a project's brief covers ("Elsewhere" and `ds watched`). */
+export function projectRepos(s: Store, label: string): string[] {
+  try {
+    return [...new Set((s.db.query("SELECT value FROM config WHERE project = ? AND file = 'github' AND key LIKE 'repo:%' ORDER BY key").all(label) as Row[])
+      .map((r) => String(r.value ?? "")).filter(Boolean))];
+  } catch { return []; }
+}
+
+/** Is this PR one of the project's squads'? By (repo, pr): an observed PR with a unit, or a PR a unit names. */
+export function squadPrTest(s: Store, label: string): (repo: string, pr: number) => boolean {
+  const squad = new Set<string>(), squadNums = new Set<number>();
+  for (const r of s.db.query("SELECT repo, pr FROM observed_prs WHERE project = ? AND pr IS NOT NULL AND unit IS NOT NULL AND unit != ''").all(label) as Row[]) { squad.add(`${r.repo}#${r.pr}`); squadNums.add(Number(r.pr)); }
+  for (const r of s.db.query("SELECT pr FROM units WHERE project = ? AND pr IS NOT NULL AND pr != ''").all(label) as Row[]) { const m = /(\d+)\s*$/.exec(String(r.pr)); if (m) squadNums.add(Number(m[1])); }
+  return (repo, pr) => squad.has(`${repo}#${pr}`) || squadNums.has(pr);
+}
 
 // Known limit: the carry-over is the record's end when the brief was requested. If the Studio runs
 // this after a newer read, the few minutes between the two can show in two briefs in a row.
@@ -422,16 +442,9 @@ function elsewhereOf(s: Store, label: string, since: number, until: number, prev
   const len = until - since, prevSince = since - len;
   const lag = limitInt(s, label, "briefing_merges_lag_min", 15) * 60;
   const everyMin = Math.max(1, Math.round(Number(process.env.DS_LOOP_MERGES_S ?? 600) / 60));
-  let repos: string[] = [];
-  try {
-    repos = [...new Set((s.db.query("SELECT value FROM config WHERE project = ? AND file = 'github' AND key LIKE 'repo:%' ORDER BY key").all(label) as Row[])
-      .map((r) => String(r.value ?? "")).filter(Boolean))];
-  } catch { return []; }
-  // Squad PRs, by (repo, pr): an observed PR with a unit, or a PR a unit names. They stay in section 3.
-  const squad = new Set<string>(), squadNums = new Set<number>();
-  for (const r of s.db.query("SELECT repo, pr FROM observed_prs WHERE project = ? AND pr IS NOT NULL AND unit IS NOT NULL AND unit != ''").all(label) as Row[]) { squad.add(`${r.repo}#${r.pr}`); squadNums.add(Number(r.pr)); }
-  for (const r of s.db.query("SELECT pr FROM units WHERE project = ? AND pr IS NOT NULL AND pr != ''").all(label) as Row[]) { const m = /(\d+)\s*$/.exec(String(r.pr)); if (m) squadNums.add(Number(m[1])); }
-  const isSquad = (repo: string, r: Row) => squad.has(`${repo}#${r.pr}`) || squadNums.has(Number(r.pr));
+  const repos = projectRepos(s, label);
+  if (!repos.length) return [];
+  const isSquad = squadPrTest(s, label);
   const out: Elsewhere[] = [];
   for (const repo of repos) {
     const gh = (() => { try { return s.db.query("SELECT default_branch, merges_from, merges_until, merges_error FROM observed_github WHERE repo = ?").get(repo) as Row | null; } catch { return null; } })();
@@ -455,8 +468,8 @@ function elsewhereOf(s: Store, label: string, since: number, until: number, prev
     e.span = { from: begin, to: end };
     const rows = (s.db.query("SELECT pr, title, author_login, author_name, base, merged_at FROM observed_merges WHERE repo = ? AND merged_at >= ? AND merged_at < ? ORDER BY merged_at, pr").all(repo, prevSince, end) as Row[]);
     const inSpan = rows.filter((r) => Number(r.merged_at) >= begin);
-    const squads = inSpan.filter((r) => isSquad(repo, r)).length;
-    const others = rows.filter((r) => !isSquad(repo, r));
+    const squads = inSpan.filter((r) => isSquad(repo, Number(r.pr))).length;
+    const others = rows.filter((r) => !isSquad(repo, Number(r.pr)));
     const win = others.filter((r) => Number(r.merged_at) >= begin);
     e.total = win.length;
     e.repo_total = { all: squads + win.length, squads, others: win.length };
@@ -543,6 +556,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 export function render(f: Facts): string[] {
   const L: string[] = [];
   L.push(`# Brief facts — ${f.label}, ${f.date}`, `Window: ${dayTime(f.since)} → ${dayTime(f.until)} (host clock). Facts only: phrase them per studio/studio.md "Morning brief". "day before" = the same-length window just before.`, "");
+  if (f.watch) L.push(`Watched folders are on: also run \`${f.watch}\` and add the "Watched folders" part (studio/studio.md).`, "");
 
   L.push("## 1. Needs you, now");
   const n = f.needs;
