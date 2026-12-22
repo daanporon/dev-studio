@@ -803,6 +803,30 @@ const loginCardWindow: Open = async (p) => {
   await reload(p);
   return (await click(p, ".qnote")) && (await shown(p, ".modal .qfoot .acct-relogin"));
 };
+// The login popup over the card's window, by real keys: the focus starts on the popup's box, Tab and Shift+Tab stay
+// inside, and no Enter answers the card behind. The old board (`base`) is only opened.
+const loginKeys: Open = async (p, base) => {
+  if (!(await loginCardWindow(p, base))) return false;
+  const posts: string[] = [];
+  await p.route("**/api/account-add", (r: any) => { posts.push("account-add"); return r.fulfill({ status: 202, json: { ok: true, id: 9 } }); });
+  p.on("request", (r: any) => { if (r.url().includes("api/answer")) posts.push("answer"); });
+  if (!(await click(p, ".modal .qfoot .acct-relogin")) || !(await shown(p, ".login-dlg .login-body"))) return false;
+  if (base) return true;
+  const where = () => p.evaluate(() => { const a = document.activeElement!; return { inside: !!a.closest(".login-dlg"), box: a.matches(".login-dlg .mbox") }; });
+  const start = await where();
+  if (!start.box) throw new Error(`login keys: the focus did not start on the popup's box ${JSON.stringify(start)}`);
+  for (const key of ["Tab", "Shift+Tab"]) for (let i = 0; i < 12; i++) {
+    await p.keyboard.press(key);
+    if (!(await where()).inside) throw new Error(`login keys: ${key} number ${i + 1} left the popup`);
+  }
+  // Enter on each stop but the close button, which would end the check.
+  for (let i = 0; i < 8; i++) {
+    await p.keyboard.press("Tab");
+    if (!(await p.evaluate(() => document.activeElement!.matches(".mclose, a")))) await p.keyboard.press("Enter");
+  }
+  if (posts.join() !== "account-add" || !(await shown(p, ".login-dlg .login-body"))) throw new Error(`login keys: Enter reached something behind (${posts.join()})`);
+  return true;
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -1248,6 +1272,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "login-link", strict: true, open: loginPopup("waiting_login") },
   { name: "login-done", strict: true, open: loginPopup("done") },
   { name: "login-ended-card", strict: true, open: loginCardWindow },
+  { name: "login-keys", strict: true, open: loginKeys },
   // The "While you were away" list: the fixture has no spell, so board.json gets one here.
   { name: "away", strict: true, open: async (p) => {
     await p.route("**/board.json*", async (route) => {

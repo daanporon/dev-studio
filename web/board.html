@@ -871,6 +871,7 @@ html{scrollbar-gutter:stable}
 html:has(.modal){overflow:hidden;overscroll-behavior:none}
 .modal,.modal .mbox,.modal .md,.modal .qbody,.modal .msg-list,.modal .chat-log,.modal .set-body,.modal .set-box,.modal textarea{overscroll-behavior:contain}
 .mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;width:min(900px,100%);max-height:85vh;display:flex;flex-direction:column}
+.mbox[tabindex]:focus{outline:0}   /* a held popup's box takes the focus for the keyboard */
 .mhd{display:flex;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);font:600 13px var(--mono)}
 .mhd .sp{flex:1}
 /* Popup form: the one style for every popup with a form, taken from Go AFK. A label is .pf-field, every text box, select
@@ -1952,7 +1953,7 @@ const backdropHit = (e) => e.target === e.currentTarget && [press.down, press.up
 // opened one is gone when it closes: the menu's own button is the one before it. A click counts too: Safari does not
 // focus the button it clicks.
 const focusTrail = [];
-const trailPush = (el) => { if (!el) return; focusTrail.push(el); if (focusTrail.length > 8) focusTrail.shift(); };
+const trailPush = (el) => { if (!el || (el.closest && el.closest(".modal[data-trap]"))) return; focusTrail.push(el); if (focusTrail.length > 8) focusTrail.shift(); };
 document.addEventListener("focusin", (e) => trailPush(e.target), true);
 document.addEventListener("click", (e) => trailPush(e.target.closest && e.target.closest("button")), true);
 function useReturnFocus() {
@@ -1986,15 +1987,34 @@ document.addEventListener("keydown", (e) => {
   e.stopImmediatePropagation();
   d.onClose();
 });
+// A `trap` dialog (the login popups) holds the keyboard: the focus goes to its box (never a text box, which would
+// raise a phone's keyboard), Tab goes round inside it, and focus that lands behind it comes back.
+const trapBox = () => { const t = topModal(); return t && t.dataset.trap != null ? t.querySelector(".mbox") : null; };
+const holdFocus = () => {
+  const box = trapBox(), at = document.activeElement;
+  if (box && (!box.contains(at) || at.disabled)) box.focus({ preventScroll: true });
+};
+document.addEventListener("focusin", holdFocus);
+document.addEventListener("keydown", (e) => {
+  const box = e.key === "Tab" && trapBox();
+  if (!box) return;
+  const list = [...box.querySelectorAll("a[href],button,input,select,textarea")].filter((el) => !el.disabled);
+  const i = list.indexOf(document.activeElement), last = list.length - 1;
+  if (i >= 0 && (e.shiftKey ? i > 0 : i < last)) return;   // a step inside is the browser's
+  e.preventDefault();
+  (list[e.shiftKey ? last : 0] || box).focus();
+}, true);
 // `title` and `tools` fill the title row before the close button; `after` goes after the box, inside the backdrop
 // (a dialog opened over this one); `onSubmit` makes the box a form.
-function Dialog({ id, cls, box, width, label, modal, title, tools, esc, busy, onClose, onSubmit, closeText, closeClass, closeTitle, focusClose, after, ev, children }) {
+function Dialog({ id, cls, box, width, label, modal, title, tools, esc, busy, onClose, onSubmit, closeText, closeClass, closeTitle, focusClose, trap, after, ev, children }) {
   const ref = useRef(null);
   useReturnFocus();
   useLayoutEffect(() => { ref.current.dsDialog = { esc, busy, onClose }; });
+  // After every render: a button that went away or got disabled leaves the focus on the page.
+  useLayoutEffect(() => { if (trap) holdFocus(); });
   const Box = onSubmit ? "form" : "div";
-  return html`<div class=${"modal" + (cls ? " " + cls : "")} id=${id} data-ev=${ev} ref=${ref} onClick=${(e) => { if (!busy && backdropHit(e)) onClose(); }}>
-    <${Box} class=${"mbox" + (box ? " " + box : "")} style=${width ? { width: "min(" + width + "px,100%)" } : undefined} role="dialog" aria-modal=${modal ? "true" : undefined} aria-label=${label} onSubmit=${onSubmit}>
+  return html`<div class=${"modal" + (cls ? " " + cls : "")} id=${id} data-ev=${ev} data-trap=${trap ? "" : undefined} ref=${ref} onClick=${(e) => { if (!busy && backdropHit(e)) onClose(); }}>
+    <${Box} class=${"mbox" + (box ? " " + box : "")} style=${width ? { width: "min(" + width + "px,100%)" } : undefined} role="dialog" tabindex=${trap ? "-1" : undefined} aria-modal=${modal ? "true" : undefined} aria-label=${label} onSubmit=${onSubmit}>
       <div class="mhd">${title}<span class="sp"></span>${tools}<button type=${onSubmit ? "button" : undefined} class=${"btn sm mclose" + (closeClass ? " " + closeClass : "")} title=${closeTitle} autofocus=${focusClose || undefined} disabled=${!!busy} onClick=${onClose}>${closeText || "✕"}</button></div>
       ${children}
     </${Box}>${after}</div>`;
@@ -3857,7 +3877,7 @@ function AddAccountDialog({ start, kinds, hosts, project, onClose }) {
     } catch (x) { setErr(String(x.message || x)); setBusy(false); }
   };
   // Escape closes this dialog and not Settings under it: it is the top window.
-  return html`<${Dialog} cls="acct-dlg login-dlg" width=${480} modal label="Add account" title="Add account" esc onClose=${onClose} onSubmit=${send}>
+  return html`<${Dialog} cls="acct-dlg login-dlg" width=${480} modal label="Add account" title="Add account" esc trap onClose=${onClose} onSubmit=${send}>
       <div class="qbody acct-form">
         <label class="pf-field">Agent<select class="pf-in add-agent" value=${agent} onChange=${(e) => setAgent(e.target.value)}>${kinds.map((k) => html`<option key=${k.agent} value=${k.agent}>${k.agent}</option>`)}</select></label>
         <label class="pf-field">Name<input class="pf-in add-name" type="text" value=${name} onInput=${(e) => setName(e.target.value)} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a lowercase letter, then a-z, 0-9 and -" /></label>
@@ -3895,7 +3915,7 @@ function PasteCode({ id, ready, onSent }) {
     catch (x) { setMsg("not sent: " + (x.message || x)); }
   };
   return html`<form class="acct-paste" onSubmit=${send}>
-    <input ref=${box} class="pf-in" type="text" aria-label="login code" placeholder="paste the code from that page" disabled=${!ready} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+    <input ref=${box} class="pf-in" type="text" aria-label="login code" placeholder="paste the code" disabled=${!ready} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     <button type="submit" class="btn" disabled=${!ready}>Send code</button>${msg && html`<span class="lu awarn" role="status">${msg}</span>`}</form>`;
 }
 // How long a sent code reads "Checking the code…" while nothing changes: the loop can write the same `why` twice.
@@ -3946,7 +3966,7 @@ function LoginPopup({ at, adds, kinds, toast }) {
     <li><div class="login-act">${url ? html`${open}<button type="button" class="btn" onClick=${() => copy(url, toast)}>Copy link</button>` : getting}</div></li>
     <li><${PasteCode} key=${at.id == null ? "new" : at.id} id=${at.id} ready=${!!a && a.state === "waiting_login" && !checking} onSent=${() => setSent({ state: a.state, why: a.why })} />${said}</li></ol>`;
   const title = at.relogin ? "Log in again" : at.account ? "Log in on " + at.host : "Add account";
-  return html`<${Dialog} cls="acct-dlg login-dlg" width=${480} modal label=${title} title=${title} esc onClose=${close}>
+  return html`<${Dialog} cls="acct-dlg login-dlg" width=${480} modal label=${title} title=${title} esc trap onClose=${close}>
       <div class="qbody login-body"><div class="login-who"><span class="mark">${at.agent}</span><b>${at.label}</b>${at.host && html`<span class="bdg where">on ${at.host}</span>`}</div>${body}</div>
       ${foot}</${Dialog}>`;
 }
@@ -3987,9 +4007,11 @@ function copy(text, setToast) {
 // Over plain http on a tailnet IP the async clipboard API is unavailable; use a hidden textarea.
 function fallbackCopy(text) {
   const t = document.createElement("textarea"); t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
-  document.body.appendChild(t); t.select();
+  const had = document.activeElement;
+  (trapBox() || document.body).appendChild(t); t.select();   // behind a held popup the box would lose the focus at once
   let ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
   t.remove();
+  if (had && had.isConnected && had.focus) had.focus({ preventScroll: true });
   return ok ? Promise.resolve() : Promise.reject(new Error("copy failed"));
 }
 

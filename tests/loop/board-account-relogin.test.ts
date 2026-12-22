@@ -370,3 +370,89 @@ test("a card for an account that cannot be logged in here has no button", async 
     expect(d.all(".modal .acct-relogin").length).toBe(0);
   } finally { await d.w.happyDOM.close(); }
 });
+
+// The DOM here moves no focus on Tab and clicks nothing on Enter: play the browser for what the board did not stop.
+async function keyboard(d: any) {
+  const press = async (key: string, shiftKey = false) => {
+    const at = d.doc.activeElement;
+    const stopped = !at.dispatchEvent(new d.w.KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
+    if (!stopped && key === "Tab") {
+      const list = d.all("a[href],button,input,select,textarea,[tabindex]").filter((el: any) => !el.disabled && el.getAttribute("tabindex") !== "-1");
+      const i = list.indexOf(at);
+      list[(i + (shiftKey ? -1 : 1) + list.length) % list.length]?.focus();
+    }
+    if (!stopped && key === "Enter" && at.tagName === "BUTTON" && !at.classList.contains("mclose")) at.click();
+    await wait();
+  };
+  const inside = () => !!d.doc.activeElement.closest(".login-dlg");
+  // Tab both ways, Enter at each stop; returns how many stops were outside the popup.
+  const round = async () => {
+    let out = 0;
+    for (const shift of [false, true]) for (let k = 0; k < 6; k++) { await press("Tab", shift); out += inside() ? 0 : 1; await press("Enter"); }
+    return out;
+  };
+  return { press, inside, round };
+}
+
+test("the login popup holds the keyboard over the card's window, and gives the focus back", async () => {
+  const { s, root } = fixture();
+  cards(s);
+  const b = buildBoard("fx", "", root) as any;
+  const d = await page(b);
+  try {
+    await d.click(cardRow(d));
+    const opener = d.$(".modal .qfoot .acct-relogin");
+    opener.focus();
+    await d.click(opener);
+    expect(d.doc.activeElement === d.$(".login-dlg .mbox")).toBe(true);
+    const k = await keyboard(d);
+    expect(await k.round()).toBe(0);
+    expect(d.posts.map((p) => p[0])).toEqual(["api/account-add"]);
+    // Focus put behind the popup comes back.
+    d.$(".modal .qfoot .acct-relogin").focus();
+    expect(k.inside()).toBe(true);
+    // The focused button goes away when the login ends: the next Tab is still inside.
+    b.account_adds = [openAdd({})];
+    await d.refresh();
+    d.$(".login-dlg .login-open").focus();
+    b.account_adds = [openAdd({ state: "done", url: null, text: "logged in again: ended@example.test" })];
+    await d.refresh();
+    expect(k.inside()).toBe(true);
+    await k.press("Tab");
+    expect(k.inside()).toBe(true);
+    await d.esc();
+    expect(d.all(".login-dlg").length).toBe(0);
+    expect(d.doc.activeElement === opener).toBe(true);
+    expect(d.posts.length).toBe(1);
+  } finally { await d.w.happyDOM.close(); }
+}, 30_000);
+
+test("over Settings the popup holds the keyboard: no other row's login starts, and a refresh leaves the code box", async () => {
+  const { s, root } = fixture();
+  holdLogin(s, { agent: "claude", account: "fine", from: "probe", notice: "Not logged in" }, T);   // a second row to press
+  const b = buildBoard("fx", "", root) as any;
+  const d = await page(b, "#settings/accounts");
+  try {
+    expect(d.all(".acct-pane .acct-relogin").length).toBeGreaterThan(1);
+    await wait(200);   // Settings puts its search box in focus late in this DOM
+    const opener = d.$(".acct-pane .acct-relogin");
+    opener.focus();
+    await d.click(opener);
+    const k = await keyboard(d);
+    expect(await k.round()).toBe(0);
+    expect(d.posts.length).toBe(1);
+    b.account_adds = [openAdd({})];
+    await d.refresh();
+    const box = d.$(".login-dlg .acct-paste input");
+    expect(box.getAttribute("placeholder")).toBe("paste the code");
+    box.focus();
+    box.value = "half";
+    b.account_adds = [openAdd({ why: "that code was refused" })];
+    await d.refresh();
+    expect(d.doc.activeElement === box).toBe(true);
+    expect(box.value).toBe("half");
+    await d.esc();
+    expect([d.all(".login-dlg").length, d.all("#settings").length]).toEqual([0, 1]);
+    expect(d.doc.activeElement === opener).toBe(true);
+  } finally { await d.w.happyDOM.close(); }
+}, 30_000);
