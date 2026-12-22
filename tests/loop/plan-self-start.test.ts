@@ -92,6 +92,10 @@ test("the setting has no environment override: a Thinker's own shell cannot swit
   const f = rig({ setting: "off" }), env = { DS_LIMIT_PLAN_SELF_START: "on" };
   f.pick("q-dir");
   expect(f.ds(["config", "get", "shop", "limits.conf", "plan_self_start"], "thinker", env).out).not.toMatch(/\bon\b/);
+  // The operator's own views say what the store reads, not what a shell says.
+  const shown = f.ds(["limits-ts", "show", "--json", "shop"], "", env);
+  expect(shown.out).toContain('"plan_self_start"');
+  expect(JSON.parse(shown.out).limits.find((l: { key: string }) => l.key === "plan_self_start")).toMatchObject({ value: "off", source: "override" });
   asked(f, f.start("q-dir", { env }), "plan_self_start is off for shop");
 });
 

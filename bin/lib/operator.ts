@@ -8,6 +8,7 @@ import { PROVIDER_SETTINGS } from "../backend/registry";
 import { confWord, textWord } from "./lib";
 import { ownHostLine, ownText } from "./settings-rows.ts";
 import { isHostKey } from "./host-settings.ts";
+import { limitFromEnv } from "../loop/settings/limits.ts";
 import { ticketUrlProblem } from "../loop/squad/plan-lines.ts";
 import { ticketWatchEventsProblem, ticketWatchProblem } from "../loop/squad/ticket-watch-config.ts";
 import { watchFoldersProblem } from "../loop/squad/watch-folders-config.ts";
@@ -74,7 +75,7 @@ export const limitEnvName = (key: string): string => ENV_NAMES[key] ?? `DS_LIMIT
 export function limitSrc(label: string, key: string): [string, string] {
   // U25, KTD16: a `[host]` key is this host's (env|host|default); the project's row of it is unread.
   if (isHostKey(key)) { const h = ownHostLine(key, limitEnvName(key)); return [h.value?.split(/\s+/)[0] ?? "", h.source ?? "unset"]; }
-  const ev = process.env[limitEnvName(key)] ?? "";
+  const ev = limitFromEnv(key) ?? "";
   if (ev) return [ev, "env"];
   const own = textWord(ownText(label, "limits.conf"), key);
   if (own) return [own, "override"];
