@@ -176,3 +176,16 @@ test("ds review start prints a refusal at once; with the switch on it files the 
   expect(ds("start", "tool").exitCode).toBe(0);
   expect(requests(s, "review-start")).toHaveLength(1);
 });
+
+test("an undecided project round of a project does not block its dev-studio round", () => {
+  const { s } = fixture();
+  const saved = process.env.DS_FEEDBACK_ORIGIN;
+  process.env.DS_FEEDBACK_ORIGIN = "https://github.com/example-org/dev-studio.git";
+  try {
+    // "shop" ran a project round before it was recognised as dev-studio by its repo.
+    squadRow(s, "shop", "self-review-old", { framing: "Weekly self-review of shop, project round. Facts: x --scope project --since 1 --until 2" });
+    s.db.run("UPDATE projects SET owner = 'example-org', name = 'dev-studio' WHERE label = 'shop'");
+    expect(reviewBlock(s, "shop")).toBeNull();
+    expect(reviewState(s, "shop").kind).toBe("dev-studio");
+  } finally { if (saved === undefined) delete process.env.DS_FEEDBACK_ORIGIN; else process.env.DS_FEEDBACK_ORIGIN = saved; }
+});

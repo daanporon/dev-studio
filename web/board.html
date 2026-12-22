@@ -8772,7 +8772,7 @@ function HostKeyRow({ host, main, k, toast, reload }) {
   const value = draft ?? (k.main_reads != null ? k.override ?? k.main_reads : k.value);
   const source = k.source === "env" ? "env on that host (" + k.env + ")" : k.source;
   const ctl = k.fileOnly ? html`<code>${k.value || "-"}</code>`
-    : html`${k.allowed ? html`<select aria-label=${id} disabled=${fixed || busy} value=${value} onChange=${(e) => setDraft(e.target.value)}>${(k.allowed.includes(value) ? k.allowed : [value, ...k.allowed]).map((v) => html`<option key=${v} value=${v}>${v || "unset"}</option>`)}</select>`
+    : html`${k.allowed ? html`<select aria-label=${id} disabled=${fixed || busy} value=${value} onChange=${(e) => setDraft(e.target.value)}>${(k.allowed.includes(value) ? k.allowed : [value, ...k.allowed]).map((v) => html`<option key=${v} value=${v}>${k.labels?.[v] || v || "unset"}</option>`)}</select>`
       : html`<input aria-label=${id} disabled=${fixed || busy} value=${value} onInput=${(e) => setDraft(e.target.value)} />`}
       ${draft != null && html`<button class="btn sm host-save" disabled=${busy || !draft.trim()} onClick=${() => send({ action: "set", value: draft }, k.key + " set for " + host)}>Save on ${main ? "main" : host}</button>`}`;
   // The status line, as on a project row: none for a default.
