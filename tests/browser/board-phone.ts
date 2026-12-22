@@ -1448,6 +1448,45 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return !why;
   } })),
 
+  // The robot's ask bubble on a page the keyboard made short (Android, resizes-content): the check button, the text box and Ask
+  // are in view without scrolling the bubble, nothing covers them, and the buttons stay at least 36px high. With a question
+  // asked before, so the "Your questions" link takes its room too. Runs only at SHORT's sizes. It throws on a miss rather than
+  // being strict: the bubble's buttons are 36px by design, under the strict popup and page rules.
+  { name: "studio-bubble-short", strict: false, open: async (p, base) => {
+    await p.route("**/board.json*", async (route) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      data.studio = [{ label: data.project || "fixture", wt: "wt-studio", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null, restart: null }];
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await p.route("**/api/asked?*squad=_studio*", (r: any) => {
+      const q = new URL(r.request().url()).searchParams, project = q.get("project") || "fixture";
+      const asked = q.get("state") === "new" ? [] : [{ id: 1, project, squad: "_studio", to: "studio", text: "How far are the squads?", state: "seen", answers: [], follow_ups: [] }];
+      return r.fulfill({ json: { asked, older: null } });
+    });
+    await reload(p);
+    if (!(await click(p, "button.studio-bot"))) throw new Error("no robot");
+    await p.locator("[data-studio-history]").waitFor({ timeout: 5000 }).catch(() => {});
+    const size = p.viewportSize()!;
+    await p.screenshot({ path: join(OUT, `studio-bubble-short-${size.width}x${size.height}.png`) });
+    const why = await p.evaluate(() => {
+      const out: string[] = [], bub = document.querySelector(".studio-bub");
+      if (!bub) return "no bubble";
+      if (!bub.querySelector("[data-studio-history]")) out.push("no Your questions link");
+      const B = bub.getBoundingClientRect();
+      if (bub.scrollTop) out.push("the bubble is scrolled");
+      for (const sel of [".studio-ok", ".studio-in", ".studio-ask"]) {
+        const e = bub.querySelector(sel); if (!e) { out.push(sel + " is missing"); continue; }
+        const b = e.getBoundingClientRect();
+        if (b.top < Math.max(0, B.top) - 0.5 || b.bottom > Math.min(innerHeight, B.bottom) + 0.5) out.push(`${sel} spans ${Math.round(b.top)}-${Math.round(b.bottom)}, the bubble ${Math.round(B.top)}-${Math.round(B.bottom)} on ${innerHeight}`);
+        else if (!e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) out.push(sel + " is covered");
+        if (sel !== ".studio-in" && b.height < 36) out.push(`${sel} is ${Math.round(b.height)}px high`);
+      }
+      return out.join("; ");
+    });
+    if (why) throw new Error(why);
+    return true;
+  } },
   // == last check ==
 ];
 
@@ -1539,13 +1578,18 @@ const shoot = async (size: any, v: View, base: boolean, before?: (p: any) => Pro
   return { opened, m } as any;
 };
 
+// A phone page with the keyboard up, where the keyboard shrinks it.
+const SHORT = [[375, 367], [390, 364], [390, 328]];
 // The long name and its menu are also measured at 390 px (the middle phone width).
-const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-idle", "chat-bot-long", "chat-bot-keyboard", "chat-bot-gone", "chat-bot-gave-up", "studio-chat-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! }))];
+const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-idle", "chat-bot-long", "chat-bot-keyboard", "chat-bot-gone", "chat-bot-gave-up", "studio-chat-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! })),
+  ...SHORT.map(([w, h]) => ({ size: { w, h, phone: true }, v: VIEWS.find((v) => v.name === "studio-bubble-short")! }))];
 for (const { size, v } of RUNS) {
   if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
   if (v.name === "chat-panel" && size.phone) continue;   // the side panel is part of the full-screen squad view
-  if (!mine(`${size.w}/${v.name}`)) continue;
-  const key = `${size.w}/${v.name}`; const { opened, m, why, threw, kb, back, cover, stays, hide, lock, after, y0 } = await shoot(size, v, false);
+  if (v.name === "studio-bubble-short" && !SHORT.some(([w, h]) => w === size.w && h === size.h)) continue;
+  const key = `${size.w}/${v.name}${v.name === "studio-bubble-short" ? "-" + size.h : ""}`;
+  if (!mine(key)) continue;
+  const { opened, m, why, threw, kb, back, cover, stays, hide, lock, after, y0 } = await shoot(size, v, false);
   report[key] = { opened, m, kb, back, cover, stays, hide, lock, after };
   if (!opened) { if (v.strict || threw) breaks.push(`${key}: did not open (${why})`); continue; }
   if (v.kind === "keyboard") {
