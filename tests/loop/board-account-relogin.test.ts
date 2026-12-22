@@ -351,6 +351,10 @@ test("the login ended card and its window have Log in again, which opens the pop
     d.$(".modal .qfoot .acct-relogin").dispatchEvent(new d.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     await wait();
     expect(d.posts.filter((p) => p[0] === "api/answer").length).toBe(0);
+    // Only Enter stays on the button (the closed popup returns focus there): a number still picks.
+    d.$(".modal .qfoot .acct-relogin").dispatchEvent(new d.w.KeyboardEvent("keydown", { key: "1", bubbles: true, cancelable: true }));
+    await wait();
+    expect(d.$(".modal .opt.on").textContent).toContain("Logged in");
   } finally { await d.w.happyDOM.close(); }
 });
 
