@@ -23,6 +23,7 @@ import { promptDraft } from "../../bin/loop/squad/member-ready.ts";
 import type { Store } from "../../bin/loop/core/store.ts";
 import { stopServer, stopServerSync, unitName } from "../../bin/backend/server-unit.ts";
 import { conformance } from "./backend-conformance.ts";
+import { fakeHerdr } from "./fake-herdr.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "ds-hd-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -92,7 +93,7 @@ describe("the login shell a herdr server runs", () => {
 
 describe("herdr protocol pin", () => {
   // A socket that answers like herdr, with the given ping result.
-  function fakeHerdr(sock: string, pong: Record<string, unknown>) {
+  function pingHerdr(sock: string, pong: Record<string, unknown>) {
     const s = createServer((c) => {
       let buf = "";
       c.setEncoding("utf8");
@@ -142,6 +143,36 @@ describe("herdr protocol pin", () => {
       screen = `out\r\n❯ LAN server`;
       expect(await at()).toBeGreaterThan(5);
     } finally { s.close(); }
+  });
+
+  test("terminal.observe: one pane.list, one read per pane, and the time terminal.last_output keeps", async () => {
+    const h = await fakeHerdr(), b = checked(herdrBackend(h.sock));
+    h.add({ id: "h-1", cwd: "/w/1", screen: "one\n❯ ", status: "working" });
+    h.add({ id: "h-2", cwd: "/w/2", agent: null, status: "unknown", screen: "$ " });
+    h.add({ id: "h-3", cwd: "/w/3", unreadable: true, status: "blocked" });
+    const observe = async () => { const a = await b.call("terminal.observe", {}); if (!a.ok) throw new Error(a.error.message); return a.terminals; };
+    const last = async (id: string) => { const a = await b.call("terminal.last_output", { id }); return a.ok ? a.at : a.error.code; };
+    const first = await observe();
+    expect(h.of("pane.list")).toHaveLength(1);
+    expect(h.of("pane.read").map((p) => p.pane_id).sort()).toEqual(["h-1", "h-2", "h-3"]);
+    expect(first.map((t) => [t.id, t.text, t.state, t.at_shell])).toEqual([["h-1", "one\n❯", "working", undefined], ["h-2", "$", "unknown", true], ["h-3", null, "waiting", undefined]]);
+    expect(first[0]!.at).toBeGreaterThan(5);
+    expect(first[2]!.at).toBeNull();
+    // Unchanged for either path: neither writes a new time over the kept one.
+    h.panes.get("h-1")!.tokens.ds_oa = "5";
+    expect([(await observe())[0]!.at, await last("h-1")]).toEqual([5, 5]);
+    h.panes.get("h-1")!.screen = "two\n❯ ";
+    const moved = (await observe())[0]!.at;
+    expect(moved).toBeGreaterThan(5);
+    expect(await last("h-1")).toBe(moved);
+  });
+
+  test("terminal.observe: a pane whose hash cannot be kept answers its text without a time", async () => {
+    const h = await fakeHerdr(), b = checked(herdrBackend(h.sock));
+    h.add({ id: "h-1", cwd: "/w/1", screen: "one" });
+    h.down.add("pane.report_metadata");
+    const a = await b.call("terminal.observe", {});
+    expect(a.ok && a.terminals.map((t) => [t.id, t.text, t.at])).toEqual([["h-1", "one", null]]);
   });
 
   describe("submit", () => {
@@ -220,7 +251,7 @@ describe("herdr protocol pin", () => {
   });
 
   test("a server on another protocol is refused on every op", async () => {
-    const sock = join(dir, "old.sock"), s = fakeHerdr(sock, { version: "0.9.0", protocol: HERDR_PROTOCOL - 1 });
+    const sock = join(dir, "old.sock"), s = pingHerdr(sock, { version: "0.9.0", protocol: HERDR_PROTOCOL - 1 });
     try {
       for (const op of ["backend.info", "terminal.list"] as const) {
         const a = await herdrBackend(sock).call(op, {});
@@ -230,7 +261,7 @@ describe("herdr protocol pin", () => {
   });
 
   test("the pinned protocol answers backend.info, and herdr's not_found codes map to not_found", async () => {
-    const sock = join(dir, "pin.sock"), s = fakeHerdr(sock, { version: "0.9.5", protocol: HERDR_PROTOCOL });
+    const sock = join(dir, "pin.sock"), s = pingHerdr(sock, { version: "0.9.5", protocol: HERDR_PROTOCOL });
     try {
       const b = checked(herdrBackend(sock));
       expect(await b.call("backend.info", {})).toEqual({ ok: true, name: "herdr", version: "0.9.5", capabilities: HERDR_CAPS });
@@ -298,6 +329,7 @@ describe("herdr for a project, no server", () => {
     const raw = projectHerdr("realp", { stateRoot: join(dir, "state") }), b = checked(raw);
     expect(raw.dir).toBe(join(dir, "state", "realp", "loop", "herdr"));
     expect(await b.call("terminal.list", {})).toEqual({ ok: true, terminals: [] });
+    expect(await b.call("terminal.observe", {})).toEqual({ ok: true, terminals: [] });
     expect(await b.call("terminal.close", { id: "h-1" })).toEqual({ ok: true, closed: false });
     for (const a of [await b.call("agent.state", { id: "h-1" }), await b.call("terminal.read", { id: "h-1" })])
       expect(a.ok ? "ok" : a.error.code).toBe("not_found");
@@ -370,6 +402,7 @@ if ("skip" in got) {
     make: () => herdrBackend(srv.socket),
     cwd: dir,
     timeout: 30_000,
+    observe: true,
     survive: {
       caller: [process.execPath, HERDR, "caller", bin, svDir, svName, home],
       client: () => herdrBackend(join(svDir, "herdr.sock")),
