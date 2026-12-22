@@ -210,6 +210,8 @@ describe("the answers", () => {
     f.s.upsert("episodes", { project: "", subject: REPO, kind: "main-read" }, { next_at: T });
     f.answer("shop", id, "Start a fix");
     await f.tick(T + 2 * MIN);
+    const { result } = f.s.db.query("SELECT result FROM requests WHERE kind = 'dismiss'").get() as { result: string };
+    expect(result).toContain("main is green again");
     expect(f.starts()).toEqual([]);
     expect(f.cards("shop")).toHaveLength(0);
   });
