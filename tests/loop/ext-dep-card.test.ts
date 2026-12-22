@@ -244,11 +244,11 @@ describe("a card ready.ts raises stays until ready.ts clears it", () => {
     expect(extDepCards(s, "fx", T + 26 * HOUR).map((a) => [a.kind, (a.payload as Row).id])).toEqual([["alert-clear", card.id]]);
   });
 
-  test("plan_unapproved: still a loop note, kept at +25h", async () => {
+  test("plan_unapproved: waits on the squad's row, kept at +25h", async () => {
     const s = setup();
     const card = await file(s, { project: "fx", squad: "demo", subject: "plan.unapproved|demo/p.md", kind: "alert", episode: `e@${T}`, payload: { title: "t", text: "t", card: "plan_unapproved" } } as never);
     expect(card.kind).toBe("plan_unapproved");
-    expect(cardPlace(card, T)).toBe("note");
+    expect(cardPlace({ ...card, since: new Date(T * 1000).toISOString() }, T)).toBe("squad");
     expect(dropped(s, card.id, T + 25 * HOUR)).toEqual([]);
     // ready.ts no longer holds a unit for that plan: it clears the card itself.
     const clears = ready({ store: s, project: "fx", now: T + 26 * HOUR } as never).filter((a) => a.kind === "alert-clear" && a.subject === "plan.unapproved|demo/p.md");

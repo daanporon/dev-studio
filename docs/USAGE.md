@@ -853,6 +853,16 @@ plus the **Needs you** queue (every squad question the Lead pinged you about,
 each tagged with the Lead to answer at, blocked first). It recomputes each time —
 never a stale snapshot. By default it prints once; `--watch` re-renders until Ctrl-C.
 
+**Cards with a squad's Lead.** A card the squad's Lead can handle (a red or old PR, a merge that waits on the Lead, unread
+Run mail, a failed rebind, …) is not yet yours. The web board puts its count on the squad's row; click the number, or
+open the squad, to read the cards under **With its Lead**: title, age, text, PR link, its button, **Dismiss**, and when
+it moves to **Needs you**. It moves after `lead_card_needs_h` hours (12; `0` = at once) from the first time it was
+raised, and then says how long its Lead has had it. A refusal of the squad's request or a stopped review waits
+`refusal_needs_min` (4 hours) instead. While the squad is suspended or on hold the card stays on the row. A card whose
+squad has no row on the board is under **Needs you** at once. On the row a card does not end by age; once under
+**Needs you** it ends a day after it moved if nothing raised it again (cards that last until fixed, such as a
+stopped board or a settings file problem, stay).
+
 **WORK ITEMS (the plan on the board).** Under each squad the board lists the plan's
 units from the squad state's `units[]`, each with a live status: `✓ done`,
 `⟳ dispatched` (with the Builder's live state), `⚠ dispatched — builder GONE`
@@ -893,7 +903,8 @@ when the PR opened and leaves `red <age>` out. The unit rows and the text board 
 the board shows and counts, not the loop's pokes (`pr_stale_min`).
 
 **A red PR that stays red.** The loop pokes a blocked unit PR's Builder twice, then tells its Lead (`stale_lead_min`, 30
-minutes later), then puts a **Red PR still blocked** card under **Needs you** (`stale_alert_min`, 60 minutes after that). That
+minutes later), then puts a **Red PR still blocked** card (`stale_alert_min`, 60 minutes after that), on the squad's row under **With its Lead** and, after `lead_card_needs_h`
+(12 hours), under **Needs you** ([Read the board](#read-the-board)). That
 ladder runs once per red stretch, from the read that blocks the PR until it is ready, merged or closed. When the PR then shows a
 kind of blocker it has not had for `stale_rearm_h` hours (6; review threads, a conflict, a failing check or changes requested),
 the ladder runs once more, a new round: the Builder's first poke says what is new, and the Lead's request and the card say

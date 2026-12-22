@@ -38,7 +38,7 @@ test("a squad closed with units open is nothing", () => {
 
 const squad = (units: string[], over: any = {}) => ({ label: "fixture", topic: "a", status: "running", display_status: "running", topic_plan: null, plans: [], members: [],
   units: units.map((state, i) => ({ slug: "u" + i, state, status: state })), ...over });
-const board = (over: any = {}) => ({ ...empty, project: "fixture", projects: [{ label: "fixture" }], loop: {}, needs_you: [], away: [], live_waiting: [], loop_notes: [], header: {}, ...over });
+const board = (over: any = {}) => ({ ...empty, project: "fixture", projects: [{ label: "fixture" }], loop: {}, needs_you: [], away: [], live_waiting: [], header: {}, ...over });
 
 async function after(first: any, second: any, check: (doc: any) => unknown, before?: (w: any) => void) {
   const b = board({ squads: [first] });
@@ -95,7 +95,6 @@ async function sky(over: any) {
 const need = { squad: "a", label: "fixture", kind: "question", id: "q1", title: "Which?", text: "Which?", choices: [], options: [] };
 for (const [name, shown, over] of [
   ["nothing needs you", true, {}],
-  ["only loop notes", true, { loop_notes: [{ project: "fixture", id: "n1", title: "a note", text: "a note" }] }],
   ["a question waits", false, { needs_you: [need] }],
   ["an away spell waits", false, { away: [{ project: "fixture", on: false, unseen: 1, decisions: [] }] }],
   ["the loop is down", false, { loop: { down: true } }],

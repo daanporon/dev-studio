@@ -46,7 +46,7 @@ const rig = async (b: any) => {
 };
 
 test("Mark read in a debrief window: one answer, the window and the card are gone with no new board data", async () => {
-  const { r, w, doc, posts, wait, click } = await rig({ ...board, needs_you: [debrief], loop_notes: [], archived: [{ topic: "newy", label: "fixture", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], plans: [], lavish: [], debrief: "NEWY-BODY" }] });
+  const { r, w, doc, posts, wait, click } = await rig({ ...board, needs_you: [debrief], archived: [{ topic: "newy", label: "fixture", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], plans: [], lavish: [], debrief: "NEWY-BODY" }] });
   try {
     click(doc.querySelector('.qnote [data-ev="open-debrief"]')); await wait();
     expect(doc.body.textContent).toContain("NEWY-BODY");
@@ -61,7 +61,7 @@ test("Mark read in a debrief window: one answer, the window and the card are gon
 });
 
 test("a done row with a debrief opens it; Close squad (confirmed) files one close request, closes the window and hides the row", async () => {
-  const { r, w, doc, posts, wait, click } = await rig({ ...board, needs_you: [done], loop_notes: [], squads: [{ label: "fixture", topic: "dn", status: "done", display_status: "done", display_key: "done", members: [], units: [], plans: [], prs: [], lavish: [], type: "feature", autonomy: "checkpoint", ship_mode: "ce-pipeline", debrief: "DONE-DEBRIEF" }] });
+  const { r, w, doc, posts, wait, click } = await rig({ ...board, needs_you: [done], squads: [{ label: "fixture", topic: "dn", status: "done", display_status: "done", display_key: "done", members: [], units: [], plans: [], prs: [], lavish: [], type: "feature", autonomy: "checkpoint", ship_mode: "ce-pipeline", debrief: "DONE-DEBRIEF" }] });
   try {
     const row = doc.querySelector(".qnote"); click(row); await wait();
     expect(doc.body.textContent).toContain("DONE-DEBRIEF");
@@ -76,7 +76,7 @@ test("a done row with a debrief opens it; Close squad (confirmed) files one clos
 });
 
 test("a question card's doc window has Answer, which opens the question's card", async () => {
-  const { r, w, doc, wait, click } = await rig({ ...board, needs_you: [quest], loop_notes: [] });
+  const { r, w, doc, wait, click } = await rig({ ...board, needs_you: [quest] });
   try {
     click(doc.querySelector('.qnote [data-ev="open-doc"]')); await wait();
     const foot = doc.querySelector('.modal .qfoot[data-ev="plan-foot"]');
@@ -90,7 +90,7 @@ test("a question card's doc window has Answer, which opens the question's card",
 
 test("mobile-layout-fixes U1: a Needs-you row's meta prints the age separator only with an age, and keeps the squad name apart", async () => {
   const noAge = { ...done, age_min: null }, aged = { ...done, id: "d2", age_min: 7, from: "lead" };
-  const { w, doc, wait } = await rig({ ...board, needs_you: [noAge, aged], loop_notes: [] });
+  const { w, doc, wait } = await rig({ ...board, needs_you: [noAge, aged] });
   try {
     await wait();
     const metas = [...doc.querySelectorAll(".qnote .sq")].map((e: any) => e.textContent.trim());

@@ -1668,7 +1668,7 @@ jt "reset U2: the card offers Use now and Skip"       "$TMP/rs.json" '[.needs_yo
 HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/sp.json"
 jt "spend cards: Unit spending a lot is Needs-you with Keep going and Pause it" "$TMP/sp.json" '[.needs_you[] | select(.id=="sweep-unit-tokens.sq.u1-1")] | length == 1 and ([.[0].choices[].label] == ["Keep going","Pause it"])'
 jt "spend cards: Builder paused for spend is Needs-you with Resume and Keep paused" "$TMP/sp.json" '[.needs_you[] | select(.id=="sweep-unit-stop.sq.u2-1")] | length == 1 and ([.[0].choices[].label] == ["Resume","Keep paused"])'
-jt "spend cards: neither is a loop note" "$TMP/sp.json" '[.loop_notes[] | select(.id | startswith("sweep-unit-"))] | length == 0'
+jt "spend cards: neither is on a squad's row" "$TMP/sp.json" '[.squads[].cards[] | select(.id | startswith("sweep-unit-"))] | length == 0'
 "$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-tokens.sq.u1-1 >/dev/null
 "$ROOT/bin/lib/alerts.sh" "$CRA" resolve sweep-unit-stop.sq.u2-1 >/dev/null
 # (The journal ends with the loop's own `checkpoint failed` line, which is no step of the Builder's.)
@@ -1753,7 +1753,7 @@ jt "claude-login-ended U4: after the hold ends the row is plain" "$TMP/lg2.json"
 jt "claude-login-ended U4: after the hold ends the account is free" "$TMP/lg2.json" '.accounts_summary | .free == 2 and .login == []'
 eq "claude-login-ended U4 page: the row has a login ended badge" "$(grep -cF 'a.login ? html`<span class="bdg limited">login ended' "$ROOT/web/board.html")" "1"
 
-# needs-you-dismiss-only U2: a stopped review of a squad unit is a loop note on its squad's row (not Needs-you)
+# needs-you-dismiss-only U2: a stopped review of a squad unit is a card on its squad's row (not Needs-you)
 # until it has lasted refusal_needs_min; one with no squad is Needs-you at once.
 "$ROOT/bin/lib/alerts.sh" "$CRA" add review-stopped:u2-sq "Reviews stopped: plq-sq U1" "Reviews stopped for u2-sq" \
   "" "" '{"kind":"review_stopped","squad":"plq-sq","unit":"U1","slug":"u1","branch":"u2-sq","failures":2}' >/dev/null
@@ -1761,9 +1761,32 @@ eq "claude-login-ended U4 page: the row has a login ended badge" "$(grep -cF 'a.
   "" "" '{"kind":"review_stopped","branch":"u2-nosq","failures":2}' >/dev/null
 mkdb "$LBL"; render "$LBL" --json > "$TMP/rs.json"
 jt "needs-you-dismiss-only U2: a fresh squad-unit stopped review is not in Needs-you" "$TMP/rs.json" '[.needs_you[] | select(.id=="review-stopped:u2-sq")] | length == 0'
-jt "needs-you-dismiss-only U2: it is a loop note and on its squad's notes" "$TMP/rs.json" '([.loop_notes[] | select(.id=="review-stopped:u2-sq")] | length == 1) and ([.squads[] | select(.topic=="plq-sq") | .notes[] | select(.id=="review-stopped:u2-sq")] | length == 1)'
-jt "needs-you-dismiss-only U2: a stopped review with no squad is Needs-you at once" "$TMP/rs.json" '([.needs_you[] | select(.id=="review-stopped:u2-nosq")] | length == 1) and ([.loop_notes[] | select(.id=="review-stopped:u2-nosq")] | length == 0)'
+jt "needs-you-dismiss-only U2: it is on its squad's cards" "$TMP/rs.json" '[.squads[] | select(.topic=="plq-sq") | .cards[] | select(.id=="review-stopped:u2-sq")] | length == 1'
+jt "needs-you-dismiss-only U2: a stopped review with no squad is Needs-you at once" "$TMP/rs.json" '([.needs_you[] | select(.id=="review-stopped:u2-nosq")] | length == 1) and ([.squads[].cards[] | select(.id=="review-stopped:u2-nosq")] | length == 0)'
 rm -f "$CRA"
+
+# loop-notes-cleanup U3: a card a squad's Lead handles waits on the squad's row for lead_card_needs_h (12), then is
+# Needs-you; a suspended squad keeps it on the row; with no listed squad it is Needs-you at once. The hours count from
+# the first raise, so a card raised again every hour still moves.
+ago() { date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ; }
+lcard() { dbw "INSERT INTO observed_alerts (project, id, doc, observed_at) VALUES ('$LBL', '$1', '{\"id\":\"$1\",\"kind\":\"pr_stale\",\"squad\":\"$2\",\"title\":\"Red PR $1\",\"question\":\"x\",\"since\":\"$(ago "$3")\"}', $(date +%s))"; }
+where() { jq -r --arg id "$2" '"\([.needs_you[] | select(.id==$id)] | length) \([.squads[] | select(.topic=="plq-sq") | .cards[] | select(.id==$id)] | length)"' "$1"; }
+mail() { "$ROOT/bin/lib/alerts.sh" "$CRA" add lc-mail "Run mail stuck" "$1" "" "" '{"kind":"run_mail_stuck","squad":"plq-sq"}' >/dev/null; }
+mail x
+jq --arg t "$(ago 13)" '.alerts |= map(if .id == "lc-mail" then .since = $t else . end)' "$CRA" > "$TMP/cra.json" && cp "$TMP/cra.json" "$CRA"
+mail "x again"
+mkdb "$LBL"
+lcard lc-11h plq-sq 11; lcard lc-13h plq-sq 13; lcard lc-lost no-such-sq 1
+render "$LBL" --json > "$TMP/lc.json"
+eq "U3: a red PR card at 11 hours is on the row"                "$(where "$TMP/lc.json" lc-11h)" "0 1"
+eq "U3: a red PR card at 13 hours is in Needs-you"              "$(where "$TMP/lc.json" lc-13h)" "1 0"
+eq "U3: a card with no listed squad is in Needs-you at once"    "$(where "$TMP/lc.json" lc-lost)" "1 0"
+eq "U3: a stuck Run mail card raised again counts from the first raise" "$(where "$TMP/lc.json" lc-mail)" "1 0"
+dbw "UPDATE squads SET status = 'suspended' WHERE project = '$LBL' AND topic = 'plq-sq'"
+render "$LBL" --json > "$TMP/lc.json"
+eq "U3: a red PR card at 13 hours on a suspended squad is on the row" "$(where "$TMP/lc.json" lc-13h)" "0 1"
+rm -f "$CRA"
+mkdb "$LBL"
 
 # needs-you-dismiss-only U1: a Studio card's `choices` are its options only when the answer acts (2+ options, or
 # `acts_on_answer`); a lone option that does nothing is `when`.
@@ -1932,7 +1955,7 @@ TIDY_TXT="$(bun -e '
 "$ROOT/bin/lib/alerts.sh" "$CRA" add "cleanup:$LBL.card" "Host tidy: $LBL" "Needs you: 1 removable.
 $TIDY_TXT" "" "" '{"kind":"host_tidy","removable":1}' >/dev/null
 board "$LBL" > "$TMP/tidy.json"
-TIDY_SEL="(.needs_you[], .loop_notes[]) | select(.title==\"Host tidy: $LBL\") | .text"
+TIDY_SEL="(.needs_you[], .squads[].cards[]) | select(.title==\"Host tidy: $LBL\") | .text"
 jt "U1 sizes: the measured row's size is shown as it is" "$TMP/tidy.json" "[$TIDY_SEL] | length == 1 and (.[0] | contains(\"- [d] removable · 3.0 GB · /w/ds-measured\"))"
 jt "U1 sizes: a partial row not measured yet reads ≥"    "$TMP/tidy.json" "[$TIDY_SEL][0] | contains(\"- [c] too new · ≥ 2.0 MB · /h/partial\") and (contains(\"≥ 3.0 GB\") | not)"
 jt "U2 trim: the class f row reads its folders kept and entries inside" "$TMP/tidy.json" "[$TIDY_SEL][0] | contains(\"Trim /srv/zzcache-*: 2 folders kept, 40 entries inside (10.0 MB), 30 removable, too new 9, not ours 0, in use 1.\") and contains(\"- [f] removable · 10.0 MB · 40 entries inside 2 folders matching /srv/zzcache-* (kept)\")"
@@ -1957,10 +1980,10 @@ render "$LBL" --json > "$TMP/disk.json"
 jt "disk U3: a closed spell leaves no disk field"         "$TMP/disk.json" 'has("disk") | not'
 dbw "DELETE FROM observed_alerts WHERE id LIKE 'sweep-disk-pressure%'"
 
-# loop-tick-8s U4: a slow-ticks card (sweep-tick-alarm.slow-<n>) is a Needs-you card, not a loop note.
+# loop-tick-8s U4: a slow-ticks card (sweep-tick-alarm.slow-<n>) is a Needs-you card, not a card on a squad's row.
 dbw "INSERT INTO observed_alerts (project, id, doc, observed_at) VALUES ('$LBL', 'sweep-tick-alarm.slow-1', '{\"id\":\"sweep-tick-alarm.slow-1\",\"asker\":\"sweep\",\"title\":\"Loop ticks slow: 9.0 s\",\"question\":\"Loop ticks slow: 9.0 s a tick over the last 3 windows (limit 6.0 s), slow for 20 min. Slowest steps a tick: observe:orca 4.5 s.\",\"since\":\"2026-11-20T09:00:00Z\"}', $DNOW)"
 render "$LBL" --json > "$TMP/tickalarm.json"
-jt "tick-alarm U4: the card is in Needs-you" "$TMP/tickalarm.json" '([.needs_you[] | select(.id=="sweep-tick-alarm.slow-1")] | length == 1) and ([.loop_notes[] | select(.id=="sweep-tick-alarm.slow-1")] | length == 0)'
+jt "tick-alarm U4: the card is in Needs-you" "$TMP/tickalarm.json" '([.needs_you[] | select(.id=="sweep-tick-alarm.slow-1")] | length == 1) and ([.squads[].cards[] | select(.id=="sweep-tick-alarm.slow-1")] | length == 0)'
 dbw "DELETE FROM observed_alerts WHERE id LIKE 'sweep-tick-alarm%'"
 
 # reasked-question-shows-answered U1: an answered earlier asking of a re-asked question (same id, status answered)

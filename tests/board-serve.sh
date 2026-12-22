@@ -1086,22 +1086,20 @@ eq "alert: empty-dismissed gone from alerts.json" "$(jq '.alerts | length' "$DBR
 sleep 2.1
 jt "alert: empty-dismissed gone from the board" <(curl -s "http://127.0.0.1:$PORT/board.json") '[.needs_you[] | select(.squad=="_studio")] | length == 0'
 
-# U1: a Red-PR card (a loop note) lands in loop_notes and on its squad, not in needs_you or the count;
-# a self-healing card inside its grace period is in neither; the page shows the closed toggle row.
+# U1: a fresh Red-PR card waits on its squad's row, not in needs_you or the count; a self-healing card inside
+# its grace period is in neither.
 DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; const s = open(); const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
-for (const a of [{id:"loop-rca_wt-1",asker:"loop",title:"ans · lead: Red PR still blocked",question:"PR 5 is red",squad:"ans",since:"2026-10-08T09:00:00Z"},
+for (const a of [{id:"loop-rca_wt-1",asker:"loop",kind:"pr_stale",title:"ans · lead: Red PR still blocked",question:"PR 5 is red",squad:"ans",since:now},
   {id:"loop-member_x-1",asker:"loop",title:"ans · lead: Agent broken",kind:"agent_broken",question:"it broke",squad:"ans",since:now}])
   s.upsert("observed_alerts", {project: process.argv[1], id: a.id}, {doc: JSON.stringify(a), observed_at: Math.floor(Date.now() / 1000)}); s.close();' "$LBL"
 sleep 2.1
 curl -s "http://127.0.0.1:$PORT/board.json" > "$TMP/notes.json"
-jt "U1: the Red-PR card is a loop note" "$TMP/notes.json" '[.loop_notes[] | select(.id=="loop-rca_wt-1")] | length == 1'
-jt "U1: the loop note is not in needs_you" "$TMP/notes.json" '[.needs_you[] | select(.squad=="_studio")] | length == 0'
-jt "U1: a card in its grace period is in neither" "$TMP/notes.json" '[.loop_notes[], .needs_you[]] | all(.id != "loop-member_x-1")'
-jt "U1: the loop note is on its squad" "$TMP/notes.json" '.squads[] | select(.topic=="ans") | [.notes[].id] == ["loop-rca_wt-1"]'
+jt "U1: the Red-PR card is on its squad" "$TMP/notes.json" '.squads[] | select(.topic=="ans") | [.cards[].id] == ["loop-rca_wt-1"]'
+jt "U1: the squad's card is not in needs_you" "$TMP/notes.json" '[.needs_you[] | select(.squad=="_studio")] | length == 0'
+jt "U1: a card in its grace period is in neither" "$TMP/notes.json" '[.squads[].cards[], .needs_you[]] | all(.id != "loop-member_x-1")'
 jt "U1: needs_count counts asks only" "$TMP/notes.json" '.needs_count == ([.needs_you[] | select(.kind != "approval")] | length) and (.studio_alerts | length) == 0'
-eq "web board: Loop notes (N) is a closed toggle row after the Needs-you asks, hidden at 0" "$(grep -cF 'loop note${notes.length === 1 ? "" : "s"}' "$ROOT/web/board.html")$(grep -cF 'if (notes.length === 0) return null' "$ROOT/web/board.html")$(grep -cF 'useState(() => lstore.get("b:notes", false) === true)' "$ROOT/web/board.html")" "111"
-eq "web board: Dismiss all stops its click and dismisses every note shown" "$(grep -cF 'e.stopPropagation(); dismiss(shown)' "$ROOT/web/board.html")$(grep -cF 'send(n.project, "_studio", n.id, "")' "$ROOT/web/board.html")" "11"
-# U6: Dismiss all handles each note on its own: a 409 counts as dismissed, another error is counted, the rest still go.
+eq "web board: a squad's card is dismissed alone" "$(grep -cF 'await dismissEach([n])' "$ROOT/web/board.html")$(grep -cF 'send(n.project, "_studio", n.id, "")' "$ROOT/web/board.html")" "11"
+# U6: dismissEach handles each card on its own: a 409 counts as dismissed, another error is counted, the rest still go.
 sed -n '/^async function dismissEach/,/^}/p' "$ROOT/web/board.html" > "$TMP/dismiss-each.js"
 cat > "$TMP/dismiss-each.test.js" <<'JS'
 const sentQ = new Map(); const hhmmss = () => "00:00:00"; const sendAnswer = async () => {};
@@ -1117,24 +1115,24 @@ console.log(await run({ n2: err(409, "not open") }));
 console.log(await run({ n2: err(500, "boom") }));
 JS
 out="$(bun "$TMP/dismiss-each.test.js" 2>&1)"
-eq "U6: Dismiss all posts all three and hides all three when the second answers 409" "$(sed -n 1p <<<"$out")" '{"posted":["n1","n2","n3"],"hidden":["p/_studio/n1","p/_studio/n2","p/_studio/n3"],"failed":0,"last":""}'
-eq "U6: Dismiss all with a 500 hides the other two and counts 1 not dismissed" "$(sed -n 2p <<<"$out")" '{"posted":["n1","n2","n3"],"hidden":["p/_studio/n1","p/_studio/n3"],"failed":1,"last":"boom"}'
+eq "U6: dismissEach posts all three and hides all three when the second answers 409" "$(sed -n 1p <<<"$out")" '{"posted":["n1","n2","n3"],"hidden":["p/_studio/n1","p/_studio/n2","p/_studio/n3"],"failed":0,"last":""}'
+eq "U6: dismissEach with a 500 hides the other two and counts 1 not dismissed" "$(sed -n 2p <<<"$out")" '{"posted":["n1","n2","n3"],"hidden":["p/_studio/n1","p/_studio/n3"],"failed":1,"last":"boom"}'
 eq "U6: post() carries the HTTP status on its error" "$(grep -cF '{ status: r.status }' "$ROOT/web/board.html")" "1"
 
 # U2: a Studio card (ask or note) carries its squad, its PR from `ref` and one allowed action; an unknown action is dropped.
-DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; const s = open();
-for (const a of [{id:"loop-u2-note",asker:"loop",title:"ans · lead: Red PR still blocked",question:"PR #7 is red",squad:"ans",ref:"acme/widgets#7",act:{action:"close",topic:"ans",label:"Close squad"},since:"2026-10-08T09:00:00Z"},
-  {id:"loop-u2-bad",asker:"loop",title:"ans · lead: Poke unanswered",question:"no answer",squad:"ans",act:{action:"rm-rf",topic:"ans",label:"Boom"},since:"2026-10-08T09:00:00Z"},
+DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; const s = open(); const now = new Date().toISOString().replace(/\.\d+Z$/, "Z");
+for (const a of [{id:"loop-u2-note",asker:"loop",kind:"pr_stale",title:"ans · lead: Red PR still blocked",question:"PR #7 is red",squad:"ans",ref:"acme/widgets#7",act:{action:"close",topic:"ans",label:"Close squad"},since:now},
+  {id:"loop-u2-bad",asker:"loop",kind:"poke_unanswered",title:"ans · lead: Poke unanswered",question:"no answer",squad:"ans",act:{action:"rm-rf",topic:"ans",label:"Boom"},since:now},
   {id:"loop-u2-ask",asker:"loop",title:"ans · lead: Agent broken",kind:"agent_broken",question:"it broke",squad:"ans",since:"2026-10-08T09:00:00Z"}])
   s.upsert("observed_alerts", {project: process.argv[1], id: a.id}, {doc: JSON.stringify(a), observed_at: Math.floor(Date.now() / 1000)}); s.close();' "$LBL"
 sleep 2.1
 curl -s "http://127.0.0.1:$PORT/board.json" > "$TMP/u2.json"
-jt "U2: a note carries its PR from ref" "$TMP/u2.json" '[.loop_notes[] | select(.id=="loop-u2-note")][0].pr.num == "7"'
-jt "U2: a note carries its allowed action" "$TMP/u2.json" '[.loop_notes[] | select(.id=="loop-u2-note")][0].act == {action:"close",topic:"ans",label:"Close squad"}'
-jt "U2: an unknown action is dropped" "$TMP/u2.json" '[.loop_notes[] | select(.id=="loop-u2-bad")][0].act == null'
+jt "U2: a squad's card carries its PR from ref" "$TMP/u2.json" '[.squads[].cards[] | select(.id=="loop-u2-note")][0].pr.num == "7"'
+jt "U2: a squad's card carries its allowed action" "$TMP/u2.json" '[.squads[].cards[] | select(.id=="loop-u2-note")][0].act == {action:"close",topic:"ans",label:"Close squad"}'
+jt "U2: an unknown action is dropped" "$TMP/u2.json" '[.squads[].cards[] | select(.id=="loop-u2-bad")][0].act == null'
 jt "U2: a Studio ask carries its squad for Show squad" "$TMP/u2.json" '[.needs_you[] | select(.id=="loop-u2-ask")][0] | .card_squad == "ans" and has("repo_slug") and has("pr") and has("act")'
-eq "web board: a loop note shows its text and why under a title without the squad prefix" "$(grep -cF 'class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}' "$ROOT/web/board.html")$(grep -cF 'const noteTitle' "$ROOT/web/board.html")$(grep -cF 'squads.length > 1' "$ROOT/web/board.html")" "211"
-eq "web board: Show squad on a Studio card, the PR chip and the action button" "$(grep -cF 'n.card_squad' "$ROOT/web/board.html")$(grep -cF 'function ActBtn' "$ROOT/web/board.html")$(grep -cF 'onShow(n.project, n.squad)' "$ROOT/web/board.html")" "511"
+eq "web board: a squad card shows its text and why under a title without the squad prefix" "$(grep -cF 'class="lndet">${linkedQ(mdPlain(n.text), n.repo_slug)}' "$ROOT/web/board.html")$(grep -cF 'const noteTitle' "$ROOT/web/board.html")" "21"
+eq "web board: Show squad on a Studio card, the PR chip and the action button" "$(grep -cF 'n.card_squad' "$ROOT/web/board.html")$(grep -cF 'function ActBtn' "$ROOT/web/board.html")" "51"
 
 # POST /api/request writes wishes and the loop's own requests; the server itself runs nothing. A `studio`
 # row (the morning brief, a close pressed before close became a wish) is still written out by the loop as

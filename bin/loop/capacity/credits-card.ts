@@ -14,7 +14,7 @@
 // It clears itself (alert-clear) when the hold ends or nobody is stuck any more; one that comes back
 // within the same hold is a new card (episode `<hold>@<t>`). An answered card stays answered.
 // When every member moved (none left on the account, at least one of those seen on it now runs elsewhere):
-// one loop note, subject `credits.moved|<agent>/<account>`, "<agent>/<account> out of credits — moved <n>
+// one quiet card, subject `credits.moved|<agent>/<account>`, "<agent>/<account> out of credits — moved <n>
 // members to <rungs>", cleared when the hold ends. The members seen on a held account are kept in the
 // episode {subject credits.card|<agent>/<account>, kind credits-seen}, state {hold, wts}.
 import { alertId } from "../core/actuator.ts";
@@ -100,7 +100,7 @@ export function creditsCards(ctx: TickCtx, pick: Picker, workers: { w: Worker; s
       continue;
     }
     clear(subject);
-    // Nobody stuck. When nobody of this project is left on it and some moved away: one loop note.
+    // Nobody stuck. When nobody of this project is left on it and some moved away: one quiet card.
     if (on.length) continue;
     const moved = workers.filter(({ w }) => seen.includes(w.wt) && !(w.agent === h.agent && w.account === h.account));
     if (!moved.length) continue;

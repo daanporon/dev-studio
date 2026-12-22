@@ -98,9 +98,9 @@ test("a permission card answered by a key press in the chat is hidden while list
   expect(api.pressedQ.size).toBe(0);
 });
 
-test("pruneSent keeps a Studio note's mark while the note is listed", () => {
+test("pruneSent keeps a Studio card's mark while the card is on a squad's row", () => {
   const { api } = rig();
   api.sentQ.set("p/_studio/n1", "10:00"); api.sentQ.set("p/_studio/gone", "10:00");
-  api.pruneSent({ needs_you: [], loop_notes: [{ project: "p", id: "n1" }] });
+  api.pruneSent({ needs_you: [], squads: [{ cards: [{ project: "p", id: "n1" }] }] });
   expect([...api.sentQ.keys()]).toEqual(["p/_studio/n1"]);
 });

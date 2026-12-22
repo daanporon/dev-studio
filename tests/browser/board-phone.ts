@@ -87,14 +87,13 @@ const MEASURE = `(() => {
   const evs = bv(".ev").slice(0, 8).map((e) => { const s = e.querySelector(".s"); return { timeY: Math.round(e.children[0].getBoundingClientRect().top), textY: s ? Math.round(s.getBoundingClientRect().top) : null, textW: s ? Math.round(s.getBoundingClientRect().width) : null }; });
   const menu = r(bv(".amenu")[0]), menuTiny = bv(".amenu .btn").filter((e) => e.getBoundingClientRect().height < 44).length;
   const tinyList = btns.filter((e) => !hit(e)).slice(0, 12).map((e) => e.className.slice(0, 22) + "|" + e.textContent.trim().slice(0, 14) + "|" + Math.round(e.getBoundingClientRect().width) + "x" + Math.round(e.getBoundingClientRect().height));
-  // mobile-layout-fixes U1: the main page's summary tiles, Needs-you rows and loop-notes row.
+  // mobile-layout-fixes U1: the main page's summary tiles, Needs-you rows.
   const tiles = bv(".tiles .tile").map(r);
   const hd = [...document.querySelectorAll("h2")].find((h) => /^Needs you/.test(h.textContent));
   const needs = bv(".qnote").map((e) => { const l1 = e.querySelector(".l1"), sq = e.querySelector(".sq"), kids = [...e.querySelectorAll(".l1 > *")], text = [...e.querySelectorAll(".l2, .lndet")].filter(vis), bs = [...e.querySelectorAll("button")].filter(vis), b = (x) => x.getBoundingClientRect(), bt = (x) => Math.round(b(x).top);
     const first = kids.find(vis) || l1;
     return { h: Math.round(b(e).height), l1: r(l1), lineTop: Math.round(b(first).top), metaH: sq ? Math.round(b(sq).height) : 0, metaCut: !!sq && sq.scrollWidth > sq.clientWidth + 1, metaTail: sq ? sq.textContent.trim().slice(-1) : "", metaText: sq ? sq.textContent.trim() : "",
       textBottom: text.length ? Math.round(Math.max(...text.map((x) => b(x).bottom))) : null, btnTops: bs.map(bt), btnHs: bs.map((x) => Math.round(b(x).height)), btnGaps: bs.slice(1).map((x, i) => Math.round(b(x).left - b(bs[i]).right)), btnLeft: bs.length ? Math.round(b(bs[0]).left) : null }; });
-  const lnrow = r(bv(".lnrow")[0]);
   // mobile-layout-fixes U2: the squad rows' name cells, and in an opened squad its .detail padding, crew rows, badges and Documents rows.
   const sqrows = bv(".row.squad").map((e) => { const t = e.querySelector(".topic"), sub = e.querySelector(".sub"), ph = e.children[2], mn = e.querySelector(".c-menu"), lh = parseFloat(getComputedStyle(t).lineHeight) || 20; return { name: r(t), lines: Math.round(t.getBoundingClientRect().height / lh), chars: t.textContent.trim().length, phase: r(ph), sub: r(sub), menu: r(mn), caret: r(e.querySelector(".caret")) }; });
   const dt = bv(".detail")[0], detail = dt && (() => { const c = getComputedStyle(dt); return { pad: [c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft], box: r(dt) }; })();
@@ -102,7 +101,7 @@ const MEASURE = `(() => {
   const docrows = bv(".docs .plan").map((e) => { const pl = e.querySelector(".pl"); return { box: r(e), lblH: pl ? Math.round(pl.getBoundingClientRect().height) : null, lblY: pl ? Math.round(pl.getBoundingClientRect().top) : null, restY: [...e.children].filter((c) => c !== pl && vis(c)).map((c) => Math.round(c.getBoundingClientRect().top)) }; });
   const badgeWraps = bv(".detail .badge, .detail .flag, .detail .pill, .detail .chip, .detail .ust").filter((e) => { const g = document.createRange(); g.selectNodeContents(e); return new Set([...g.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size > 1; }).map((e) => String(e.className).slice(0, 24) + "|" + e.textContent.trim().slice(0, 20));
   const title = (() => { const h = document.querySelector(".hdr h1"); if (!h) return null; const b = h.getBoundingClientRect(); return { h: Math.round(b.height), right: Math.round(b.right), text: h.textContent.trim() }; })();
-  return { title, needs, tiles, lnrow, sqrows, detail, crew, docrows, badgeWraps, headY: hd ? Math.round(hd.getBoundingClientRect().top) : null, tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
+  return { title, needs, tiles, sqrows, detail, crew, docrows, badgeWraps, headY: hd ? Math.round(hd.getBoundingClientRect().top) : null, tinyList, flowLefts, units, evs, menu, menuTiny, vw, vh, popup: r(box), docW: document.documentElement.scrollWidth, boxScrollW: box ? box.scrollWidth : null, inputs: inputs.length, small, fonts, btns: btns.length, tiny,
     close: r(close), primary: r(prim), foot: r(foot), settings, out };
 })()`;
 
@@ -902,6 +901,23 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   } },
   { name: "page", strict: true, kind: "page", open: async () => true },
   { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
+  // A squad with cards its Lead handles: the count on its row opens it, and "With its Lead" lists them inside the phone's width.
+  { name: "squad-cards", strict: true, kind: "page", open: async (p, base) => {
+    await p.route("**/board.json*", async (r: any) => {
+      const res = await r.fetch(), j = await res.json();
+      const q = (j.squads || [])[0];
+      const card = (id: string, extra: object) => ({ id, project: q.label, squad: "_studio", label: q.label, title: "Red PR #123 on a-long-unit-name-that-must-wrap-on-a-phone", text: "The check tests failed again after the last push: https://github.com/o/r/pull/123/checks/a-very-long-check-name-without-any-space", why: null, age_min: 660, left_min: 60, pr: { num: "123", url: "https://github.com/o/r/pull/123" }, repo_slug: "o/r", act: null, ...extra });
+      if (q) q.cards = [card("sc-1", {}), card("sc-2", { left_min: null, age_min: 3000 })];
+      await r.fulfill({ response: res, json: j });
+    });
+    await reload(p);
+    if (base) return true;
+    if (!(await click(p, ".row.squad .sqcards"))) return false;
+    await p.waitForTimeout(300);
+    const got: any = await p.evaluate(() => ({ n: document.querySelectorAll(".sqcard").length, wide: [...document.querySelectorAll(".sqcard, .sqcard *")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length }));
+    if (got.n !== 2 || got.wide) console.log("  squad-cards:", JSON.stringify(got));
+    return got.n === 2 && !got.wide;
+  } },
   // robots-in-crew: the opened squad with a long Builder name: the name wraps beside its robot, and the model line starts under it.
   { name: "squad-crew-robots", strict: true, kind: "page", open: async (p, base) => {
     await p.route("**/board.json*", async (r: any) => {
