@@ -117,7 +117,7 @@ const startBox = (p: any): Promise<{ h: number; rows: number; atMax: boolean; sc
     scrolls: el.scrollHeight > el.clientHeight + 1, atEnd: el.scrollHeight - el.scrollTop - el.clientHeight < line,
     buttons: seen(".startsq .pf-cancel") && seen(".startsq .start-go"), top: Math.round(document.querySelector(".startsq .mbox")!.getBoundingClientRect().top), width: innerWidth };
 });
-const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); return appears(p, p.locator("#settings"), "the settings page"); };
+const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); if (!(await appears(p, p.locator("#settings"), "the settings page"))) return false; await p.waitForTimeout(800); return true; };   // its groups come with a later read
 // A section, picked in the menu: under 900px a plain #settings opens on the drawer, and the pick closes it.
 const openSection = (name: string): Open => async (p) => (await openSettings(p)) && (await click(p, "#settings .set-nav .set-tab", new RegExp("^" + name + "$")));
 // The fixture has main only: api/hosts gets a draining, behind side host with long values beside it.
