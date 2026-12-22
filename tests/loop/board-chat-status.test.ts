@@ -348,6 +348,13 @@ test("a login pressed in the accounts panel opens a popup that stays when the pa
     await t.click(t.chip("three@"));
     await t.click(await t.until(() => t.$(".sb-accounts .acct-relogin"), "the button"));
     expect(t.all(".login-dlg").length).toBe(1);
+    // The chat and its panel are behind: the popup holds the focus, and Tab from there goes into it.
+    const box = t.$(".login-dlg .mbox");
+    expect(t.d.activeElement === box).toBe(true);
+    t.$(".chat-modal .chat-in").focus();
+    expect(t.d.activeElement === box).toBe(true);
+    box.dispatchEvent(new t.w.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+    expect(t.d.activeElement === t.$(".login-dlg .mclose")).toBe(true);
     t.$(".login-dlg .login-body").dispatchEvent(new t.w.Event("pointerdown", { bubbles: true }));
     await t.wait();
     expect([t.all(".sb-accounts").length, t.all(".login-dlg").length]).toEqual([0, 1]);

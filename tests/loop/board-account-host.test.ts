@@ -59,9 +59,15 @@ test("Add account: main and the accepted hosts, an offline one disabled; a picke
     // The open add says where it logs in.
     expect(texts(doc.querySelector(".acct-pane"), ".bdg.where")).toContain("on side-a");
 
-    doc.querySelector(".acct-add").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
+    const opener = doc.querySelector(".acct-add") as any;
+    opener.focus();
+    opener.dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
     await wait();
     const dlg = doc.querySelector(".acct-dlg form") as any;
+    expect(doc.activeElement === dlg).toBe(true);   // the form's box, not a text box
+    for (const el of dlg.querySelectorAll("select,input,button,select,input,button,input,select,input")) el.focus();
+    opener.focus();   // focus put behind the form comes back
+    expect(dlg.contains(doc.activeElement)).toBe(true);
     const sel = dlg.querySelector(".add-host");
     expect(texts(sel, "option")).toEqual(["main", "side-a", "side-b (offline)"]);
     expect([...sel.querySelectorAll("option")].map((o: any) => o.disabled)).toEqual([false, false, true]);
@@ -78,6 +84,12 @@ test("Add account: main and the accepted hosts, an offline one disabled; a picke
     dlg.dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true }));
     await wait();
     expect(posts).toEqual([["api/account-add", { project: "fx", agent: "claude", name: "work", host: "side-a" }]]);
+    // The form hands over to the login popup, which holds the focus and gives it back to Add account.
+    expect(doc.activeElement === doc.querySelector(".login-dlg .mbox")).toBe(true);
+    doc.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    await wait();
+    expect(doc.querySelectorAll(".login-dlg").length).toBe(0);
+    expect(doc.activeElement === opener).toBe(true);
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); }
 });
