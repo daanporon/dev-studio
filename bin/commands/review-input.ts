@@ -289,16 +289,14 @@ export function collect(s: Store, w: Window): Facts {
       .map((r) => ({ repo: String(r.repo), issue: Number(r.issue) }));
     facts.posted = section(posted, CAP.posted);
   }
-  {
-    const dir = join(s.root, label, "notes");
-    // notes/ also holds reviews and records: a role's notes are named after a role.
-    const roles = filesIn(dir).filter((f) => existsSync(join(ROLES, f))).map((f) => {
-      const lines = (readText(join(dir, f)) ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
-      return { role: f.slice(0, -3), total: lines.length, lines: lines.slice(-CAP.roleNotes).map((l) => clip(l, 400)) };
-    }).filter((r) => r.total);
-    facts.role_notes = section(roles, roles.length);
-    facts.heavy_units = section(heavyUnits(s, w), CAP.cpu);
-  }
+  const dir = join(s.root, label, "notes");
+  // notes/ also holds reviews and records: a role's notes are named after a role.
+  const roles = filesIn(dir).filter((f) => existsSync(join(ROLES, f))).map((f) => {
+    const lines = (readText(join(dir, f)) ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+    return { role: f.slice(0, -3), total: lines.length, lines: lines.slice(-CAP.roleNotes).map((l) => clip(l, 400)) };
+  }).filter((r) => r.total);
+  facts.role_notes = section(roles, roles.length);
+  facts.heavy_units = section(heavyUnits(s, w), CAP.cpu);
   return facts;
 }
 

@@ -33,7 +33,6 @@ export type Spend = {
 const obj = (s: unknown): Row => { try { const v = JSON.parse(String(s ?? "{}")); return v && typeof v === "object" && !Array.isArray(v) ? v as Row : {}; } catch { return {}; } };
 const clip = (s: unknown, max: number) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > max ? t.slice(0, max - 1) + "…" : t; };
 const count = (into: Record<string, number>, key: string) => { into[key] = (into[key] ?? 0) + 1; };
-const byName = <T extends { project: string }>(a: T, b: T) => a.project.localeCompare(b.project);
 function grouped<T>(rows: T[], key: (r: T) => string): [string, T[]][] {
   const out = new Map<string, T[]>();
   for (const r of rows) out.set(key(r), [...(out.get(key(r)) ?? []), r]);
@@ -92,7 +91,7 @@ export function steering(s: Store, projects: string[], since: number, until: num
   });
 
   return {
-    chats: { total: chats.length, before: before.sort(byName), projects: chatProjects },
+    chats: { total: chats.length, before, projects: chatProjects },
     overruled: { total: differs.length, projects: overruled },
     answered: via,
     dismissed: { total: sum(dismissed, (d) => d.total), projects: dismissed },
