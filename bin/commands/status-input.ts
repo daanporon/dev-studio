@@ -148,7 +148,7 @@ export function collect(label: string, root = stateRoot()): Status {
           out.stalled_units.push({
             squad, unit: String(u.slug), title, minutes,
             // A ready PR is stuck however busy it was: its note says who it waits on.
-            why: c.why ?? (silent && minutes != null ? `no sign of work for ${minutes} min` : fold(c.note) || "the board marks it stuck"),
+            why: c.why ?? (c.stage === "merging" && c.note ? fold(c.note) : minutes != null ? `no sign of work for ${minutes} min` : fold(c.note) || "the board marks it stuck"),
             pr: c.pr ? { num: String(c.pr.num), blockers: blockers(u.reasons) } : null,
             behind: (u.dependents ?? []).length, builder_note: builderNote(root, label, squad, String(u.slug)),
           });

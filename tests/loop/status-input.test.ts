@@ -169,6 +169,19 @@ describe("verdict", () => {
     expect(f.facts().waits_for_you.length).toBe(1);
   });
 
+  test("a unit the board calls late and idle before the hour still says how long it was quiet", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1", "idle", 30);
+    // Earlier units took ten minutes to build, so three hours is late.
+    for (let i = 0; i < 12; i++) {
+      f.unit("a", `d${i}`, "done");
+      for (const [kind, ago] of [["unit_dispatched", 400], ["unit_pr", 390], ["unit_done", 380]] as const) {
+        f.s.db.run("INSERT INTO events (at, project, squad, unit, kind, payload) VALUES (?, 'p', 'a', ?, ?, '{}')", [NOW - ago * MIN, `d${i}`, kind]);
+      }
+    }
+    expect(f.facts().stalled_units.map((u) => [u.unit, u.why])).toEqual([["u1", "no sign of work for 30 min"]]);
+  });
+
   test("a squad the board marks stuck is stalled", () => {
     const f = setup();
     f.squad("a", { want: "gone", want_at: NOW - 300 * MIN }); f.built("a", "u1");
