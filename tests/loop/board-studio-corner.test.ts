@@ -57,9 +57,13 @@ test("Is everything OK? sends that question in one tap, once, and keeps the type
   try {
     await t.click(".studio-bot");
     await t.type("half a ques");
-    const ok = t.$(".studio-ok");
-    ok.click(); await Bun.sleep(0); ok.click();   // the second tap lands while the first is being sent
-    await Bun.sleep(40);
+    // The send is held open, so the second tap lands while the first is still on its way.
+    let release = () => {};
+    const gate = new Promise<void>((r) => { release = r; }), answer = t.w.fetch;
+    t.w.fetch = async (url: any, o?: any) => { const res = await answer(url, o); if (String(url) === "api/ask") await gate; return res; };
+    await t.click(".studio-ok");
+    await t.click(".studio-ok");
+    release(); await Bun.sleep(40);
     expect(t.posted).toEqual([["api/ask", { project: "fixture", squad: "_studio", role: "studio", text: "Is everything OK?" }]]);
     expect(t.n(".studio-bub")).toBe(0);
     expect(t.$(".studio-say").textContent).toBe("I am on it");
