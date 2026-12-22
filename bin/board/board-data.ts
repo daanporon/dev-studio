@@ -31,7 +31,7 @@ import { openProposal, sameRepo, placeAlert, questionsCount, proposalsListed, sh
 import { startingProposal } from "../loop/squad/proposals.ts";
 import { WATCH_HINT, WATCH_EVENTS } from "../loop/squad/ticket-watch-config.ts";
 import { WATCH_FOLDERS_HINT } from "../loop/squad/watch-folders-config.ts";
-import { LINEAR_NAME, listedProjectProposals, proposerName } from "../loop/squad/project-proposals.ts";
+import { listedProjectProposals, ownSourceName, proposerName } from "../loop/squad/project-proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
 import { mangle } from "../loop/observers/orca.ts";
@@ -2266,7 +2266,7 @@ function proposalRows(db: Db, label: string, topic: string, st: any) {
 }
 
 // The projects' own open proposals (squad-proposal-handoff U12: filed by an MCP client, or by a squad of another
-// project, or by the Linear watch), shaped as proposalRows shapes a squad's, plus the project's `label`. `from` is
+// project, by the Linear watch, or for the watched folders), shaped as proposalRows shapes a squad's, plus the project's `label`. `from` is
 // proposerName's (the bare client name, `<project>/<topic> <role>`, or `Linear`) and `topic` the slug
 // (null without one). There is no terminal command: only this board starts one. One with a pending dismiss is left out.
 function projectProposalRows(db: Db, labels: string[]) {
@@ -3378,7 +3378,7 @@ function proposalLine(label: string, squad: string, p: ReturnType<typeof proposa
 function projectProposalLine(p: Board["project_proposals"][number]): string {
   const name = p.topic ?? "(no name)";
   const line = p.starting ? `◇ ${p.label}: starting ${name}…`
-    : `◇ ${p.label}: proposed squad ${name} by ${p.from}${p.from.includes("/") || p.from === LINEAR_NAME ? "" : " (MCP)"} (${[p.type, p.start].filter(Boolean).join(", ")}) — start it on the web board`;
+    : `◇ ${p.label}: proposed squad ${name} by ${p.from}${p.from.includes("/") || ownSourceName(p.from) ? "" : " (MCP)"} (${[p.type, p.start].filter(Boolean).join(", ")}) — start it on the web board`;
   return line.replace(/[\t\n]/g, " ");
 }
 

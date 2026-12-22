@@ -4253,10 +4253,10 @@ function RevokePlan({ s, p, toast, onClose }) {
 }
 
 // Who a proposal is from: the proposing squad, or, for the project's own (squad "", U12), another project's squad
-// role (`<project>/<topic> <role>`, proposal-home U2), the Linear watch (`Linear`, linear-watch U2: a client name is
-// lower case, so no client is called that) or the MCP client (whose name holds no "/").
-const LINEAR = "Linear";
-const proposer = (squad, from) => squad !== "" ? squad : String(from).includes("/") || from === LINEAR ? from : from + " (MCP)";
+// role (`<project>/<topic> <role>`, proposal-home U2), the Linear watch (`Linear`, linear-watch U2) or the watched
+// folders (`Watched folders`; a client name is lower case, so no client is called either) or the MCP client (whose name holds no "/").
+const LINEAR = "Linear", WATCHED = "Watched folders";
+const proposer = (squad, from) => squad !== "" ? squad : String(from).includes("/") || from === LINEAR || from === WATCHED ? from : from + " (MCP)";
 const proposerRole = (squad, from) => proposer(squad, from) + (squad && from ? "'s " + from : "");
 // A proposed squad (squad-proposal-handoff U3), in the Needs-you card, the question window and the squad's box: who
 // proposed it, how it would start, the briefing, and why Start… is off. A link in the briefing does not open the card.
@@ -4318,9 +4318,10 @@ function proposalStart(label, squad, p) {
 
 // Dismiss a proposal (dismiss-proposed-fixes U2): a small confirm with an optional reason; posts api/proposal.
 // `topic` "" is the project's own proposal (U12): `client` filed it. An MCP client is told nothing; another project's
-// squad (proposal-home U2) has its Lead told; the Linear watch files nothing for that ticket again (linear-watch U2).
+// squad (proposal-home U2) has its Lead told; the Linear watch files nothing for that ticket again (linear-watch U2),
+// and the watched changes in it keep this decision.
 function DismissFix({ project, topic, id, name, client, toast, onClose }) {
-  const by = proposer(topic, client), tells = !!topic || String(client).includes("/"), linear = !topic && client === LINEAR;
+  const by = proposer(topic, client), tells = !!topic || String(client).includes("/"), own = !topic && (client === LINEAR || client === WATCHED);
   const [why, setWhy] = useState(""), [sending, setSending] = useState(false);
   const go = async () => {
     setSending(true);
@@ -4330,8 +4331,8 @@ function DismissFix({ project, topic, id, name, client, toast, onClose }) {
   };
   return html`<${Dialog} width=${520} label=${"Dismiss proposed squad " + name} title="Dismiss proposed squad" onClose=${onClose}>
       <div class="qbody">
-        <p class="revoke-what"><b>${name}</b> leaves the board. ${topic ? "The squad that proposed it is told not to propose it again. You can still approve it later." : tells ? "The Lead of the squad that proposed it is told not to propose it again." : linear ? "The loop does not propose this Linear ticket again." : by + " sees that you dismissed it."}</p>
-        <label class="pf-field"><span>Why <span class="mut">(optional, ${tells ? "the Lead is told this" : linear ? "kept with the proposal" : by + " can read this"})</span></span>
+        <p class="revoke-what"><b>${name}</b> leaves the board. ${topic ? "The squad that proposed it is told not to propose it again. You can still approve it later." : tells ? "The Lead of the squad that proposed it is told not to propose it again." : own ? (client === LINEAR ? "The loop does not propose this Linear ticket again." : "The changes in it are not proposed again.") : by + " sees that you dismissed it."}</p>
+        <label class="pf-field"><span>Why <span class="mut">(optional, ${tells ? "the Lead is told this" : own ? "kept with the proposal" : by + " can read this"})</span></span>
           <input class="pf-in dismiss-why" type="text" placeholder="not now" value=${why} maxlength="500" autofocus onInput=${(e) => setWhy(e.target.value)} /></label>
       </div>
       <div class="qfoot"><button type="button" class="btn pf-cancel" onClick=${onClose}>Keep it</button><span class="sp"></span>

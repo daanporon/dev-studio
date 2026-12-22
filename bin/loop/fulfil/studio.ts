@@ -14,6 +14,8 @@
 //            U4: a card filed with `credits: {agent, account}` (credits-card.ts) answered "Fixed" ends the
 //            account's credits hold (accounts.ts setAccountEnabled true, which clears it), "Switch it off"
 //            switches the account off (setAccountEnabled false); by "board" either way
+//            a red-main card (`main`, squad/main-health.ts) records its answer in the red spell, and Start a fix
+//            files its one squad start in that same write; Dismiss counts as "Someone else has it"
 //   studio-move {handle, agent, account, model, effort, from, why}  U264, from limits.ts: move the Studio to the
 //            picked account. Right before it closes anything the handle must still be the Studio's and
 //            studioReady() must still hold (not for a limit move with `menu: true`: Claude's limit menu is on its screen, nothing is typed into it), else nothing happens (limits.ts asks again after its settle
@@ -49,6 +51,7 @@ import { LOGGED_IN } from "../capacity/login-card.ts";
 import { answerSpend, spendCard, type SpendCard } from "../squad/spend-card.ts";
 import { answerReset, cardGrant, unreadable, USE_NOW, type CardGrant } from "../capacity/reset-card.ts";
 import { clearLogin } from "../capacity/login.ts";
+import { answerMain, mainCardOf, type MainCard } from "../squad/main-health.ts";
 import { BACKEND_WANTED, boardStart, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, restartEpisode, restartTry, restartWish, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
   studioRestartCmd, studioView } from "../squad/studio.ts";
 import { defaultProvider, isBackend } from "../../backend/registry.ts";
@@ -395,7 +398,7 @@ const studio: Fulfiller = {
       const card = store.db.query("SELECT doc FROM observed_alerts WHERE project = ? AND id = ?").get(a.project, p.id) as Row | null;
       // A move card (studio_move ask) approves the move only when answered with its own suggestion
       // ("move it"); Dismiss (an empty answer) or any other text, e.g. after restarting it by hand, only clears it.
-      let askMove = false, moveUp = false, restart: string | null = null, start: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null, reset: CardGrant | null = null, spend: SpendCard | null = null;
+      let askMove = false, moveUp = false, restart: string | null = null, start: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null, reset: CardGrant | null = null, spend: SpendCard | null = null, main: MainCard | null = null;
       const said = (p.answer ?? "").trim().toLowerCase();
       // Self-review U4: the weekly card answered Start review. Any other answer (Skip) only clears it.
       const reviewDate = CARD_ID.exec(p.id)?.[1];
@@ -414,6 +417,7 @@ const studio: Fulfiller = {
           credits = { agent: c.agent, account: c.account, enabled: fixed };
         reset = cardGrant(doc);
         spend = spendCard(doc);
+        main = mainCardOf(doc);
         // claude-login-ended U3: a login-ended card (login-card.ts) answered Logged in ends the hold, Switch it off disables the account.
         const l = doc?.login;
         if (l && typeof l.agent === "string" && typeof l.account === "string") {
@@ -433,6 +437,8 @@ const studio: Fulfiller = {
         finishRequest(store, a, { ok: true, spend_refused: spendDone.refused, kept: p.id }, at);
         return { done: true };
       }
+      // Before the resolve: a replay finds the spell answered, so it never starts a second fix and never loses the answer.
+      const mainDone = main ? store.tx(() => answerMain(store, a.project!, main!, said, at, "board")) : {};
       const o = await spawn([join(ROOT, "bin", "lib", "alerts.sh"), join(store.root, a.project, "alerts.json"), "resolve", p.id], {}, 30_000);
       if (o.code !== 0) return { retry: errOf(o, "alerts.sh") };
       store.db.run("DELETE FROM observed_alerts WHERE project = ? AND id = ?", [a.project, p.id]);
@@ -452,7 +458,7 @@ const studio: Fulfiller = {
         set: waiting ? { result: restart || waiting.handle, observed_at: at }
           : { episode_key: p.id, state: "approved", started_at: at, ended_at: null, result: restart || null, source: "board", observed_at: at } }],
         { project: a.project, squad: "_studio", payload: { alert: p.id, why: "restart", ...(restart ? { handle: restart } : {}) } });
-      finishRequest(store, a, { ok: true, dismissed: p.id, ...resetDone, ...spendDone, ...(askMove ? { move: "approved" } : {}), ...(restart !== null ? { restart: "approved" } : {}),
+      finishRequest(store, a, { ok: true, dismissed: p.id, ...resetDone, ...spendDone, ...mainDone, ...(askMove ? { move: "approved" } : {}), ...(restart !== null ? { restart: "approved" } : {}),
         ...(started ? { start: started } : {}),
         ...(credits && acct ? { account: `${credits.agent}/${credits.account}`, enabled: credits.enabled, cleared: acct.cleared === true } : {}) }, at);
       return { done: true };
