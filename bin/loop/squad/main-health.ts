@@ -11,12 +11,13 @@
 import type { Row, Store } from "../core/store.ts";
 import { RUN_FAILED, type BranchRun } from "../observers/github.ts";
 import { isTestProject } from "../settings/projects.ts";
+import { HEALTH_KIND, READ_KIND } from "./main-wait.ts";
 import { freeName, NAME_MAX, takenNames } from "./squad-name.ts";
 
 export const MAIN_CARD = "main_red";
 export const START_FIX = "Start a fix", SOMEONE = "Someone else has it", IGNORE = "Ignore until green";
 export const RED_AFTER_S = 45 * 60, REMIND_AFTER_S = 24 * 3600;
-export const HEALTH_KIND = "main-health", READ_KIND = "main-read";
+export { HEALTH_KIND, READ_KIND };
 
 /** wait: someone else has it, one reminder to come; done: that reminder is answered; the other two end the asking. */
 export type Stage = "wait" | "done" | "fix" | "ignore";
