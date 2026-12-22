@@ -253,6 +253,7 @@ export function orcaLite(o: OrcaLiteOptions = {}): Backend {
           case "worktree.parent": return await parentOf(req as Request<"worktree.parent">) as Answer<O>;
           case "worktree.set_parent": return await setParent(req as Request<"worktree.set_parent">) as Answer<O>;
           case "terminal.list": return await list() as Answer<O>;
+          case "terminal.observe": return fail("unsupported", "orca-lite answers its terminals op by op");
           case "terminal.close": return await close((req as Request<"terminal.close">).id) as Answer<O>;
           case "terminal.send": return await send(req as Request<"terminal.send">) as Answer<O>;
           case "terminal.read": return await readOp(req as Request<"terminal.read">) as Answer<O>;

@@ -41,6 +41,7 @@ throws a `ContractError`; the conformance suite runs every backend through it.
 | `backend.info` | `{}` | `{name, version, capabilities}` |
 | `terminal.create` | `{cwd, env?, label, group?, parent?}` | `{terminal}` |
 | `terminal.list` | `{}` | `{terminals: [terminal]}` |
+| `terminal.observe` | `{}` | `{terminals: [{...terminal, at, text, state}]}`, or `unsupported` |
 | `terminal.close` | `{id}` | `{closed: boolean}` |
 | `terminal.send` | `{id, text?, keys?, submit?, agent_only?}` | `{delivery: "turn_started" \| "accepted"}` |
 | `terminal.read` | `{id, screen?, lines?}` | `{text}` |
@@ -79,6 +80,10 @@ The rules per op:
   `lines` lines.
 - `terminal.last_output` is the last time the terminal printed anything. It is null when it never did,
   or when the backend cannot tell.
+- `terminal.observe` is every terminal with its reads in one call: `at` is what `terminal.last_output` answers,
+  `text` what `terminal.read` with `screen` answers, `state` what `agent.state` answers. `at` and `text` are null for a
+  terminal whose screen could not be read. It is for a backend where that costs less than the single ops (herdr); the
+  others answer `unsupported` and the loop asks op by op.
 
 ### Capabilities
 
@@ -150,7 +155,7 @@ it on its own backend: `conformance({name, make, cwd, wait?, survive?})`.
 - Every call goes through `checked()`, so an answer outside its type fails the case.
 - Each case holds the backend to the capabilities it states. It covers create and list (with the `gen`,
   `group` and `parent` echoes), an idempotent close, `not_found` on a gone id, typed text on the screen,
-  `last_output`, env and cwd (`echo $NAME`, `pwd`), screen reads, keys or `unsupported`, `agent.state`,
+  `last_output`, `terminal.observe` against the single ops (or `unsupported`), env and cwd (`echo $NAME`, `pwd`), screen reads, keys or `unsupported`, `agent.state`,
   and `bad_request` from the wire entry.
 - `survive` (a backend with a server): a caller starts the server through `server-unit.ts`, creates a
   terminal and is SIGKILLed. The server and its terminal must still be there afterwards.
@@ -338,12 +343,14 @@ runs a squad on it through `projectHerdr` (U16c, below), on a trial project only
   (`bin/backend/screen.ts`, as on tmux), so Claude's grey prompt suggestion is not read as a draft.
 - **`last_output`** hashes the visible screen as `read` gives it and keeps the hash and the time it changed in pane tokens
   (`ds_oh`, `ds_oa`). The time is when a read first saw the change.
+- **`observe`** is one `pane.list` and one visible `pane.read` per terminal, which gives both the text and the hash; each
+  single op lists the panes again to find its own. The contract observer uses it, so a tick lists a project's panes once.
 - **The loop's backend for a project (U16c).** `projectHerdr(project, {stateRoot})` is what
   `squad/contracts.ts` (the actuator and the contract observer) and `bin/lib/contract-roles.ts` (the role
   scripts) make: its server is the unit `ds-herdr-<project>` (session `ds-herdr-<project>`), its files in
   `<state root>/<project>/loop/herdr/` (or a short folder under the runtime dir when that socket path
   would pass 100 bytes). Only a `terminal.create` starts the server; with none listening (no socket, or
-  a refused connect) a list is empty, a close closes nothing and any other op on a terminal is
+  a refused connect) a list or an observe is empty, a close closes nothing and any other op on a terminal is
   `not_found`, so the observer reads the members gone and the loop starts them again. A server that
   listens but is slow or failing keeps its `failed` answers, so the observer writes nothing. A server a previous loop process started is used as it is, and
   its protocol is checked again after it was gone. A create with no binary fails naming the install command.
@@ -490,7 +497,9 @@ contract backend (U11, "Started" below).
     idle when the walk finds no agent process, else the native answer; on `state: none`, working while
     the transcript or output moved within `chat_quiet_s` (or `esc to interrupt` shows), idle at an empty
     prompt with the agent alive, else unknown. A terminal no longer listed marks the worker gone; a
-    failed list marks nothing. A start no walk has read is `starting` for the spawn grace. After it the
+    failed list marks nothing. A backend with `terminal.observe` is asked once per project and tick, before its first
+    squad, and every squad on it is read from that answer; a failed answer counts as a failed list for all of them. A
+    squad that throws gets a `plugin_error` event with its name and the next one is still read. A start no walk has read is `starting` for the spawn grace. After it the
     member is gone once a list that succeeded shows no terminal of its own and that tick's walk finds no agent in
     its folder (`doc.no_agent_at`); until then it is `unknown` and nothing starts.
     A standing role proven gone within `CRASH_WINDOW_MIN` of its start counts as a crash right away, with no Studio

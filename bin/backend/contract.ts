@@ -85,7 +85,7 @@ const nonEmpty: Shape<string> = { name: "a non-empty string", check: (v, path) =
 // request's parent when parents is `native`, else null. `created_at` is epoch seconds. `at_shell` (U32):
 // true when the backend sees a shell in the terminal's foreground (its program exited, or never started);
 // absent when it runs a program or the backend cannot tell (only tmux tells).
-const terminal = obj({
+const terminalFields = {
   id: nonEmpty,
   cwd: str,
   label: str,
@@ -94,11 +94,17 @@ const terminal = obj({
   gen: nullable(str),
   created_at: num,
   at_shell: opt(bool),
-});
+};
+const terminal = obj(terminalFields);
 export type Terminal = Val<typeof terminal>;
 
 export const AGENT_STATES = ["working", "waiting", "idle", "unknown"] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
+
+// A terminal with what its three reads would answer: `at` as `terminal.last_output`, `text` as `terminal.read` with
+// `screen`, `state` as `agent.state`. `text` and `at` are null when its screen could not be read.
+const observed = obj({ ...terminalFields, at: nullable(num), text: nullable(str), state: lit(...AGENT_STATES) });
+export type Observed = Val<typeof observed>;
 
 // Each op: its request and its answer (without the `ok` field every answer carries).
 const OPS = {
@@ -113,6 +119,12 @@ const OPS = {
   "terminal.list": {
     req: obj({}),
     ans: obj({ terminals: arr(terminal) }),
+  },
+  // Every terminal with its reads in one call, for a backend that can answer that cheaper than op by op (herdr);
+  // the others answer `unsupported` and are read with the single ops.
+  "terminal.observe": {
+    req: obj({}),
+    ans: obj({ terminals: arr(observed) }),
   },
   // Closing a terminal that is already gone answers closed:false, not an error: a replayed close is safe.
   "terminal.close": {

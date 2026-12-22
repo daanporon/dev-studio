@@ -87,6 +87,10 @@ describe("the remote adapter", () => {
     expect(side.terms.has(sideId)).toBe(true);
     const l = await b.call("terminal.list", {});
     expect(l.ok && l.terminals.every((t) => t.id.startsWith("side-a:"))).toBe(true);
+    side.observe = true;
+    const o = await b.call("terminal.observe", {});
+    side.observe = false;
+    expect(o.ok && o.terminals.map((t) => t.id)).toEqual(l.ok && l.terminals.map((t) => t.id));
     await b.call("terminal.send", { id: c.terminal.id, text: "echo hi", submit: true });
     expect(side.calls.at(-1)).toEqual({ op: "terminal.send", req: { id: sideId, text: "echo hi", submit: true } });
     expect(await b.call("terminal.close", { id: c.terminal.id })).toEqual({ ok: true, closed: true });

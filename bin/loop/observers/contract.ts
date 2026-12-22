@@ -9,6 +9,9 @@
 //                       a failed walk reads walk unknown, as on Orca
 //   observed_worktrees  path, parent from the loop's `worktrees` row, and the branch the worktree is on now (its HEAD; the row's when unreadable), and doc.agents (1 while the
 //                       walk sees the agent process, else 0), which liveness's "exited" cause reads
+// A backend that answers `terminal.observe` (herdr) is asked once per run, before its first squad, and every squad on it
+// reads its terminals from that answer; one that answers `unsupported` is listed and read squad by squad, and is not
+// asked again. A squad that throws gets a `plugin_error` event with its name and the others go on.
 // The state: idle when the walk sees no agent process (a backend may still call a dead agent's pane
 // busy); else `agent.state` on a backend with `state: native`; on one with `state: none` (tmux), or when
 // the backend answers unknown, or herdr answers idle (its guess from the screen: kept only when nothing below
@@ -34,7 +37,7 @@ import type { Observer, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
 import { redact } from "../core/redact.ts";
-import type { Terminal } from "../../backend/contract.ts";
+import { fail, okAnswer, type Answer, type Backend, type Terminal } from "../../backend/contract.ts";
 import { contracts, sharedContracts, type MakeContract, type Contracted } from "../squad/contracts.ts";
 import { localPath } from "../drivers/contract.ts";
 import { inFolder, terminalFor } from "../squad/member-send.ts";
@@ -56,7 +59,16 @@ export const SHELL_GRACE_S = 30;
 export const backAtShell = (t: Terminal, now: number): boolean => t.at_shell === true && now - t.created_at >= SHELL_GRACE_S;
 type Group = { topic: string; backend: string; members: Row[]; studio?: boolean };
 type Walk2 = { main: Map<string, Walk>; subs: Map<string, SubAgent[]> };
-
+// A backend's terminals and what each one's reads say, whether they come from one answer or from the single ops.
+type Look = {
+  terminals: Terminal[];
+  out(id: string): Promise<number | null>;
+  screen(id: string): Promise<Answer<"terminal.read">>;
+  state(id: string): Promise<string | null>;   // null: the backend tells no state
+};
+// One run's look at a backend, with the Studio's handle from before it was asked. `look` is null when the ask failed;
+// a `shared` one serves every squad on the backend.
+type Asked = { look: Look | null; held: string | null; shared: boolean };
 
 // U51: the project's Studio when it runs off Orca (studio_backend) in a `local::` folder, as one group of
 // squad `_studio`: its member row once adopted, else a stand-in, so its folder is read before the first adoption.
@@ -106,6 +118,18 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
     return walkRead;
   };
 
+  const opByOp = new WeakSet<Backend>();   // the backends that answered `terminal.observe` with unsupported
+  async function ask(c: Contracted, held: string | null): Promise<Asked> {
+    if (!opByOp.has(c.backend)) {
+      const a = await c.backend.call("terminal.observe", {});
+      if (a.ok) return { look: sharedLook(c, a), held, shared: true };
+      if (a.error.code !== "unsupported") return { look: null, held, shared: true };
+      opByOp.add(c.backend);
+    }
+    const l = await c.backend.call("terminal.list", {});
+    return { look: l.ok ? singleLook(c, l.terminals) : null, held, shared: false };
+  }
+
   return {
     name: "contract",
     async run(ctx: TickCtx) {
@@ -121,50 +145,43 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
       // A side host runs no Studio: its copy of the projects row names main's.
       const studio = side ? null : studioGroup(store, project);
       if (studio) groups.push(studio);
-      if (!side) await leftBehind(store, project, now, new Set(groups.flatMap((g) => g.members.map((m) => String(m.wt)))), resolve);
-      if (!groups.some((g) => g.members.length)) return;
-      const procs = await host(ctx.tick, now);
+      const live = groups.filter((g) => g.members.length);
+      const asked = new Map<string, Asked>();   // this run's only: every project has its own server behind a backend name
+      const procs = live.length ? await host(ctx.tick, now) : null;
       const quiet = limitInt(store, project, "chat_quiet_s", 10);
-      for (const g of groups) {
+      const readGroup = async (g: Group) => {
         const { topic, members } = g;
-        if (!members.length) continue;
-        let c: Contracted;
-        try { c = resolve(store, g.backend, project); } catch (e) {
-          store.event("plugin_error", { project, squad: topic, payload: { plugin: "observer:contract", error: (e as Error).message } });
-          continue;
+        const c = resolve(store, g.backend, project);
+        let a = asked.get(g.backend);
+        if (!a?.shared) {
+          const held = studio ? studioHeld(store, project) : null;   // before the terminals are listed (adoptStudio)
+          // A throw is this squad's error; the next squad on the backend does not ask it again.
+          asked.set(g.backend, { look: null, held, shared: true });
+          asked.set(g.backend, a = await ask(c, held));
         }
-        const listedFor = g.studio ? studioHeld(store, project) : null;
-        const l = await c.backend.call("terminal.list", {});
-        if (!l.ok) continue; // no evidence: nothing written, nothing marked gone
+        const { look, held } = a;
+        if (!look) return; // no evidence: nothing written, nothing marked gone
         const seen: Seen[] = members.map((m) => {
           const path = localPath(String(m.wt))!.replace(/\/+$/, "");
-          const t = g.studio ? studioTerminal(l.terminals, path, m) : terminalFor(l.terminals, path, m.gen);
-          return { m, path, t, others: t ? inFolder(l.terminals, path).filter((o) => o.id !== t.id) : [] };
+          const t = g.studio ? studioTerminal(look.terminals, path, m) : terminalFor(look.terminals, path, m.gen);
+          return { m, path, t, others: t ? inFolder(look.terminals, path).filter((o) => o.id !== t.id) : [] };
         });
         const ps = seen.map((s) => ({ worktreeId: String(s.m.wt), path: s.path }));
         // The Studio's walk counts only its own agent, as on Orca (its folder may hold other agents).
         const pin = new Map(g.studio ? [[String(members[0]!.wt), studioAgent(store.get("projects", { label: project }))]] : []);
         const walks: Walk2 | null = Array.isArray(procs) ? { main: mainAgents(ps, procs, pin), subs: subAgents(ps, procs) } : null;
-        // The backend reads per live terminal, outside the write.
+        // The reads per live terminal, outside the write.
         const reads = await Promise.all(seen.map(async (s) => {
           if (!s.t) return null;
           const id = s.t.id;
-          const [out, screen, st] = await Promise.all([
-            c.backend.call("terminal.last_output", { id }),
-            c.backend.call("terminal.read", { id, screen: true }),
-            c.caps.state === "native" ? c.backend.call("agent.state", { id }) : Promise.resolve(null),
-          ]);
+          const [out, screen, native] = await Promise.all([look.out(id), look.screen(id), look.state(id)]);
           // U12b: the other terminals in its folder, for the stray and duplicate checks (reconcilers/members.ts).
           // U17e: and each one's native state, so a stray that goes idle is a new episode (busy is carded, idle closed).
           const others = await Promise.all(s.others.map(async (o) => {
-            const [r, os] = await Promise.all([c.backend.call("terminal.last_output", { id: o.id }),
-              c.caps.state === "native" ? c.backend.call("agent.state", { id: o.id }) : Promise.resolve(null)]);
-            const at = r.ok ? r.at : null;
-            let state: string | null = os?.ok ? os.state : null;
-            if (g.backend === "herdr" && state === "idle") state = herdrIdle(await c.backend.call("terminal.read", { id: o.id, screen: true }), at, now, quiet);
-            return { out: at, state };
+            const [at, st] = await Promise.all([look.out(o.id), look.state(o.id)]);
+            return { out: at, state: g.backend === "herdr" && st === "idle" ? herdrIdle(await look.screen(o.id), at, now, quiet) : st };
           }));
-          return { out: out.ok ? out.at : null, tail: screen.ok ? redact(screen.text).trimEnd() : null, native: st?.ok ? st.state : null, others };
+          return { out, tail: screen.ok ? redact(screen.text).trimEnd() : null, native, others };
         }));
         // U21f: a backend whose worktrees are Orca's (`parents native`) keeps the tree in Orca: read the parent it shows.
         const trees = await Promise.all(seen.map(async (s) => {
@@ -175,9 +192,40 @@ export function contractObserver(opts: ContractObserverOpts = {}): Observer {
         store.tx(() => {
           seen.forEach((s, i) => write(store, project, topic, g.backend, s, reads[i], walks, procs === "failed", now, quiet, trees[i]));
           // U51: after a list that succeeded, as the Orca observer adopts an Orca Studio (observers/orca.ts).
-          if (g.studio) adoptStudio(store, project, now, listedFor);
+          if (g.studio) adoptStudio(store, project, now, held);
         });
+      };
+      for (const g of live) {
+        try { await readGroup(g); } catch (e) {
+          store.event("plugin_error", { project, squad: g.topic, payload: { plugin: "observer:contract", error: (e as Error)?.message ?? String(e) } });
+        }
       }
+      if (!side) await leftBehind(store, project, now, new Set(live.flatMap((g) => g.members.map((m) => String(m.wt)))), asked, resolve);
+    },
+  };
+}
+
+// The reads out of one `terminal.observe` answer. A pane it could not read is a failed read, as `terminal.read` answers it.
+function sharedLook(c: Contracted, a: Extract<Answer<"terminal.observe">, { ok: true }>): Look {
+  const by = new Map(a.terminals.map((t) => [t.id, t]));
+  return {
+    terminals: a.terminals,
+    out: async (id) => by.get(id)?.at ?? null,
+    screen: async (id) => { const text = by.get(id)?.text; return text == null ? fail("failed", `${id}: not read`) : okAnswer("terminal.read", { text }); },
+    state: async (id) => (c.caps.state === "native" ? by.get(id)?.state ?? null : null),
+  };
+}
+
+// The reads op by op, each asked when it is needed.
+function singleLook(c: Contracted, terminals: Terminal[]): Look {
+  return {
+    terminals,
+    out: async (id) => { const r = await c.backend.call("terminal.last_output", { id }); return r.ok ? r.at : null; },
+    screen: (id) => c.backend.call("terminal.read", { id, screen: true }),
+    state: async (id) => {
+      if (c.caps.state !== "native") return null;
+      const r = await c.backend.call("agent.state", { id });
+      return r.ok ? r.state : null;
     },
   };
 }
@@ -199,17 +247,22 @@ export function transcriptRead(store: Store, project: string, wt: string): { at:
 
 // U17e: the terminals of folders no longer read (a squad closed, a member gone) are marked gone once their backend
 // stops listing them, as Orca's live list does, so a stray card on one clears (reconcilers/members.ts). A list that
-// fails marks nothing.
-async function leftBehind(store: Store, project: string, now: number, read: Set<string>, resolve: (store: Store, backend: string, project: string) => Contracted) {
+// fails marks nothing. A backend a squad was read from in this run (`asked`) is not listed again.
+async function leftBehind(store: Store, project: string, now: number, read: Set<string>, asked: Map<string, Asked>, resolve: (store: Store, backend: string, project: string) => Contracted) {
   const rows = (store.db.query(`SELECT DISTINCT t.handle, t.wt, s.backend FROM observed_terminals t
       JOIN members m ON m.project = t.project AND m.wt = t.wt JOIN squads s ON s.project = m.project AND s.topic = m.squad
       WHERE t.project = ? AND t.gone_at IS NULL AND t.wt LIKE 'local::%' AND COALESCE(s.backend, 'orca') != 'orca'`).all(project) as Row[])
     .filter((r) => !read.has(String(r.wt)));
   for (const backend of new Set(rows.map((r) => String(r.backend)))) {
-    let l: Awaited<ReturnType<Contracted["backend"]["call"]>>;
-    try { l = await resolve(store, backend, project).backend.call("terminal.list", {}); } catch { continue; }
-    if (!l.ok || !("terminals" in l)) continue;
-    const live = new Set(l.terminals.map((t) => t.id));
+    let terminals = asked.get(backend)?.look?.terminals;
+    if (!terminals && !asked.has(backend)) {
+      try {
+        const l = await resolve(store, backend, project).backend.call("terminal.list", {});
+        if (l.ok) terminals = l.terminals;
+      } catch { /* nothing marked */ }
+    }
+    if (!terminals) continue;
+    const live = new Set(terminals.map((t) => t.id));
     for (const r of rows) if (r.backend === backend && !live.has(String(r.handle)))
       store.db.run("UPDATE observed_terminals SET gone_at = ? WHERE project = ? AND handle = ?", [now, project, String(r.handle)]);
   }
