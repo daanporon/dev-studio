@@ -167,6 +167,14 @@ describe("herdr protocol pin", () => {
     expect(await last("h-1")).toBe(moved);
   });
 
+  test("terminal.observe: a pane whose hash cannot be kept answers its text without a time", async () => {
+    const h = await fakeHerdr(), b = checked(herdrBackend(h.sock));
+    h.add({ id: "h-1", cwd: "/w/1", screen: "one" });
+    h.down.add("pane.report_metadata");
+    const a = await b.call("terminal.observe", {});
+    expect(a.ok && a.terminals.map((t) => [t.id, t.text, t.at])).toEqual([["h-1", "one", null]]);
+  });
+
   describe("submit", () => {
     const rule = "─".repeat(20);
     const box = (held: string) => `history\r\n${rule}\r\n> ${held}\r\n${rule}\r\n`;

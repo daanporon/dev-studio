@@ -11,7 +11,7 @@ import type { ContractSeat } from "../../bin/loop/drivers/types.ts";
 import { wake, type Wake } from "../../bin/loop/pause/wake.ts";
 import { git } from "../../bin/loop/io/worktrees.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
-import { fail, type Backend } from "../../bin/backend/contract.ts";
+import { checked, fail, type Backend } from "../../bin/backend/contract.ts";
 import { HERDR_CAPS, herdrBackend } from "../../bin/backend/herdr.ts";
 import type { LiveAccount } from "../../bin/loop/observers/orca.ts";
 import { fakeHerdr, type FakePane } from "./fake-herdr.ts";
@@ -710,6 +710,20 @@ describe("a herdr backend is read once per tick", () => {
     await ran(observer({ fx: h }), s);
     expect(["a-0", "b-0", "c-0"].map((id) => termRow(s, id) !== null)).toEqual([true, false, true]);
     expect(errors(s)).toEqual([["b", "no room"]]);
+  });
+
+  test("a backend that throws is asked once and named once, and so is one the loop has no adapter for", async () => {
+    const s = store(), fake = fakeContract({}, { observe: true }), broken = checked(fake);
+    fake.lie = "terminal.observe";
+    squad(s, "fx", "a", 1); squad(s, "fx", "b", 1); squad(s, "fx", "z", 1, "tmux");
+    const o = contractObserver({ walk: async () => [], backends: (name) => {
+      if (name === "tmux") throw new Error("no adapter");
+      return { backend: broken, caps: fake.caps };
+    } });
+    await ran(o, s);
+    expect(fake.calls.filter((c) => c.op === "terminal.observe")).toHaveLength(1);
+    expect(errors(s).map(([squad]) => squad)).toEqual(["a", "z"]);
+    expect(errors(s)[1]).toEqual(["z", "no adapter"]);
   });
 
   test("two projects in one tick each get their own server's terminals", async () => {
