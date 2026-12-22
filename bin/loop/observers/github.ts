@@ -967,7 +967,7 @@ async function reportReadFailures(store: Store, t: Target, p: Poll, at: number):
     if (r.state === "alerted" || waited < STUCK_AFTER) continue;
     const o = await alert(store, project, subject, episode,
       `PR ${ref} (unit ${unit}) has failed to read for ${Math.floor(waited / 60)} minutes: ${r.result}. Its board row is frozen as it last read, so it may hide a red check or a merge; bin/role/finish-unit.sh still reads the live verdict. This clears on the next good read.`,
-      { title: "PR read failing" });
+      { title: "PR read failing", fields: { kind: "pr_read_failing" } });
     if (alertsFailed(store, project, o)) continue;
     store.upsert("episodes", key, { state: "alerted", observed_at: at });
     store.event("pr_read_alerted", { project, squad, payload: { ref, failing_s: waited } });

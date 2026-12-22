@@ -272,7 +272,7 @@ export function requests(name: string, kinds: string[]): Fulfiller & { scope: "h
       failRequest(a, x, why);
       // send-peer/send-role without --project: the squad's own project hears it.
       const project = a.project || String((x.store.db.query("SELECT project FROM squads WHERE topic = ? ORDER BY id DESC").get(a.squad ?? "") as Row | null)?.project ?? "");
-      await alert(x.store, project, a.subject, a.episode, `The loop could not run ${a.kind}: ${why}`, { title: "Lifecycle failed" });
+      await alert(x.store, project, a.subject, a.episode, `The loop could not run ${a.kind}: ${why}`, { title: "Lifecycle failed", fields: { kind: "lifecycle_failed" } });
     },
   };
 }

@@ -66,7 +66,7 @@ const nesting: Reconciler = {
         if (times.length && now - times[times.length - 1] < graceS()) continue;
         const episode = `${wt}>${want}#${times.length}`;
         if (times.filter((t) => t > now - NEST_WINDOW_S).length >= NEST_MAX) {
-          out.push(...alertAction(store, { project, squad: String(sq.topic), key: `nest-drift.${wt}`, episode,
+          out.push(...alertAction(store, { project, squad: String(sq.topic), key: `nest-drift.${wt}`, episode, card: "nest_drift",
             text: `Worktree ${wt} keeps leaving its parent: the loop set it under ${want} ${NEST_MAX} times in the last hour and Orca dropped it again. The loop stops repairing it until the hour has passed.`,
             option: "done — I looked at why Orca drops the parent", why: `check what moves ${wt} (a hand drag, an Orca bug); ds nudge wt-set-parent forces one set` }));
           continue;

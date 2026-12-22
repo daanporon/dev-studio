@@ -38,7 +38,7 @@ export function diskPressure(ctx: TickCtx): Action[] {
     const all = allConsumers(store), list = all.slice(0, MAX_CONSUMERS).map((c, i) => `${i + 1}. ${consumerLine(c)}`);
     const unnamed = `Not named above: ${human(unnamedKb(d, all))} of ${human(d.total_kb - d.free_kb)} used.`;
     const episode = `disk|${d.path}|${started}`;
-    out.push(...alertAction(store, { project, squad: null, key, episode, idEpisode: episode, title: titleOf(d),
+    out.push(...alertAction(store, { project, squad: null, key, episode, idEpisode: episode, title: titleOf(d), card: "disk_low",
       text: `${titleOf(d)}. ${list.length ? `Biggest consumers: ${list.join("; ")}.` : "No consumer sizes read yet."} ${unnamed} ${WHAT_TO_DO}${watchPaths(store).length ? "" : WATCH_HINT} Nothing is deleted for you; the card clears once free space is back above ${limit + MARGIN_PCT}%.`,
       option: "ok — I'm freeing space", why: `free ${pctText(d)} < ${limit}% (disk_card_free_pct); the card clears above ${limit + MARGIN_PCT}%` }));
   }

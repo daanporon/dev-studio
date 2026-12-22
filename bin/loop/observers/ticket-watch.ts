@@ -239,7 +239,7 @@ async function failed(store: Store, error: string, projects: string[], at: numbe
   if (fails < FAILS_TO_ALERT || r?.state === "alerted") return;
   const raised: string[] = [];
   for (const p of projects) {
-    const o = await alert(store, p, KIND, String(started), cardText(error, fails), { title: "Ticket watch failed" });
+    const o = await alert(store, p, KIND, String(started), cardText(error, fails), { title: "Ticket watch failed", fields: { kind: "ticket_watch_failed" } });
     if (!alertsFailed(store, p, o)) raised.push(p);
   }
   if (!raised.length) return;   // tried again on the next failed read

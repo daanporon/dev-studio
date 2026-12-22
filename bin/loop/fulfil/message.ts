@@ -40,7 +40,7 @@ export default {
     if (told) return true;   // the request failed and its sender was told: no refusal card
     const sender = `${r?.from ?? "an unknown terminal"}${r?.cwd ? ` (${basename(r.cwd)})` : ""}`;
     const card = `${sender} sent a ${a.kind} to ${to} "${subject}" and it was NOT delivered: ${why}. No live sender terminal to tell.`;
-    if (project) await alert(x.store, project, a.subject, a.episode, card, { title: "Message not delivered" });
+    if (project) await alert(x.store, project, a.subject, a.episode, card, { title: "Message not delivered", fields: { kind: "message_undelivered" } });
     else x.store.event("toast", { project: null, squad: a.squad ?? null, member: null, payload: { level: "error", subject: a.subject, kind: a.kind, text: card } });
     return true;
   },
