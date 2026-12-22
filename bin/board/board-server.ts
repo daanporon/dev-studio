@@ -147,6 +147,7 @@ import { CHAT_FILE_MAX_ANY, CHAT_FILE_NAME, KIND_EXTS, KIND_MAX, START_TOPIC, ch
 import { isCat } from "./event-cats.ts";
 import { ticketUrlProblem } from "../loop/squad/plan-lines.ts";
 import { ticketWatchEventsProblem, ticketWatchProblem } from "../loop/squad/ticket-watch-config.ts";
+import { watchFoldersProblem } from "../loop/squad/watch-folders-config.ts";
 import { KEYS, KEYS_MAX, keyOk } from "../loop/chat/keys.ts";
 import { openProposal } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
@@ -1001,6 +1002,9 @@ async function limitsPost(req: Request) {
       if (!/^[A-Za-z0-9._-]{1,100}$/.test(v)) return json(400, { error: `${key} must be a squad name, or - for none` });
     } else if (key === "ticket_url") {
       const why = ticketUrlProblem(v);
+      if (why) return json(400, { error: why });
+    } else if (key === "watch_folders") {
+      const why = watchFoldersProblem(v);
       if (why) return json(400, { error: why });
     } else if (key === "ticket_watch" || key === "ticket_watch_events") {
       const why = key === "ticket_watch" ? ticketWatchProblem(v) : ticketWatchEventsProblem(v);

@@ -239,6 +239,17 @@ has "show lists briefing keys" "$("$L" show proj)" "briefing_days"
 "$L" rm proj briefing_time >/dev/null; "$L" rm proj briefing_days >/dev/null
 eq "rm returns briefing_time to default" "$(ds_limit proj briefing_time)" off
 eq "rm returns briefing_days to default" "$(ds_limit proj briefing_days)" mon-fri
+
+# --- watch_folders (watched folders in the morning brief) ------------------------------------
+eq "watch_folders default" "$(ds_limit proj watch_folders)" -
+"$L" set proj watch_folders 'contracts,packages/core,!contracts/test' >/dev/null
+eq "watch_folders accepts folders and an exclusion" "$(ds_limit proj watch_folders)" 'contracts,packages/core,!contracts/test'
+for v in /abs ../x 'a/*' '!only'; do
+  if "$L" set proj watch_folders "$v" >/dev/null 2>"$TMP/err"; then fail=$((fail+1)); echo "  FAIL: watch_folders '$v' accepted" >&2; else pass=$((pass+1)); has "watch_folders '$v' message names key" "$(cat "$TMP/err")" "watch_folders "; fi
+done
+eq "bad watch_folders not written" "$(ds_limit proj watch_folders)" 'contracts,packages/core,!contracts/test'
+eq "show --json watch_folders hint" "$("$L" show --json proj | jq -r '.limits[]|select(.key=="watch_folders")|.hint')" "contracts,packages/core,!contracts/test, or -"
+"$L" rm proj watch_folders >/dev/null
 # review_time / review_days (the weekly Self-review card) take the same shapes through the same writer
 eq "review defaults" "$(ds_limit proj review_time)/$(ds_limit proj review_days)" off/mon
 "$L" set proj review_time 08:30 >/dev/null 2>&1; "$L" set proj review_days mon-wed,fri >/dev/null 2>&1
