@@ -124,7 +124,7 @@ export function fixture(role = "builder", suffix = "task", opts: Partial<Constru
   const delivered = () => of("terminal.send").filter((r) => String(r.text ?? "").startsWith("dev-studio pause control:"));
   const closed = () => of("terminal.close").map((r) => String(r.id));
   // The calls that change something (a start, a typed line, a close), not the observer's reads.
-  const READS = new Set(["backend.info", "terminal.list", "terminal.read", "terminal.last_output", "agent.state", "worktree.parent"]);
+  const READS = new Set(["backend.info", "terminal.list", "terminal.observe", "terminal.read", "terminal.last_output", "agent.state", "worktree.parent"]);
   const changes = () => fake.calls.filter((c) => !READS.has(c.op));
   // The agents the walk sees, by terminal; each live terminal in `cwd`.
   const agents = () => [...fake.terms.values()].filter((x) => runs(x.t.id)).map((x) => ({ id: x.t.id, cwd: x.t.cwd }));
