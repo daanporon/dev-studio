@@ -13,7 +13,7 @@ const body = (fn: string) => {
   return page.slice(at, page.indexOf("\n}\n", at));
 };
 const POPUPS = ["AfkHours", "AfkDialog", "AwayDialog", "StartSquad", "QuestionsOverlay", "AskDialog", "AskBox", "FollowUpBox",
-  "PinForm", "ModelPick", "FeedbackPanel", "AddAccountDialog", "PasteCode", "RenameSquad", "CancelUnit", "RevokePlan", "DismissFix", "RemoveProject"];
+  "PinForm", "ModelPick", "FeedbackPanel", "AddAccountDialog", "PasteCode", "RenameSquad", "CancelUnit", "RevokePlan", "DismissFix", "RemoveProject", "LoginPopup", "PasteCode"];
 
 test("every text box, select and tick of a popup form carries the shared class", () => {
   const bare = POPUPS.flatMap((fn) => body(fn).split(/(?=<(?:input|select|textarea)\b)/).slice(1)
