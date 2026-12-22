@@ -7,6 +7,7 @@ import { Glob } from "bun";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lock } from "../../bin/loop/squad/member-state.ts";
+import { ANSWERED_BY, WAITING } from "../../bin/loop/messages/messages.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -17,7 +18,7 @@ afterEach(() => {
 });
 function fresh(): Store { const d = mkdtempSync(join(tmpdir(), "zzhotq-")); temps.push(d); const s = open(d); stores.push(s); return s; }
 
-const GUARDED = ["events", "orca_calls", "episodes", "observed_prs", "requests"];
+const GUARDED = ["events", "orca_calls", "episodes", "observed_prs", "requests", "deliveries"];
 // Statements as the code runs them; `from` names the file that holds the text, checked below.
 const HOT: { from: string; sql: string; args: unknown[]; probe?: string }[] = [
   { from: "bin/loop/reconcilers/members.ts", sql: "SELECT payload FROM events WHERE kind = 'member_rebound' AND project = ? AND squad = ? AND member = ? ORDER BY id", args: ["p", "s", "w"] },
@@ -37,6 +38,19 @@ const HOT: { from: string; sql: string; args: unknown[]; probe?: string }[] = [
   { from: "bin/board/board-data.ts", sql: "SELECT id, payload, result, done_at FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NOT NULL AND id < ? ORDER BY id DESC LIMIT 20", args: [1000] },
   { from: "bin/board/board-data.ts", sql: "SELECT id, created_at FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NULL AND json_extract(payload, '$.host') IS NULL ORDER BY id DESC LIMIT 1", args: [] },
   { from: "bin/board/board-server.ts", sql: "SELECT id FROM requests WHERE project IS NULL AND squad IS NULL AND kind = 'doctor' AND done_at IS NULL AND created_at > ? AND json_extract(payload, '$.host') IS NULL ORDER BY id DESC LIMIT 1", args: [1] },
+];
+
+// The lookups the tick repeats per member, each with the index of migration 0084 it
+// must use. `code` is the text as the source holds it, where the statement is built at run time.
+const INDEXED: { index: string; from: string; sql: string; args: unknown[]; code?: string }[] = [
+  { index: "deliveries_member_at", from: "bin/loop/reconcilers/liveness.ts", sql: "SELECT MAX(at) AS at FROM deliveries WHERE project = ? AND member = ?", args: ["p", "w"] },
+  { index: "messages_reply_to", from: "bin/loop/messages/messages.ts", sql: `SELECT m.id, ${ANSWERED_BY} AS by FROM messages m WHERE m.id = ?`, args: [1], code: "WHERE an.reply_to = m.id OR (an.id > m.id" },
+  { index: "messages_reply_to", from: "bin/loop/messages/messages.ts", sql: "SELECT * FROM messages WHERE reply_to = ? AND kind = 'reply' ORDER BY id LIMIT 1", args: [1] },
+  { index: "messages_needs_reply", from: "bin/loop/reconcilers/messages.ts", sql: `SELECT * FROM messages m WHERE m.project = ? AND ${WAITING} AND NOT (m.kind = 'question' AND m.from_role = 'operator') AND m.sent_at <= ? ORDER BY m.id`, args: ["p", 100],
+    code: "SELECT * FROM messages m WHERE m.project = ? AND ${WAITING} AND NOT (m.kind = 'question' AND m.from_role = 'operator') AND m.sent_at <= ? ORDER BY m.id" },
+  { index: "observed_terminals_open", from: "bin/loop/squad/cancel.ts", sql: "SELECT handle, observed_at FROM observed_terminals WHERE project = ? AND wt = ? AND gone_at IS NULL ORDER BY handle", args: ["p", "w"] },
+  { index: "members_limited", from: "bin/loop/capacity/pick.ts", sql: "SELECT account, limited_until FROM members WHERE agent = ? AND account IS NOT NULL AND limited_until > ? AND COALESCE(status, '') NOT IN ('gone', 'closed')", args: ["claude", 100] },
+  { index: "units_builder_wt", from: "bin/loop/squad/cancel.ts", sql: "SELECT 1 FROM units WHERE builder_wt = ? AND NOT (project = ? AND squad = ? AND slug = ?) AND status != 'cancelled'", args: ["w", "p", "s", "u"] },
 ];
 
 function plan(s: Store, sql: string, args: unknown[]): string[] {
@@ -91,6 +105,37 @@ test("the tick's episodes, observed_prs and requests lookups use their new index
   }
 });
 
+test("each indexed statement is still in the code it is taken from", () => {
+  for (const h of INDEXED) expect(readFileSync(join(ROOT, h.from), "utf8").replace(/\s+/g, " ")).toContain((h.code ?? h.sql).replace(/\s+/g, " "));
+});
+
+test("the tick's per-member lookups use their index of migration 0084", () => {
+  const s = fresh();
+  for (const h of INDEXED) expect({ sql: h.sql, lines: plan(s, h.sql, h.args).join(" ") }).toEqual({ sql: h.sql, lines: expect.stringContaining(h.index) });
+});
+
+test("the indexes of migration 0084 do not change what those lookups return", () => {
+  const s = fresh(), run = (sql: string) => s.db.exec(sql);
+  // Rows on both sides of every filter: a reply, a later answer, an open question, gone and open terminals, and so on.
+  run(`INSERT INTO deliveries (project, member, kind, text, tries, state, at) VALUES
+    ('p', 'w', 'poke', 't', 0, 'accepted', 5), ('p', 'w', 'poke', 't', 0, 'accepted', 9), ('p', 'x', 'poke', 't', 0, 'accepted', 20)`);
+  run(`INSERT INTO members (project, squad, role, suffix, wt, agent, account, limited_until, status, observed_at, updated_at) VALUES
+    ('p', 's', 'lead', '', 'w', 'claude', 'a', 500, 'working', 1, 1), ('p', 's', 'builder', '', 'b', 'claude', 'b', 50, 'working', 1, 1),
+    ('p', 's', 'thinker', '', 't', 'claude', 'c', 500, 'gone', 1, 1)`);
+  // Message 1 is answered by the reply to it, message 3 is still open.
+  run(`INSERT INTO messages (id, key, project, squad, to_role, subject, body, from_project, from_squad, from_role, kind, needs_reply, reply_to, sent_at) VALUES
+    (1, 'k1', 'p', 's', 'lead', 'q', 'b', 'p', 's', 'builder', 'question', 1, NULL, 1),
+    (2, 'k2', 'p', 's', 'builder', 'a', 'b', 'p', 's', 'lead', 'reply', 0, 1, 2),
+    (3, 'k3', 'p', 's', 'lead', 'q', 'b', NULL, NULL, 'loop', 'question', 1, NULL, 3)`);
+  run("INSERT INTO observed_terminals (project, handle, wt, observed_at, gone_at) VALUES ('p', 'h2', 'w', 1, NULL), ('p', 'h1', 'w', 2, NULL), ('p', 'h0', 'w', 3, 4)");
+  run("INSERT INTO units (project, squad, slug, builder_wt, status, observed_at, updated_at) VALUES ('p', 's', 'u', 'w', 'dispatched', 1, 1), ('p', 's', 'v', 'w', 'dispatched', 1, 1)");
+  const read = () => INDEXED.map((h) => s.db.query(h.sql).all(...(h.args as never[])));
+  const indexed = read();
+  for (const rows of indexed) expect(rows.length).toBeGreaterThan(0);
+  for (const index of new Set(INDEXED.map((h) => h.index))) run(`DROP INDEX ${index}`);
+  expect(read()).toEqual(indexed);
+});
+
 // loop-tick-8s U2: every static SQL string of bin/loop is EXPLAINed on a freshly migrated db. A plan with an
 // AUTOMATIC index, or a SCAN of a growing table that uses no index (a partial index shows as `SCAN … USING
 // INDEX` and passes), fails and names the file, line and plan. A string built at run time cannot be
@@ -98,10 +143,7 @@ test("the tick's episodes, observed_prs and requests lookups use their new index
 const GROWING = ["events", "episodes", "orca_calls", "requests", "messages", "observed_prs"];
 const norm = (q: string) => q.replace(/\s+/g, " ").trim();
 // Statements that may scan, by file and the start of their text (a line number drifts), each with its reason.
-const ALLOW: { file: string; sql: string; why: string }[] = [
-  { file: "bin/loop/messages/messages.ts", sql: "SELECT * FROM messages WHERE reply_to = ? AND kind = 'reply' ORDER BY id LIMIT 1", why: "one lookup per answered message, on a table of role mail (small, no reply_to index)" },
-  { file: "bin/loop/db/project-rows.ts", sql: "UPDATE messages SET reply_to = NULL WHERE project IS NOT ?1 AND reply_to IN (SELECT id FROM messages WHERE project = ?1)", why: "once per project removal (remove-project), one scan of role mail inside its delete" },
-];
+const ALLOW: { file: string; sql: string; why: string }[] = [];
 
 type Found = { file: string; line: number; sql: string };
 function staticSql(): { found: Found[]; skipped: number } {
