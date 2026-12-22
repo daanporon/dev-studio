@@ -1,6 +1,6 @@
 import { alias, apply, poll, targets, type Gh } from "../../bin/loop/observers/github.ts";
 import { dependencyReasons, memberUnit } from "../../bin/loop/pause/pause-conditions.ts";
-import pauseResume from "../../bin/loop/reconcilers/pause-resume.ts";
+import pauseResume, { resumePrompt } from "../../bin/loop/reconcilers/pause-resume.ts";
 import { expect, test } from "bun:test";
 import { fixture } from "./pause-fixture.ts";
 import { open } from "../../bin/loop/core/store.ts";
@@ -219,4 +219,77 @@ test("a worktree matches its unit only when the target has one", () => {
   const f = waitFixture();
   f.store.upsert("units", { project: "p", squad: "one", slug: "mine" }, { builder_wt: "wt_x", updated_at: 1, observed_at: 1 });
   expect(memberUnit(f.store, { project: "p", squad: "one", role: "builder", suffix: "nomatch", member: "wt_x" })?.slug).toBe("mine");
+});
+
+// A Lead's hold without --pr on the started unit `task` (its Builder idle on the project's only seat), and the unit
+// `next` whose Builder waits for one. `held(null)` lifts the hold; `wants(false)` takes `next` out of the line.
+function heldFixture() {
+  const f = fixture();
+  f.store.upsert("config", { project: "p", file: "limits.conf", key: "max_builders" }, { value: "1", observed_at: 1 });
+  const held = (hold: Record<string, unknown> | null, slug = "task") => {
+    const doc = JSON.parse(String(f.store.get("units", { project: "p", squad: "one", slug })?.doc ?? "{}"));
+    f.store.upsert("units", { project: "p", squad: "one", slug }, { doc: JSON.stringify({ ...doc, running_hold: hold ?? undefined }) });
+  };
+  const wants = (on: boolean, slug = "next") => {
+    f.store.upsert("units", { project: "p", squad: "one", slug }, { status: "planned", builder_wt: "", deps: "[]", doc: JSON.stringify({ slug }), observed_at: 1, updated_at: 1 });
+    f.store.upsert("members", { project: "p", squad: "one", role: "builder", suffix: slug }, { status: on ? "waiting" : "gone", want: on ? "running" : "gone", want_at: 1, observed_at: 1, updated_at: 1 });
+  };
+  const paused = (suffix = "task") => projection(f.store, { ...f.target, suffix }).state;
+  return { ...f, held, wants, paused };
+}
+const HOLD = { why: "main is broken" };
+
+test("a held Builder gives up its seat to a waiting unit and starts again once the hold is lifted", async () => {
+  const f = heldFixture(); await f.tick(); f.held(HOLD); f.wants(true);
+  dependencyWaits.run(f.ctx());
+  expect(projection(f.store, f.target)).toMatchObject({ state: "pausing", sources: [{ remaining: ["unit held: task"] }] });
+  f.wants(false);                                   // the waiting unit has its own seat by now; this one stays off
+  await f.tick(); f.checkpoint(); await f.tick();
+  for (let n = 0; n < 5; n++) { dependencyWaits.run(f.ctx()); await f.tick(); }
+  expect(f.paused()).toBe("paused");
+  expect(f.starts).toHaveLength(0);
+  f.held(null); dependencyWaits.run(f.ctx());
+  expect(f.paused()).toBe("resuming");
+  for (let n = 0; n < 3; n++) await f.tick();
+  expect(f.starts).toHaveLength(1);
+  expect(f.starts[0].cwd).toBe(f.path);
+});
+
+test("the resumed Builder reads why it was held, not that a wait merged", async () => {
+  const f = heldFixture(); await f.tick(); f.held(HOLD); f.wants(true);
+  dependencyWaits.run(f.ctx()); f.held(null); dependencyWaits.run(f.ctx());
+  const text = resumePrompt(f.store, f.store.get("members", { project: "p", squad: "one", role: "builder", suffix: "task" })!, f.store.get("pause_members", f.target)!);
+  expect(text).toContain("Your Lead held this unit (main is broken) and another unit needed your seat; the hold is lifted");
+  expect(text).not.toContain("which has merged");
+});
+
+test("a held Builder keeps its seat with --pr, with nobody waiting, with a free seat, while it works, or paused by hand", async () => {
+  const keeps = async (set: (f: ReturnType<typeof heldFixture>) => void) => {
+    const f = heldFixture(); await f.tick(); f.held(HOLD); f.wants(true); set(f);
+    dependencyWaits.run(f.ctx());
+    return projection(f.store, f.target).sources.filter((s) => s.source === "dependency").length;
+  };
+  expect(await keeps(() => {})).toBe(1);
+  expect(await keeps((f) => f.held({ ...HOLD, pr: "repo/name#7" }))).toBe(0);
+  expect(await keeps((f) => f.held(null))).toBe(0);
+  expect(await keeps((f) => f.wants(false))).toBe(0);
+  expect(await keeps((f) => f.store.upsert("config", { project: "p", file: "limits.conf", key: "max_builders" }, { value: "2" }))).toBe(0);
+  expect(await keeps((f) => f.store.upsert("observed_workers", { project: "p", wt: f.wt }, { state: "working" }))).toBe(0);
+  expect(await keeps((f) => f.store.upsert("observed_workers", { project: "p", wt: f.wt }, { state: "waiting" }))).toBe(0);
+  expect(await keeps((f) => f.store.pause({ scope: "member", ...f.target }))).toBe(0);
+  // The same Builder also builds a started unit that is not held.
+  expect(await keeps((f) => f.store.upsert("units", { project: "p", squad: "one", slug: "other" }, { status: "dispatched", builder_wt: f.wt, doc: "{}", observed_at: 1, updated_at: 1 }))).toBe(0);
+});
+
+test("one waiting unit takes one held Builder off its seat, two take two", async () => {
+  const f = heldFixture(); await f.tick(); f.held(HOLD); f.wants(true);
+  f.store.upsert("config", { project: "p", file: "limits.conf", key: "max_builders" }, { value: "2" });
+  f.store.upsert("units", { project: "p", squad: "one", slug: "also" }, { status: "dispatched", builder_wt: "wt_also", doc: JSON.stringify({ running_hold: HOLD }), observed_at: 1, updated_at: 1 });
+  f.store.upsert("members", { project: "p", squad: "one", role: "builder", suffix: "also" }, { wt: "wt_also", status: "running", observed_at: 1, updated_at: 1 });
+  f.store.upsert("observed_workers", { project: "p", wt: "wt_also" }, { state: "idle", presence: "running", started_at: 1, observed_at: 1 });
+  const off = () => ["task", "also"].filter((s) => f.paused(s) !== "active").length;
+  dependencyWaits.run(f.ctx()); dependencyWaits.run(f.ctx());
+  expect(off()).toBe(1);
+  f.wants(true, "later"); dependencyWaits.run(f.ctx());
+  expect(off()).toBe(2);
 });

@@ -9,6 +9,9 @@
 //
 // It is not the planned unit's `hold` (column and flag): a planned held unit that the Lead dispatched by
 // hand keeps that flag and its usual pokes (U160), so this hold has a field of its own.
+//
+// A hold without `pr` also gives up the Builder's seat once a ready unit waits for one (`seatHold`,
+// reconcilers/dependency-waits.ts); a `pr` hold keeps it, because that wait is short and the Builder goes on after it.
 import type { Row } from "../core/store.ts";
 
 export type RunningHold = { why: string; pr?: string; until?: number };
@@ -58,4 +61,10 @@ export function runningHold(row: { status?: unknown; doc?: unknown } | null | un
   let doc: Row | null = null;
   try { doc = JSON.parse(String(row.doc ?? "{}")) as Row; } catch { return null; }
   return holdOf(doc && { ...doc, status: "dispatched" });
+}
+
+// The hold on a units row that may free its Builder's seat (no `pr`), or null.
+export function seatHold(row: { status?: unknown; doc?: unknown } | null | undefined): RunningHold | null {
+  const h = runningHold(row);
+  return h && !h.pr ? h : null;
 }

@@ -2,7 +2,7 @@
 // member's own running wish starts it once resumeGate() says it may go, on resumePrompt().
 import { existsSync } from "node:fs";
 import { memberOf } from "../core/actuator.ts";
-import { clearOrphanIntents, clearRetiredTransition, journalPath, intents, memberKey, type Target } from "../pause/pause.ts";
+import { clearOrphanIntents, clearRetiredTransition, journalPath, intents, memberKey, type Prerequisite, type Target } from "../pause/pause.ts";
 import { memberUnit, mergedUnit, dependencyReasons } from "../pause/pause-conditions.ts";
 import { lock } from "../squad/member-state.ts";
 import { babysitPrompt, syncPhase, unitPrHead } from "./phases.ts";
@@ -89,6 +89,15 @@ export function resumePrompt(store: Store, m: Row, row: Row): string {
   // U220: a wait-on pause names what it waited on, so the Builder knows to merge main and go on.
   let waited: string[] = [];
   try { waited = Object.keys((JSON.parse(String(unit?.doc ?? "{}")) as Row).wait_on ?? {}); } catch { /* no doc */ }
+  // A pause a Lead's hold placed (dependency-waits.ts) names the hold; `wait_on` counts only when the pause waited on it too.
+  const dep = store.get("pause_intents", { ...memberKey(m), scope: "member", source: "dependency" });
+  let refs: Prerequisite[] = [];
+  if (Number(dep?.cleared_at ?? 0) >= Number(row.requested_at ?? 0)) try { refs = JSON.parse(String(dep?.prerequisites ?? "[]")); } catch { /* torn */ }
+  const held = refs.find((p) => p.kind === "hold");
+  if (held?.kind === "hold") {
+    prompt += ` Your Lead held this unit (${held.why}) and another unit needed your seat; the hold is lifted: merge the default branch into your branch and continue.`;
+    if (refs.every((p) => p.kind === "hold")) waited = [];
+  }
   if (waited.length) prompt += ` You were paused because this unit waited on ${waited.join(", ")}, which has merged: merge the default branch into your branch and continue.`;
   if (!row.checkpoint_hash) prompt += " The agent was already absent when paused; no fresh pause checkpoint was obtained, so use the existing journal.";
   return withRoleNotes(String(m.role), prompt, { restart: true, project: String(m.project), host: m.host as string | null, state: store.root });

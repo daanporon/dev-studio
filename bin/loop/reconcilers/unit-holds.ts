@@ -9,6 +9,7 @@ import type { Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { sendMessage } from "../messages/messages.ts";
 import { blockerKinds } from "../squad/blocker-kinds.ts";
+import { paused } from "../pause/pause.ts";
 import { localTime, runningHold } from "../squad/running-hold.ts";
 
 // The unit's own PR as the Lead should read it: its state and the blocker kinds on it.
@@ -38,7 +39,7 @@ const unitHolds: Reconciler = {
         { project, squad, payload: { unit: slug, ...(hold.pr ? { pr: hold.pr } : {}), why: hold.why, ...(merged ? {} : { reason: "time" }) } });
       const body = merged
         ? `${hold.pr} merged, so the loop released the hold on unit ${slug} (${hold.why}). Tell its Builder to carry on; the unit's usual pokes resume now.`
-        : `The hold on ${slug} (${hold.why}) ended at ${localTime(hold.until!)}. Its PR is ${prState(store, project, doc, squad, slug)}; the loop's usual pokes start again now.`;
+        : `The hold on ${slug} (${hold.why}) ended at ${localTime(hold.until!)}. Its PR is ${prState(store, project, doc, squad, slug)}; the loop's usual pokes start again now.${paused(store, { project, squad, role: "builder", suffix: slug }) ? " Its Builder gave up its seat to another unit; the loop starts it again when a seat is free." : ""}`;
       sendMessage(store, { to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
         subject: `Hold released: ${slug}`, body,
         key: `unit-hold-released:${squad}/${slug}:${merged ? hold.pr : `until-${hold.until}`}` }, now);
