@@ -1,7 +1,7 @@
 // skeleton.test.ts — U3: the loop daemon's tick, plugins, timers, wake() and its health watchdog.
 // Every test works on a copy of tests/fixtures/loop/state in a temp dir (a hermetic state root);
 // a loop process a test starts is stopped through its own pidfile, never by name.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -168,15 +168,21 @@ describe("tick", () => {
 
   test("a burst of slow ticks followed by fast ones is still reported, once", async () => {
     const s = imported();
-    let slow = true;
-    const l = new Loop(s, { observers: [{ name: "o", run: () => (slow ? Bun.sleep(15) : undefined) }], reconcilers: [] },
-      recorder(), { tickS: 0.01, projects: () => ["fx"] });
-    await l.tick(T);                                    // the first slow tick: written at once
-    await l.tick(T + 60);                               // slow, inside the 10 minutes
-    slow = false;
-    for (let i = 2; i <= 25; i++) await l.tick(T + i * 60); // fast from here on
-    const got = events(s, "tick_slow").map((e) => JSON.parse(String(e.payload)));
-    expect(got.map((p) => [p.slow, p.ticks])).toEqual([[1, 1], [1, 10]]);
+    let slow = true, clock = 0;
+    // The test drives the tick's clock, so the machine's speed cannot make a fast tick count as slow.
+    const now = spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const l = new Loop(s, { observers: [{ name: "o", run: () => { if (slow) clock += 15; } }], reconcilers: [] },
+        recorder(), { tickS: 0.01, projects: () => ["fx"] });
+      await l.tick(T);                                    // the first slow tick: written at once
+      await l.tick(T + 60);                               // slow, inside the 10 minutes
+      slow = false;
+      for (let i = 2; i <= 25; i++) await l.tick(T + i * 60); // fast from here on
+      const got = events(s, "tick_slow").map((e) => JSON.parse(String(e.payload)));
+      expect(got.map((p) => [p.slow, p.ticks])).toEqual([[1, 1], [1, 10]]);
+    } finally {
+      now.mockRestore();
+    }
   });
 });
 
