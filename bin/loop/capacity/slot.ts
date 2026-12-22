@@ -478,12 +478,19 @@ export function seatable(store: Store, project: string, now: number, planned: As
   const q = lineOf(store, project, now, planned);
   if (!q) return [];
   const { n, c } = q;
-  const line = q.line.filter((e) => (e.m ? !accountWait(store, e.m) : !c.liveKeys.has(`${e.squad}\0${e.suffix}`)));
+  const line = forASeat(store, q);
   const used = { ...c.used }, out = c.holders.filter(leaving);
   for (const h of out) used[h.lane]--;
   const seat = walk(line, n, c.light, used, c.live - out.length);
   return line.filter((_, i) => seat[i]);
 }
+// The entries of queue() that wait for a seat, whether or not one fits them now (the board's brake line).
+export function seatWaiting(store: Store, project: string, now: number, planned: Asker[] = []): Placed[] {
+  const q = lineOf(store, project, now, planned);
+  return q ? forASeat(store, q) : [];
+}
+const forASeat = (store: Store, { c, line }: NonNullable<ReturnType<typeof lineOf>>) =>
+  line.filter((e) => (e.m ? !accountWait(store, e.m) : !c.liveKeys.has(`${e.squad}\0${e.suffix}`)));
 // The waiting Builders that get a seat only when this Builder gives up its own. A seat a Builder being paused is
 // about to leave counts as free already, so one waiting unit never takes two Builders off theirs. Only reads.
 export function seatTakers(store: Store, project: string, now: number, squad: string, suffix: string): Placed[] {

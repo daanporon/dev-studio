@@ -2,7 +2,7 @@
 // typical stage times. The fixture board (tests/fixtures/flow/, built by flow-fixture.ts) covers the
 // board-data.ts wiring; the tables below feed bin/board/flow.ts directly for the edge rules.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { flowLine, flowOf, ordinal, unitStage, type FlowEvent, type FlowReview, type FlowUnit } from "../../bin/board/flow.ts";
+import { flowLine, flowOf, ordinal, standingLine, unitStage, type FlowEvent, type FlowReview, type FlowUnit } from "../../bin/board/flow.ts";
 import { parkedUnits, pausedFacts, renderText } from "../../bin/board/board-data.ts";
 import { FX_NOW, flowFixture } from "./flow-fixture.ts";
 
@@ -399,4 +399,68 @@ describe("U5: merged rows carry pr_url", () => {
         unit("a2", { project: "pa", status: "planned", pick: slotp, place: [1, 1, 1, 3] })] });
     expect(f.cards.map((c) => [c.slug, c.queue_pos])).toEqual([["a1", 1], ["a2", 2], ["b1", 1]]);   // the queued cards follow queued_order: by project, then place
   });
+});
+
+// The squad's one line when it stands still (standingLine): what, since when, what happens next.
+const line = (units: FlowUnit[], frees: Record<string, number> = {}) => {
+  const f = flow(units);
+  return standingLine(units, new Map(f.cards.map((c) => [c.key, c])), new Map(Object.entries(frees)), N);
+};
+const waiting = (slug: string, o: Partial<FlowUnit> = {}) => unit(slug, { status: "planned", ...o });
+const picked = (reason: string, o: Partial<NonNullable<FlowUnit["pick"]>> = {}) => ({ reason, wait_until: null, wait_known: null, slot: 0, account: null, wished_at: N - 3600, ...o });
+const SINCE = "since \\w{3} \\d\\d:\\d\\d";
+
+test("standing line: a seat, an account and the host brake name what, since when and that they go on by themselves", () => {
+  expect(line([waiting("u1", { pick: picked("WAIT slot: p at max_builders 4") })])).toMatch(new RegExp(`^Waits for a Builder seat ${SINCE}, 1st in line\\. Goes on by itself\\.$`));
+  expect(line([waiting("u1", { pick: picked("no account free") })])).toMatch(new RegExp(`^Waits for an account ${SINCE}\\. Goes on by itself\\.$`));
+  expect(line([waiting("u1", { pick: picked("no account free", { wait_until: N + 3600, wait_known: 1 }) })])).toMatch(/Goes on by itself after \d\d:\d\d\.$/);
+  expect(line([waiting("u1", { pick: picked("WAIT host: load 153% ≥ crit 150%") })])).toMatch(new RegExp(`^Waits for the host brake ${SINCE}\\. Goes on by itself when the load drops\\.$`));
+});
+
+test("standing line: another unit, a Lead hold, a plan not approved", () => {
+  expect(line([waiting("u2", { blocked_by: ["u1"] })])).toBe("Waits on u1. Goes on by itself when that is done.");
+  expect(line([waiting("u2", { blocked_by: ["u1 (work dropped)"] })])).toBe("Waits on u1 (work dropped). The Lead has to change what it depends on.");
+  expect(line([waiting("u1", { hold: true, hold_reason: "main is broken" })])).toBe("On hold by the Lead: main is broken. Goes on when the Lead lifts it.");
+  expect(line([waiting("u1", { plan_blocked: true })])).toBe("Waits for plan approval. Goes on when you approve the plan.");
+});
+
+test("standing line: a started unit paused or held on a PR", () => {
+  expect(line([unit("u1", { pr: pr("12"), verdict: "ready", no_builder: true })])).toBe("Waits for its Builder to finish PR #12. It has no Builder: the Lead has to act.");
+  expect(line([unit("u1", { paused: true, paused_why: "paused by you" })])).toBe("Paused by you. Goes on when you resume it.");
+  expect(line([unit("u1", { paused: true, paused_why: "Lead hold", lead_hold: { why: "main is broken", pr: "o/r#9" } })]))
+    .toBe("On hold by the Lead: main is broken. Goes on by itself when o/r#9 merges.");
+});
+
+test("standing line: a blocked PR with its Builder idle names the blockers; running checks are no wait", () => {
+  const red = unit("u1", { pr: pr("12"), verdict: "blocked", pr_red: true, red_since: N - 3600, reasons: "checks-failing,threads:2" });
+  expect(line([red])).toMatch(new RegExp(`^Waits on PR #12 \\(failed checks, 2 open review comments\\) ${SINCE}\\. Its Builder is idle: the Lead has to act\\.$`));
+  expect(line([unit("u1", { pr: pr("12", "running"), reasons: "checks-running" })])).toBeNull();
+});
+
+test("standing line: several waits name the one that frees the most units and count the others", () => {
+  const units = [
+    waiting("u1", { pick: picked("WAIT slot: p at max_builders 4") }),
+    waiting("u2", { hold: true, hold_reason: "main is broken" }),
+    waiting("u3", { blocked_by: ["u2"] }),   // waits on a sibling: counted through u2, not on its own
+  ];
+  expect(line(units, { u2: 1 })).toBe("On hold by the Lead: main is broken. Goes on when the Lead lifts it. +1 more");
+});
+
+test("standing line: no line while a Builder's start is in flight or nothing is waited for", () => {
+  expect(line([waiting("u1", { pick: picked("ok", { slot: 1 }) }), waiting("u2", { hold: true })])).toBeNull();
+  expect(line([])).toBeNull();
+});
+
+test("standing line: a started unit with no PR names its idle or missing Builder, a running review shows none", () => {
+  expect(line([unit("u1")])).toBe("u1's Builder is idle with no PR. The Lead has to act.");
+  expect(line([unit("u1", { no_builder: true })])).toBe("u1 has no Builder. The Lead has to act.");
+  expect(line([unit("u1", { no_builder: true, pick: { reason: null, wait_until: null, wait_known: null, slot: 1, account: null } })])).toBeNull();
+  const u = unit("u1"), f = flow([u], [], 10, [{ project: P, squad: S, slug: "u1", state: "reviewing", since: N, kind: null, round: null, findings: null }]);
+  expect(standingLine([u], new Map(f.cards.map((c) => [c.key, c])), new Map(), N)).toBeNull();
+});
+
+test("standing line: a ready PR waiting for finish-unit, and the operator's pause over a Lead hold", () => {
+  expect(line([unit("u1", { pr: pr("12"), verdict: "ready" })])).toBe("Waits for its Builder to finish PR #12. Goes on by itself.");
+  expect(line([unit("u1", { paused: true, paused_why: "paused by you", lead_hold: { why: "main is broken", pr: "o/r#9" } })]))
+    .toBe("Paused by you. Goes on when you resume it.");
 });
