@@ -1,10 +1,10 @@
 // review-steering.ts — `ds review-input`'s host-wide facts: where the operator had to steer and what
 // the tokens bought, for all projects, each beside the window before (same length, ending where this
-// one starts). It counts and lists, and judges nothing. review-input.ts prints them for the project
+// one starts). It counts and lists, and judges nothing. bin/commands/review-input.ts prints them for the project
 // `dev_studio_review` names.
-import type { Row, Store } from "../loop/core/store.ts";
-import { spentOf, type TokenRow } from "../loop/reconcilers/tokens.ts";
-import { tokens } from "./briefing-input.ts";
+import type { Row, Store } from "../core/store.ts";
+import { spentOf, type TokenRow } from "../reconcilers/tokens.ts";
+import { tokens } from "../../commands/briefing-input.ts";
 
 export const STEER_CAP = { chats: 200, chat: 300, overruled: 60, field: 120, dismissed: 20, squads: 10 } as const;
 // The row a request with no project (a host-wide board action) is counted under.
@@ -102,9 +102,10 @@ export function steering(s: Store, projects: string[], since: number, until: num
 type Snapshot = { id: number; date: string; at: number; spend: Record<string, number> };
 
 // The squad totals each daily brief stored in its request (`spend`, since each squad started).
+// `;` follows `:`, so the key range holds this label's briefs and reads them by the key's index.
 function snapshots(s: Store, label: string): Snapshot[] {
   const pre = `briefing:${label}:`;
-  return (s.db.query("SELECT id, key, payload, created_at FROM requests WHERE substr(key, 1, ?) = ? ORDER BY id").all(pre.length, pre) as Row[]).flatMap((r) => {
+  return (s.db.query("SELECT id, key, payload, created_at FROM requests WHERE key >= ? AND key < ? ORDER BY id").all(pre, `briefing:${label};`) as Row[]).flatMap((r) => {
     const p = obj(r.payload);
     if (!p.spend || typeof p.spend !== "object") return [];
     return [{ id: Number(r.id), date: String(r.key).slice(pre.length), at: Number(p.until ?? r.created_at), spend: p.spend as Record<string, number> }];

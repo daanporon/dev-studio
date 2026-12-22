@@ -19,7 +19,7 @@ import { isPlanApproval } from "../board/needs-rules.ts";
 import { targetRef } from "../loop/io/tidy.ts";
 import { spawn } from "../loop/io/orca.ts";
 import { auditFacts, auditLines, type AuditFacts } from "../loop/squad/audit-record.ts";
-import { renderSpend, renderSteering, spend, steering, type Spend, type Steering } from "./review-steering.ts";
+import { renderSpend, renderSteering, spend, steering, type Spend, type Steering } from "../loop/squad/review-steering.ts";
 
 export const help = "<label> [--scope dev-studio|project] [--since <epoch>] [--until <epoch>] [--json] — the facts for a self-review round (read-only)";
 
