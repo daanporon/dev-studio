@@ -201,6 +201,10 @@ describe("filing", () => {
     const r = w.propose("rounding", [1, 3]);
     expect([r.code, r.err.includes("proposal c1 is being dismissed: it cannot change now")]).toEqual([1, true]);
     expect(w.show()).toContain("- c1, slug rounding (being dismissed: it cannot change now)");
+    // Nor may another proposal take its change while it waits.
+    const taken = w.propose("fees", [1, 2]);
+    expect([taken.code, taken.err.includes("being dismissed")]).toEqual([1, true]);
+    expect(w.rows()).toEqual(["1 c1", "2 c2"]);
     w.db((s) => {
       dismissProjectProposal(s, L, "c1", "no");
       startProjectProposal(s, L, "c2", "fees-review");
@@ -273,6 +277,12 @@ test("a proposal that names a ticket in a change's title does not count as work 
   w.propose("rounding", [1]);
   expect(w.brief("c1").framing).toContain("ABC-12");
   expect(w.db((s) => covered(coverage(s), "ABC-12", { project: L }))).toBe(false);
+  // The squad started from it carries the same list; the same framing on any other squad does count.
+  const squad = (s: any, topic: string) => s.db.run("INSERT INTO squads (project, topic, status, framing, observed_at, updated_at) VALUES (?, ?, 'working', ?, 1, 1)", [L, topic, w.brief("c1").framing]);
+  w.db((s) => { startProjectProposal(s, L, "c1", "rounding-review"); squad(s, "rounding-review"); });
+  expect(w.db((s) => covered(coverage(s), "ABC-12", { project: L }))).toBe(false);
+  w.db((s) => squad(s, "other"));
+  expect(w.db((s) => covered(coverage(s), "ABC-12", { project: L }))).toBe(true);
 });
 
 test("removing the project copies its decisions to the archive and deletes them", () => {

@@ -178,7 +178,7 @@ Rules:
   (`<<'EOF'`): in your own words what changed and what is worth a look, never GitHub's text copied. The command adds
   the review recipe and the list of changes, and starts it in investigate mode.
 - **`--changes` is always the full list.** More changes to the work of an open proposal: file it again under the same slug
-  with the old and the new ones. A change you leave out has no decision any more. A running squad already reviews that
+  with the old and the new ones. Your text replaces the old one, so describe all of them, not only what is new. A change you leave out has no decision any more. A running squad already reviews that
   work: file a new proposal under another slug and name the squad in your text.
 - **Skip** only what cannot matter: `bin/ds watched skip <label> <change> "<why>"`. In doubt, propose it.
 - **Refused** (10 open proposals, a start or dismiss that waits, GitHub not readable): say in the brief which changes have no

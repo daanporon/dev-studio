@@ -1706,7 +1706,8 @@ split the proposal or join it with another one when you say so. **Dismiss** take
 - More changes to the same work are added to the open proposal, so you do not get a second card.
 - A change that cannot matter (only comments or formatting) is named in the brief and gets no card.
 - At most 10 of these proposals are open at once. A change that has no card yet, for this or another reason, comes
-  back in the next brief, for up to 7 days.
+  back in the next brief, for up to 7 days. That starts with the first brief that filed or skipped a change; changes from
+  before it are not listed again.
 
 To see the facts the Studio gets, the open proposals included, run `bin/ds watched your-app --date <YYYY-MM-DD>`. The Studio files with
 `bin/ds watched propose` and records a change that cannot matter with `bin/ds watched skip`.

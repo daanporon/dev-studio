@@ -75,7 +75,9 @@ export function coverage(store: Store): Coverage {
     if (t) units.add(t);
   }
   const squads = new Set<string>(), texts: string[] = [];
-  for (const s of store.db.query("SELECT topic, framing FROM squads").all() as { topic: string; framing: string | null }[]) {
+  // A squad started from a watched-folders proposal reviews merged changes: the tickets their titles name are not its work.
+  const watched = `EXISTS (SELECT 1 FROM project_proposals p WHERE p.project = s.project AND p.spawned_as = s.topic AND p."from" = '${WATCH_FROM}')`;
+  for (const s of store.db.query(`SELECT s.topic, CASE WHEN ${watched} THEN NULL ELSE s.framing END AS framing FROM squads s`).all() as { topic: string; framing: string | null }[]) {
     squads.add(s.topic);
     if (s.framing) texts.push(s.framing);
   }
