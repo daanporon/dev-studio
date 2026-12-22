@@ -89,6 +89,18 @@ test("a hold with an end time stays before it and is released once, with one Lea
   expect(leadMail(s)).toHaveLength(1);
   expect(since(s, 0, { kinds: ["unit_hold_released"] })).toHaveLength(1);
 });
+test("the end-time message says so when the Builder gave up its seat, not when somebody paused it", () => {
+  const body = (pause: Row | null) => {
+    const { s, squad, slug } = held({ why: "later", until: T + 10 });
+    s.upsert("members", { project: "fx", squad, role: "builder", suffix: slug }, { wt: "wt-held", status: "running", observed_at: T, updated_at: T });
+    if (pause) s.pause({ scope: "member", project: "fx", squad, role: "builder", suffix: slug }, pause.source ? { ...pause, prerequisites: [{ kind: "hold", project: "fx", squad, slug, why: "later" }] } as never : {});
+    run(s, T + 20);
+    return String(leadMail(s)[0].body);
+  };
+  expect(body({ source: "dependency", by: "wait-on" })).toContain("Its Builder gave up its seat to another unit; the loop starts it again when a seat is free.");
+  expect(body({})).not.toContain("gave up its seat");
+  expect(body(null)).not.toContain("gave up its seat");
+});
 test("the end-time message names the PR's blockers", () => {
   const { s, id } = held({ why: "later", until: T + 10 });
   s.db.run("UPDATE units SET doc = ? WHERE id = ?", [JSON.stringify({ pr: "41", running_hold: { why: "later", until: T + 10 } }), id]);
