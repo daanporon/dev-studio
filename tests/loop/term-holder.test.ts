@@ -74,9 +74,14 @@ class Client {
     clients.push(this);
   }
   static async open(sock: string): Promise<Client> {
-    const c = new Client(sock);
-    await new Promise<void>((res, rej) => { c.ws.onopen = () => res(); c.ws.onerror = () => rej(new Error("no connect")); });
-    return c;
+    // The socket file can be there before the holder listens on it: try again until it accepts.
+    const end = Date.now() + 3000;
+    for (;;) {
+      const c = new Client(sock);
+      if (await new Promise<boolean>((res) => { c.ws.onopen = () => res(true); c.ws.onerror = () => res(false); })) return c;
+      if (Date.now() >= end) throw new Error("no connect");
+      await Bun.sleep(20);
+    }
   }
   json(m: unknown) { this.ws.send(JSON.stringify(m)); }
   hello(cols = 80, rows = 24, resume?: string) { this.json({ t: "hello", v: PROTOCOL_VERSION, cols, rows, ...(resume ? { resume } : {}) }); }
