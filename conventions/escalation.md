@@ -149,6 +149,19 @@ can't continue without the answer (e.g. a scope cut that removes the thing you'r
    board shows them as buttons (your suggestion pre-selected; the operator can still type
    their own).
 
+## Advise now, unless something blocks it
+
+Recommend doing the work now, in this squad. Recommend waiting only for a named blocker: another unit, PR, person or
+date it needs, or a size that needs its own plan. "It is not urgent" and "it is outside the first plan" are not blockers.
+
+- Good: `--recommend "Wait for u2" --blocked-by "u2 rewrites the file this fix changes"`.
+- Bad: `--recommend "File it" --why "not urgent"`: nothing stops the work, so recommend `fix it now`.
+
+`ask-operator.sh` refuses a recommended option that waits, parks or files work (its label says wait, park, later, hold,
+defer, postpone or file it) unless `--blocked-by "<what stops it now>"` names the blocker; the card shows it as
+**Why not now**. It does not judge the blocker, the operator reads it. PR questions, plan approvals, mirrored pickers
+and the loop's own cards need none. Parking work still needs the operator's yes.
+
 ## Asking for a review or sign-off on a PR
 
 **The loop asks the PR questions.** Once a unit PR's only remaining blockers are human gates (a

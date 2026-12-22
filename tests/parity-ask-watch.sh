@@ -202,7 +202,7 @@ c_finished() {
 }
 
 # ---- ask-operator ----
-NEW=(--title "Ship it or wait" --question "Ship u1 now or wait for u2?" --option "Ship" "u1 goes out" --option "Wait" "hold for u2" --recommend 2 --why "u2 fixes a bug")
+NEW=(--title "Ship it or wait" --question "Ship u1 now or wait for u2?" --option "Ship" "u1 goes out" --option "After u2" "hold for u2" --recommend 2 --why "u2 fixes a bug")
 c_ao_bad() {
   AO; AO "$S" q1 thinker maybe x; AO "$S" q1 thinker true --nope; AO "$S" q1 thinker true --title
   AO "$S" q1 thinker true --title "$(printf 'x%.0s' $(seq 1 81))" --question q --option alpha b --option gamma d --recommend 1 --why w

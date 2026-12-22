@@ -45,6 +45,9 @@ Two kinds a Thinker decides as medium, only while AFK is on:
    squad during one AFK spell together stay about one unit; the next one is high. The plan gets its `## Revisions` note
    and goes through the `plan-*` approval as medium.
 
+A recommendation to file or wait names its blocker here too (`conventions/escalation.md`, "Advise now, unless
+something blocks it").
+
 Every such decision names its work, as any medium one: `--unit <the follow-up's slug>` (it may not exist yet), or
 `--doc <plan>` for a plan change.
 

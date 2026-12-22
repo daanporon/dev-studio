@@ -180,3 +180,14 @@ test("a card rated high says why, on the Needs-you card and the docked card; ano
   expect(plain.d.querySelector('[data-ev="high-why"]')).toBeNull();
   await plain.r.window.happyDOM.close();
 }, 30000);
+
+test("a card that advises waiting says why not now, on the Needs-you card and the docked card", async () => {
+  const wait = { why_not_now: "u2 rewrites the same file" };
+  const t = await open([need("q-wait", wait)], [chatQ("q-wait", wait)]);
+  await t.click(t.row);
+  const line = await t.until(() => t.d.querySelector('.qbody [data-ev="why-not-now"]') as any, "the blocker on the card");
+  expect(line.textContent).toBe("Why not now: u2 rewrites the same file");
+  await t.click(t.d.querySelector(".chat-btn"));
+  expect((await t.dock()).querySelector('[data-ev="why-not-now"]')?.textContent).toBe("Why not now: u2 rewrites the same file");
+  await t.r.window.happyDOM.close();
+}, 30000);
