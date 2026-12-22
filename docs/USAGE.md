@@ -252,6 +252,8 @@ terminal is the other card, "Studio not responding" (Restart Studio).
 
 **A happy tap.** When you tap the Studio's robot to ask him something, he is happy: his eyes turn into two little arches and he smiles wide for as long as the question box is open, and for the first second his coloured dots race round him and his glow flashes. Closing the box or sending the question brings his normal face back. A paused, stopped or limited Studio only opens the bubble, and with reduced motion only the face changes.
 
+On a short page (480px high or less, as when an Android keyboard shrinks it) the question bubble covers the robot, so **Is everything OK?**, the text box and **Ask** stay on screen; close it with ✕ or a tap outside.
+
 **The Studio menu.** While the Studio runs, the bubble that opens from the Studio's robot has a ⋯ menu, and so does the
 full-screen Studio chat's header (the small chat panel has none). The menu holds:
 
