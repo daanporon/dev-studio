@@ -1721,7 +1721,7 @@ rm -f "$SD/spq.json"
 # claude-login-ended U3: a login-ended card (login-card.ts files it) is Needs-you at once, with its two
 # answers; resolving it takes it away.
 "$ROOT/bin/lib/alerts.sh" "$CRA" add loop-login.card_claude_work-x "work: login ended" \
-  "work: login ended — run \`ds account login work\` (or press Log in again on its Accounts row). Stuck on it: the Studio. A login made there ends this by itself; after a /login in a terminal press Logged in, or Switch it off to disable the account and restart them." \
+  "work: login ended — press Log in again here if it shows, or run \`ds account login work\`. Stuck on it: the Studio. A login made there ends this by itself; after a /login in a terminal press Logged in, or Switch it off to disable the account and restart them." \
   "" "" '{"kind":"login_ended","options":["Logged in","Switch it off"],"login":{"agent":"claude","account":"work"}}' >/dev/null
 HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/lg.json"
 jt "login U3: one Needs-you card at once, no grace"   "$TMP/lg.json" '[.needs_you[] | select(.id=="loop-login.card_claude_work-x")] | length == 1 and (.[0].title == "work: login ended")'

@@ -302,3 +302,71 @@ test("the route: an unknown or removed account is refused, an open one is 409, a
     expect(rows.map((x) => JSON.parse(String(x.payload)))).toEqual([{ agent: "claude", name: "ended", project: "fx", relogin: true, by: "board" }]);
   } finally { p.kill(); await p.exited; }
 });
+
+// The `login ended` card (capacity/login-card.ts) as the loop raises it, and one for an account that cannot log in here.
+function cards(s: Store, account = "ended") {
+  const id = `loop-login.card_claude_${account}-k`;
+  s.upsert("observed_alerts", { project: "fx", id }, { observed_at: T, doc: JSON.stringify({ id, kind: "login_ended", title: `${account}: login ended`,
+    text: `${account}: login ended`, since: new Date(T * 1000).toISOString(), login: { agent: "claude", account }, options: ["Logged in", "Switch it off"] }) });
+}
+const cardRow = (d: any) => d.$("#needs ~ .qlist .qnote") as any;
+
+test("the login ended card and its window have Log in again, which opens the popup and answers nothing", async () => {
+  const { s, root } = fixture();
+  cards(s);
+  const b = buildBoard("fx", "", root) as any;
+  expect(b.needs_you.map((n: any) => n.login)).toEqual([{ agent: "claude", account: "ended" }]);
+  const d = await page(b);
+  try {
+    const btn = () => [...cardRow(d).querySelectorAll("button")].find((x: any) => /Log in again|Continue login/.test(x.textContent)) as any;
+    expect(btn().textContent).toBe("Log in again");
+    await d.click(btn());
+    expect(d.posts).toEqual([["api/account-add", { project: "fx", agent: "claude", name: "ended", relogin: true }]]);
+    expect(d.$(".login-dlg .mbox").getAttribute("aria-label")).toBe("Log in again");
+    expect(d.all(".modal .tabs").length).toBe(0);   // the press on the card opens no card window
+    expect(btn().textContent).toBe("Continue login");
+    await d.esc();
+    expect(d.all(".login-dlg").length).toBe(0);
+
+    // From the card's window: the popup lies on top, and the window takes no key while it is open.
+    await d.click(cardRow(d));
+    const inWindow = d.$(".modal .qfoot .acct-relogin");
+    expect(inWindow.textContent).toBe("Continue login");
+    await d.click(inWindow);
+    expect(d.all(".login-dlg").length).toBe(1);
+    const box = d.$(".login-dlg .acct-paste input");
+    for (const key of ["2", "Enter"]) box.dispatchEvent(new d.w.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await wait();
+    expect(d.posts.filter((p) => p[0] === "api/answer").length).toBe(0);
+    expect(d.posts.length).toBe(1);
+    await d.esc();
+    expect(d.all(".login-dlg").length).toBe(0);
+    expect(d.all(".modal .tabs").length).toBe(1);   // Escape closed the popup only
+    expect(d.all(".modal .opt.on").length).toBe(0);
+
+    // With an option picked, Enter on the button presses the button only: the pick is not sent.
+    d.doc.body.dispatchEvent(new d.w.KeyboardEvent("keydown", { key: "2", bubbles: true, cancelable: true }));
+    await wait();
+    expect(d.all(".modal .opt.on").length).toBe(1);
+    d.$(".modal .qfoot .acct-relogin").dispatchEvent(new d.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await wait();
+    expect(d.posts.filter((p) => p[0] === "api/answer").length).toBe(0);
+    // Only Enter stays on the button (the closed popup returns focus there): a number still picks.
+    d.$(".modal .qfoot .acct-relogin").dispatchEvent(new d.w.KeyboardEvent("keydown", { key: "1", bubbles: true, cancelable: true }));
+    await wait();
+    expect(d.$(".modal .opt.on").textContent).toContain("Logged in");
+  } finally { await d.w.happyDOM.close(); }
+});
+
+test("a card for an account that cannot be logged in here has no button", async () => {
+  const { s, root } = fixture();
+  cards(s, "fine");   // its row has no button: the login has not ended by the board's account data
+  const d = await page(buildBoard("fx", "", root));
+  try {
+    expect(d.all("#needs ~ .qlist .qnote").length).toBe(1);
+    expect([...cardRow(d).querySelectorAll("button")].filter((x: any) => /log in|login/i.test(x.textContent)).length).toBe(0);
+    await d.click(cardRow(d));
+    expect(d.all(".modal .tabs").length).toBe(1);
+    expect(d.all(".modal .acct-relogin").length).toBe(0);
+  } finally { await d.w.happyDOM.close(); }
+});

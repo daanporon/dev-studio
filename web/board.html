@@ -3720,9 +3720,10 @@ function pressLogin(adds, spec, toast) {
   const open = openLoginOf(adds, spec);
   if (open) showLogin(open); else sendLogin(spec, toast);
 }
+const reloginSpec = (a, project) => ({ id: null, agent: a.agent, name: a.account, relogin: true, host: null, project, label: a.label || a.account });
 function LoginAgain({ a, adds, project, toast }) {
   useLoginUi();
-  const spec = { id: null, agent: a.agent, name: a.account, relogin: true, host: null, project, label: a.label || a.account };
+  const spec = reloginSpec(a, project);
   const open = openLoginOf(adds, spec);
   return html`<button class="abtn acct-relogin" title="Log this account in again: open the link, paste the code" onClick=${(e) => { e.stopPropagation(); pressLogin(adds, spec, toast); }} onKeyDown=${(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>${open ? "Continue login" : "Log in again"}</button>`;
 }
@@ -4969,6 +4970,11 @@ const pruneSent = (data) => { // drop the marks of askings no longer on the boar
 };
 // A Needs-you item the operator already acted on is hidden at once (before the loop has acted and the next refresh).
 const cardGone = (n) => (n.id && sentQ.has(akey(n)) && !(n.source === "picker" && n.picker_kind === "permission")) || (n.id && pressedQ.has(akey(n))) || (n.kind === "done" && closingQ.has(closeKey(n)));
+// The Log in again of a `login ended` card: the login of its account, when the account's row would show the button.
+function cardLogin(n, data) {
+  const a = ((data && data.accounts) || []).find((x) => x.agent === n.login.agent && x.account === n.login.account);
+  return a && canRelogin(a, data.account_kinds || [], data.project) ? reloginSpec(a, data.project) : null;
+}
 // The one list of a Needs-you item's actions, read by its card, by the window the card opens and by the question
 // window: [{key, label, cls, opens?, card?, confirm?}] in the order shown. `opens` actions only open a window (a card
 // shows them, the window it opened does not); `card: false` is for the question window only. Running one is
@@ -4995,6 +5001,8 @@ function cardActions(n, data) {
     ...((n.options || []).includes("Start review") ? [{ key: "start-review", label: "Start review", cls: "btn sm pri", answer: "Start review" }] : []),
     { key: "skip-review", label: "Skip this week", cls: "btn sm", answer: "Skip" }];
   if (n.squad === "_studio") {
+    const spec = n.login ? cardLogin(n, data) : null;
+    if (spec) out.push({ key: "relogin", label: openLoginOf(data.account_adds || [], spec) ? "Continue login" : "Log in again", cls: "btn sm pri", spec });
     if (n.act) out.push({ key: "act", label: n.act.label, cls: "btn" + (n.act.action === "close" ? " red" : ""), act: n.act });
     if (n.card_squad) out.push({ key: "show", label: "Show squad", cls: "btn sm" });
     out.push({ key: "dismiss", label: "Dismiss", cls: "btn sm" });
@@ -6878,6 +6886,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
     const onKey = (e) => {
       if (planOpen || chatOpen) return;   // the App's chat is open over this card: its keys are the chat's
       if (startOpen) return;   // and a Start squad dialog's are the dialog's
+      if (loginUi.at) return;   // and the login popup's: a code typed there must never pick or send an answer
       if (e.key === "Enter" && (e.target.tagName === "A" || (e.target.matches && e.target.matches(".md-code-copy, .md-code-term")))) return;   // Enter on a focused link opens it; it never sends
       if (e.key === "Enter" && e.target.matches && e.target.matches(".al summary, .al button")) return;   // Enter opens Details or copies; it never sends
       if (e.key === "Escape") return onClose();
@@ -6955,6 +6964,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
       </div>
       <div class="qfoot">
         ${studioCard && hasAct && html`<${ActBtn} n=${n} toast=${toast} pri=${n.choices.length === 0} />`}
+        ${acts.filter((a) => a.key === "relogin").map((a) => html`<button key=${a.key} class="btn acct-relogin" onClick=${() => onAction(n, a)} onKeyDown=${(e) => { if (e.key === "Enter") e.stopPropagation(); }}>${a.label}</button>`)}
         ${acts.some((a) => a.key === "show") && html`<button class="btn qsec" onClick=${() => { onClose(); onShow(n.label, n.card_squad || n.squad); }}>Show squad</button>`}
         ${openAct && html`<button class="btn qsec" data-ev="open-debrief" onClick=${() => onDebrief(n)}>Open debrief</button>`}
         ${!studioCard && hasAct && html`<${ActBtn} n=${n} toast=${toast} />`}
@@ -9745,6 +9755,7 @@ function App() {
   const [plan, setPlan] = useState(null);
   const [ask, setAsk] = useState(null);          // nkey of the inbox item open in the overlay
   const [toastMsg, setToast] = useState(null), [startOpen, setStartOpen] = useState(false);
+  useLoginUi();   // the login ended card's button reads Continue login as soon as its login is filed
   const [proposed, setProposed] = useState(null);   // Start squad opened from a proposal: its `proposalStart`
   // `#settings` or `#settings/<tab>`: the tab ("" for the first), null while Settings is closed.
   const settingsHash = () => { const m = /^#settings(?:\/([a-z-]+))?$/.exec(location.hash); return m ? m[1] || "" : null; };
@@ -10022,6 +10033,8 @@ function App() {
     if (k === "open-debrief") return openDebriefOf(n);
     if (k === "open-doc") return setPlan({ ...n.doc, card: n });
     // The dialog opens over the proposal's card, which stays open under it.
+    // The login popup opens over the card and its window, which stay: the loop clears the card once the login ends.
+    if (k === "relogin") return pressLogin(data.account_adds || [], a.spec, setToast);
     if (k === "start-proposal") { setAsk(nkey(n)); return setProposed(proposalStart(n.label, n.squad, n.proposal)); }
     if (k === "copy-command") return copy(n.command, setToast);
     if (k === "show") { setPlan(null); return show(n.label, n.card_squad || n.squad); }
