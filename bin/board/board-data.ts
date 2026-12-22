@@ -4269,8 +4269,11 @@ function doingNow(db: Db, project: string, wt: string): { text: string; at: numb
     catch { return new Map<string, Row>(); }  // loop.db before migration 0044
   }).get(wt);
   if (!c || c.gone_at != null || c.source === "screen") return null;
-  const t = arr(parse(String(c.turns ?? "[]"))).findLast((x) => x?.role === "assistant" && !x.tool && firstSentence(String(x.text ?? "")));
-  return t ? { text: firstSentence(String(t.text)), at: t.at != null && Number.isFinite(Number(t.at)) ? Number(t.at) : null } : null;
+  for (const t of arr(parse(String(c.turns ?? "[]"))).reverse()) {
+    const text = t?.role === "assistant" && !t.tool ? firstSentence(String(t.text ?? "")) : "";
+    if (text) return { text, at: t.at != null && Number.isFinite(Number(t.at)) ? Number(t.at) : null };
+  }
+  return null;
 }
 
 // The chat panel's member switcher (chat-role-switcher U1): the squad's live members `chatMember` accepts, in the
