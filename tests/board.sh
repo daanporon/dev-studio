@@ -1419,7 +1419,7 @@ eq "web board: the page asks the server to hide noise (tick_slow included) by de
 # Event colours (U1, event-log-polish): SEV_SQL, the one rule behind each row's colour and the sev=
 # filter, gives each fixture kind the colour in this table (- is neutral), so a new kind is placed on
 # purpose; then the payload cases: request_done ok:false, a pick that waits, an info toast, empty reasons.
-sevs="$(bun -e 'const { openDb } = require(process.env.OPEN_DB), { SEV_SQL } = require(process.argv[1]), fs = require("fs");
+sevs="$(bun -e 'const { Database } = require("bun:sqlite"), { SEV_SQL } = require(process.argv[1]), fs = require("fs");
   const db = new Database(":memory:"); db.run("CREATE TABLE events (id INTEGER PRIMARY KEY, kind TEXT, payload TEXT)");
   const evs = [...JSON.parse(fs.readFileSync(process.argv[2], "utf8")), { kind: "request_done", payload: { result: { ok: false } } }, { kind: "pick", payload: { wait: 1793816671 } },
     { kind: "toast", payload: { level: "info" } }, { kind: "unit_pr_blocked", payload: { reasons: "" } }, { kind: "action", payload: "not json" }, { kind: "brand_new_kind" }];
