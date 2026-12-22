@@ -9,7 +9,7 @@
 export type Place = "needs" | "note" | "later";
 export type CardLike = { subject?: unknown; squad?: unknown; id?: unknown; kind?: unknown; title?: unknown; since?: unknown; reason?: unknown; text?: unknown; question?: unknown };
 
-// Every card kind and its place (loop-notes-cleanup U2; tests/loop/card-place.test.ts holds each source to it).
+// Every card kind and its place (card places U2; tests/loop/card-place.test.ts holds each source to it).
 // needs = only the operator can fix it. squad = its Lead can, so the card carries `squad`. quiet = nobody has to act
 // (`reason` says why). note = a loop note, not yet placed. `squad`, `quiet` and `note` all show as loop notes for now.
 // grace = it often heals itself: held back for `needs_grace_min` first.

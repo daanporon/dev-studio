@@ -127,7 +127,7 @@ describe("loopnotes U3: cards that need a person", () => {
   });
 });
 
-// loop-notes-cleanup U2: where every kind goes. `note` = shown as a loop note for now (`squad` and `quiet` kinds).
+// card places U2: where every kind goes. `note` = shown as a loop note for now (`squad` and `quiet` kinds).
 const PLACES: Record<"needs" | "squad" | "quiet" | "note", string[]> = {
   needs: ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "pr_read_failing", "ticket_watch_failed", "start_failed",
     "agent_busy", "start_stuck", "start_blocked", "host_tidy", "settings_file", "restart_by_hand", "send_failed", "message_undelivered",

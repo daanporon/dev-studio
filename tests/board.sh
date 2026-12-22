@@ -1731,7 +1731,7 @@ HOSTST="$TMP/stcr" board "$LBL" > "$TMP/lg2.json"
 jt "login U3: after the answer the card is gone"      "$TMP/lg2.json" '[.needs_you[] | select(.id=="loop-login.card_claude_work-x")] | length == 0'
 rm -f "$CRA"
 
-# loop-notes-cleanup U2: a card of a kind that only a person can fix is in Needs-you.
+# card places U2: a card of a kind that only a person can fix is in Needs-you.
 "$ROOT/bin/lib/alerts.sh" "$CRA" add loop-board.tls-x "Board HTTPS: no certificate" "tailscale could not make a certificate." "" "" '{"kind":"board_tls"}' >/dev/null
 "$ROOT/bin/lib/alerts.sh" "$CRA" add loop-cleanup_fx-x "Host tidy: fx" "Needs you: a leftover to remove by hand." "" "" '{"kind":"host_tidy"}' >/dev/null
 HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/np.json"
