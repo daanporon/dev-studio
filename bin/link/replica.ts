@@ -2,21 +2,23 @@
 //   down   main → side: the projects, squads, members, units and worktrees of that host, and the settings its
 //          observers read (`config`: the host's projects and the repo defaults; `host_config`: that host's own machine
 //          keys, U25, renamed to `local`). The side replaces its copy whole.
-//   up     side → main: the observed_* tables its observers write, each listed with its key. Main forces `host` to
-//          the link's host and drops a row about a worktree, unit or project that is not that host's.
+//   up     side → main: the tables its observers write (observed_* and review_findings), each listed with its
+//          key. Main forces `host` to the link's host and drops a row about a worktree, unit or project that is
+//          not that host's.
 // No table is in both lists (a test checks). Table and column names come from these lists and the local schema,
 // never from the wire: a wire row's other fields are ignored. Keys that are only unique on one machine are
 // rewritten at the boundary (drivers/contract.ts): a worktree id `local::<path>` goes up as `<host>::<path>` and
 // comes down the other way, a terminal handle goes up as `<host>:<handle>`, a transcript, rollout or login folder
 // path as `<host>::<path>`. Main's own observers write host `local` and scope their deletes to it (migration 0061).
 // The side keeps what it last shipped in `link_shipped` (key → content hash), so a sync sends only changed rows and
-// the keys that went away; on a new link it ships everything and main drops that host's rows the batch lacks.
+// the keys that went away; on a new link it ships everything and main drops that host's rows the batch lacks
+// (not those of a `keep` table, a history).
 // The `rows` channel (channels/rows.ts) answers on main; the side drives it with `RowSync.tick()`.
 import type { Row, Store } from "../loop/core/store.ts";
 import { handleDown, handleUp, wtDown, wtUp } from "../loop/drivers/contract.ts";
 
 /** The newest migration that changed an up-table: the hello's `up_migration` (KTD15). */
-export const UP_MIGRATION = "0063-side-skills";
+export const UP_MIGRATION = "0083-review-findings";
 
 /** Down: main → side. `where` picks the host's rows on main. */
 export const DOWN: readonly string[] = ["projects", "squads", "members", "units", "worktrees", "config", "host_config"];
@@ -36,6 +38,8 @@ type UpSpec = {
   path?: string;
   /** The row is about a unit (project, squad, slug) that must be the host's. */
   unit?: true;
+  /** A history: main keeps a row the side no longer has (a side that joins again starts with an empty database). */
+  keep?: true;
 };
 
 /** Up: side → main. observed_cleanup and observed_exposed stay side-local, so main never acts on them. */
@@ -50,6 +54,7 @@ export const UP: readonly UpSpec[] = [
   { table: "observed_rollouts", key: ["path"], path: "path" },
   { table: "observed_chat", key: ["project", "wt"], wt: ["wt"] },
   { table: "observed_reviews", key: ["project", "squad", "slug"], unit: true },
+  { table: "review_findings", key: ["host", "run", "n"], unit: true, keep: true },
   // the side's own login folders (U18); main matches them to accounts by login id (capacity/accounts.ts)
   { table: "observed_account_folders", key: ["dir"], path: "dir" },
 ];
@@ -226,6 +231,7 @@ export function applyUp(store: Store, host: string, body: { table?: unknown; row
       store.upsert(s.table, key, set);
       applied++;
     }
+    if (s.keep) return;
     for (const k of Array.isArray(body.gone) ? body.gone : []) {
       const r = keyRow(k);
       if (r) store.db.run(`DELETE FROM ${s.table} WHERE ${where} AND host = ?`, [...s.key.map((c) => bind(r[c])), host]);

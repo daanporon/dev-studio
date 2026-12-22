@@ -109,10 +109,10 @@ async function linked(main: Store, mainRoot: string, name: string): Promise<{ si
 }
 
 describe("lists", () => {
-  test("no table travels both ways; up-tables are observed_* with their own primary key; cleanup and exposed stay home", () => {
+  test("no table travels both ways; up-tables are observed_* and review_findings with their own primary key; cleanup and exposed stay home", () => {
     const up = UP.map((u) => u.table);
     expect(DOWN.filter((t) => up.includes(t))).toEqual([]);
-    expect(up.filter((t) => !t.startsWith("observed_"))).toEqual([]);
+    expect(up.filter((t) => !t.startsWith("observed_"))).toEqual(["review_findings"]);
     expect(up).not.toContain("observed_cleanup");
     expect(up).not.toContain("observed_exposed");
     const s = store();
@@ -121,7 +121,7 @@ describe("lists", () => {
       expect([u.table, pk]).toEqual([u.table, [...u.key]]);
       expect([u.table, s.columns(u.table).has("host")]).toEqual([u.table, true]);
     }
-    expect(UP_MIGRATION).toBe("0063-side-skills");
+    expect(UP_MIGRATION).toBe("0083-review-findings");
   });
 
   test("id helpers rewrite only their own form", () => {
