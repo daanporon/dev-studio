@@ -1645,7 +1645,7 @@ button). It answers with a verdict first, then only what applies:
 
 | Part | What is in it |
 | --- | --- |
-| Verdict | `yes`: nothing is stalled and work moves. `mostly`: something is stalled, something else moves. `no`: something is stalled and nothing moves, or the loop or Orca is not answering. `nothing is moving`: all work is on hold or queued. `nothing is running`. |
+| Verdict | `yes`: nothing is stalled and work moves. `mostly`: something is stalled, or an agent waits at its prompt, while something else moves. `no`: something is stalled and nothing moves, or the loop or Orca is not answering. `nothing is moving`: all work is on hold or queued. `nothing is running`. |
 | Stalled | Since when, why and the next step |
 | Waits for you | Your open questions, plans to approve, squads to close |
 | On hold | What is paused or held, and why |

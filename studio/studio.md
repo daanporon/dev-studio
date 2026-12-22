@@ -226,12 +226,12 @@ OK?** button asks the same), run `~/.dev-studio/bin/ds status-input <label>` (re
 
 - The first line of the answer is the verdict in words: yes, mostly, no, nothing is moving (with why), or nothing is
   running. Say how many things wait for the operator beside it.
-- A `Machine:`, `Loop: down` or `Orca: not answering` line is named right after the verdict. Say nothing about the machine otherwise.
-- Then, leaving out empty parts: **Stalled** (since when, why, the next step), **Waits for you**, **On hold**, **Moving**
+- A `Machine:`, `Loop: down`, `Orca: not answering` or `Waiting for input` line is named right after the verdict. Say nothing about the machine otherwise.
+- Then, leaving out empty parts: **Stalled** (since when, why, the next step: from **Next step, from the board** and the reason on the line; do not invent one), **Waits for you**, **On hold**, **Moving**
   (one line per squad) and **Waiting**.
 - Use unit titles, not ids. No PR counts, finished work, spend or updates.
 - At most one offer at the end, as a question (for example to message a stalled squad's Lead). Do that one thing only on a yes
-  (`~/.dev-studio/bin/role/send-role.sh <topic> lead`).
+  (`~/.dev-studio/bin/role/send-role.sh <topic> lead "<subject>" "<message>" --project <label>`).
 - A question that came as a message row is answered with `ds msg reply`; a line in the chat or terminal is answered right there.
 
 ## A Discuss message from the board

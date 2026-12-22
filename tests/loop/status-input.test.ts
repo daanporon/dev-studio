@@ -157,6 +157,18 @@ describe("verdict", () => {
     expect(x.stalled_units.length).toBe(0);
   });
 
+  test("the board's stuck flag stalls a unit with no quiet hour", () => {
+    expect(ready().facts().stalled_units.map((u) => u.unit)).toEqual(["u1"]);
+  });
+
+  test("a PR with both the Studio's merge card and the Lead's merge question waits once", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1", "idle", 1, { pr: "7" }); f.redPr("a", "u1", 7);
+    f.s.upsert("questions", { project: "p", squad: "a", id: "q1" }, { title: "a · lead: Merge-ready PR left open", asked_at: NOW - MIN, status: "open", blocking: 1, doc: JSON.stringify({ id: "q1", title: "a · lead: Merge-ready PR left open", question: "Merge PR #7?", blocking: true, unit: "u1", pr: 7, kind: "merge" }) });
+    f.s.upsert("observed_alerts", { project: "p", id: "mc" }, { doc: JSON.stringify({ id: "mc", kind: "merge_card", title: "a · lead: Merge-ready PR left open", question: "PR #7 merge it by hand", ref: "o/r#7", since: new Date((NOW - 600 * MIN) * 1000).toISOString() }), observed_at: NOW });
+    expect(f.facts().waits_for_you.length).toBe(1);
+  });
+
   test("a squad the board marks stuck is stalled", () => {
     const f = setup();
     f.squad("a", { want: "gone", want_at: NOW - 300 * MIN }); f.built("a", "u1");
@@ -174,12 +186,69 @@ describe("verdict", () => {
     expect(x.verdict).toBe("mostly");
   });
 
-  test("suspended squads are left out", () => {
+  const inStatus = (status: string) => ({ status, doc: JSON.stringify({ task_id: "a", repo: "path:/r/p", status }) });
+
+  test("done and suspended squads that are quiet are left out", () => {
     const f = setup();
-    f.squad("a", { status: "suspended", doc: JSON.stringify({ task_id: "a", repo: "path:/r/p", status: "suspended" }) }, 500); f.unit("a", "u1", "dispatched");
+    f.squad("a", inStatus("suspended"), 500); f.squad("b", inStatus("done"), 500);
     const x = f.facts();
+    expect(x.stalled_squads.length + x.on_hold.length + x.stalled_units.length).toBe(0);
     expect(x.verdict).toBe("nothing is running");
-    expect(x.stalled_squads.length + x.on_hold.length).toBe(0);
+  });
+
+  test("an on-hold squad is one on-hold line, never stalled", () => {
+    const f = setup();
+    f.squad("a", inStatus("on-hold")); f.built("a", "u1", "idle", 150); f.built("a", "u2", "idle", 150);
+    const x = f.facts();
+    expect(x.on_hold.map((h) => h.note)).toEqual(["the squad is on hold (2 open units)"]);
+    expect(x.stalled_units.length).toBe(0);
+  });
+
+  test("a failed squad is stalled", () => {
+    const f = setup();
+    f.squad("a", inStatus("failed"));
+    expect(f.facts().stalled_squads.map((q) => q.why)).toEqual(["the squad is marked failed"]);
+  });
+
+  test("a squad with no unit and an agent at work is moving", () => {
+    const f = setup();
+    f.squad("a", {}, 500); f.worker("wt_lead_a", "working", 500);
+    const x = f.facts();
+    expect(x.stalled_squads.length).toBe(0);
+    expect(x.moving.map((m) => m.squad)).toEqual(["a"]);
+  });
+
+  test("Orca not answering is no", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1");
+    f.s.db.run("UPDATE observed_workers SET observed_at = ?", [NOW - 3600]);
+    const x = f.facts();
+    expect(x.orca_silent).toBe(true);
+    expect(x.verdict).toBe("no");
+  });
+
+  test("an agent waiting at its prompt is named and takes the plain yes away", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1");
+    f.s.upsert("observed_workers", { project: "p", wt: "wt_x" }, { name: "ds-p-builder-u9", state: "waiting", presence: "running", observed_at: NOW });
+    expect(f.facts().verdict).toBe("mostly");
+    expect(f.text()).toContain("Waiting for input (poke the Lead): ds-p-builder-u9");
+  });
+
+  // A PR that is ready and waits: the board calls it stuck whatever its activity.
+  const ready = () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1", "idle", 1, { pr: "7" });
+    f.s.upsert("observed_prs", { project: "p", ref: "a/u1" }, { pr: 7, repo: "o/r", state: "OPEN", verdict: "ready", reasons: "[]", unit: "a/u1", title: "x", observed_at: NOW });
+    f.s.db.run("UPDATE events SET at = ? WHERE kind = 'unit_dispatched'", [NOW - 3000 * MIN]);
+    f.s.db.run("INSERT INTO events (at, project, squad, unit, kind, payload) VALUES (?, 'p', 'a', 'u1', 'unit_pr', ?)", [NOW - 2000 * MIN, JSON.stringify({ pr: 7 })]);
+    return f;
+  };
+
+  test("a stuck ready PR says who it waits on, not that nobody works", () => {
+    const x = ready().facts();
+    expect(x.stalled_units.map((u) => u.why)).toEqual(["ready · waiting for finish-unit"]);
+    expect(x.next_steps.map((n) => n.squad)).toEqual(["a"]);
   });
 
   test("a down loop is no, said right after the verdict", () => {

@@ -16,7 +16,7 @@ export const help = "<label> [--json] — the facts for the Studio's \"is everyt
 
 export const MAX_LINES = 60;
 const QUIET_S = 3600;
-const CAP = { stalledUnits: 6, stalledSquads: 5, waits: 8, onHold: 6, moving: 8, waiting: 6 } as const;
+const CAP = { stalledUnits: 6, stalledSquads: 5, waits: 8, onHold: 6, moving: 8, waiting: 6, next: 5 } as const;
 const LINE = 240;
 
 export type StalledUnit = {
@@ -32,6 +32,10 @@ export type Status = {
   on_hold: { squad: string; title: string | null; note: string }[];
   moving: { squad: string; units: string[] }[];
   waiting: { squad: string; units: number; why: string }[];
+  /** Agents at a prompt that nothing has queued for the operator yet (the board's `live_waiting`). */
+  asking: string[];
+  /** The board's standing line (what, since when, who has to act) for each squad with stalled or waiting work. */
+  next_steps: { squad: string; line: string }[];
 };
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -73,6 +77,7 @@ export function collect(label: string, root = stateRoot()): Status {
     const out: Status = {
       label, verdict: "nothing is running", reason: null, loop_down: !!board.loop?.down, orca_silent: !!board.orca_warning, machine: null,
       stalled_units: [], stalled_squads: [], waits_for_you: [], on_hold: [], moving: [], waiting: [],
+      asking: board.live_waiting ?? [], next_steps: [],
     };
     const cards = new Map<string, any>((board.flow?.cards ?? []).map((c: any) => [c.key, c]));
     const asked = new Set<string>();
@@ -82,6 +87,8 @@ export function collect(label: string, root = stateRoot()): Status {
       const who = n.kind === "studio" ? n.card_squad || "Studio" : n.squad === "_studio" || !n.squad ? "Studio" : n.squad;
       out.waits_for_you.push({ who, title: fold(n.title || n.text), minutes: n.age_min ?? null });
     }
+    // The board hides the Lead's merge question behind the Studio's merge card, so its id is not listed above.
+    const carded = new Set((board.studio_alerts ?? []).filter((a: any) => a.project === label && a.card === "merge_card" && a.pr).map((a: any) => String(a.pr.num)));
     const movingBy = new Map<string, string[]>();
     const waitingBy = new Map<string, { squad: string; units: number; why: string }>();
     let hostWaits = 0, heldOrAsking = 0;
@@ -116,12 +123,13 @@ export function collect(label: string, root = stateRoot()): Status {
         const title = fold(u.title) || String(u.slug);
         if (c.needs_you) {
           heldOrAsking++;
-          if (!c.ask || !asked.has(c.ask)) { out.waits_for_you.push({ who: squad, title, minutes: c.in_stage_s == null ? null : Math.floor(c.in_stage_s / 60) }); if (c.ask) asked.add(c.ask); }
+          if ((!c.ask || !asked.has(c.ask)) && !(c.pr && carded.has(String(c.pr.num)))) { out.waits_for_you.push({ who: squad, title, minutes: c.in_stage_s == null ? null : Math.floor(c.in_stage_s / 60) }); if (c.ask) asked.add(c.ask); }
           continue;
         }
         if (c.stage === "queued") {
           if (c.group === "waiting for the host") hostWaits++;
-          const why = c.group === "held" ? (u.hold_reason ? `held: ${fold(u.hold_reason)}` : "held until the plan is approved or the Lead lifts it") : String(c.group ?? "queued");
+          const why = c.group === "held" ? (u.hold_reason ? `held: ${fold(u.hold_reason)}` : "held until the plan is approved or the Lead lifts it")
+            : `${c.group ?? "queued"}${c.note ? ` (${fold(c.note)})` : ""}`;
           const row = waitingBy.get(`${squad}\0${why}`) ?? { squad, units: 0, why };
           row.units++;
           waitingBy.set(`${squad}\0${why}`, row);
@@ -139,7 +147,8 @@ export function collect(label: string, root = stateRoot()): Status {
           const minutes = age == null ? null : Math.floor(age / 60);
           out.stalled_units.push({
             squad, unit: String(u.slug), title, minutes,
-            why: c.why ?? (minutes == null ? "the board marks it stuck" : `no sign of work for ${minutes} min`),
+            // A ready PR is stuck however busy it was: its note says who it waits on.
+            why: c.why ?? (silent && minutes != null ? `no sign of work for ${minutes} min` : fold(c.note) || "the board marks it stuck"),
             pr: c.pr ? { num: String(c.pr.num), blockers: blockers(u.reasons) } : null,
             behind: (u.dependents ?? []).length, builder_note: builderNote(root, label, squad, String(u.slug)),
           });
@@ -155,12 +164,14 @@ export function collect(label: string, root = stateRoot()): Status {
     out.moving = [...movingBy].map(([squad, units]) => ({ squad, units }));
     out.waiting = [...waitingBy.values()];
     out.machine = machineLine(board.machine, hostWaits);
+    const behind = new Set([...out.stalled_units, ...out.stalled_squads, ...out.waiting].map((r) => r.squad));
+    out.next_steps = (board.squads ?? []).filter((q: any) => q.why && behind.has(String(q.topic))).map((q: any) => ({ squad: String(q.topic), line: fold(q.why) }));
 
     const stalled = out.stalled_units.length + out.stalled_squads.length > 0, moving = out.moving.length > 0;
     const queued = out.waiting.reduce((n, w) => n + w.units, 0);
     if (out.loop_down || out.orca_silent || (stalled && !moving)) out.verdict = "no";
     else if (stalled) out.verdict = "mostly";
-    else if (moving) out.verdict = "yes";
+    else if (moving) out.verdict = out.asking.length ? "mostly" : "yes";
     else if (heldOrAsking || queued) {
       out.verdict = "nothing is moving";
       out.reason = [out.on_hold.length ? "work is on hold" : "", queued ? `${plural(queued, "unit")} queued` : "", out.waits_for_you.length ? "work waits for you" : ""].filter(Boolean).join(", ") || null;
@@ -194,11 +205,13 @@ export function render(f: Status): string[] {
     ...(f.loop_down ? ["Loop: down, so these facts may be old"] : []),
     ...(f.orca_silent ? ["Orca: not answering"] : []),
     ...(f.machine ? [`Machine: ${f.machine}`] : []),
+    ...(f.asking.length ? [clip(`Waiting for input (poke the Lead): ${f.asking.join(", ")}`)] : []),
     ...(stalled.length ? ["", `## Stalled (${f.stalled_units.length + f.stalled_squads.length})`, ...stalled] : []),
     ...section("Waits for you", f.waits_for_you, CAP.waits, (w) => [`- ${w.who}: ${w.title}${w.minutes == null ? "" : ` (${w.minutes} min)`}`]),
     ...section("On hold", f.on_hold, CAP.onHold, (h) => [`- ${h.squad}${h.title ? ` · ${h.title}` : ""} — ${h.note}`]),
     ...section("Moving", f.moving, CAP.moving, (m) => [`- ${m.squad}: ${m.units.slice(0, 4).join(", ")}${m.units.length > 4 ? `, and ${m.units.length - 4} more` : ""}`]),
     ...section("Waiting", f.waiting, CAP.waiting, (w) => [`- ${w.squad}: ${plural(w.units, "unit")} — ${w.why}`], f.waiting.reduce((a, w) => a + w.units, 0)),
+    ...section("Next step, from the board", f.next_steps, CAP.next, (x) => [`- ${x.squad}: ${x.line}`]),
   ].map(mask);
   return out.length > MAX_LINES ? [...out.slice(0, MAX_LINES - 1), `… and ${out.length - MAX_LINES + 1} more lines`] : out;
 }
