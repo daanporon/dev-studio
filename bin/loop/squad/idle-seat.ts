@@ -39,6 +39,7 @@ export function idleSeatText(i: IdleSeat, stateFile: string): string {
   return `dev-studio loop: the Builder of ${i.slug} has been idle for ${i.minutes} min on a Builder seat, with no hold or wait recorded, while ready units wait for a seat: `
     + `${i.waiting.slice(0, SHOWN).join(", ")}${more > 0 ? ` and ${more} more` : ""}. If ${i.slug} waits on something, record it; its Builder then gives up the seat and starts again when the wait ends. `
     + `For a unit: \`${cmd} wait-on ${i.slug} <unit> --why "<why>"\`; for a PR or ticket: \`${cmd} wait-on ${i.slug} --ext-dep <owner/repo#n or ticket> --why "<why>"\`; `
-    + `for anything else, such as a broken main: \`${cmd} set-unit-hold ${i.slug} on --why "<why>"\` (while it is held the loop does not poke, ask about or merge its PR; \`set-unit-hold ${i.slug} off\` ends it). `
+    + `for a red main: \`${cmd} wait-on ${i.slug} main --why "<why>"\`; `
+    + `for anything else, such as a tool that is down: \`${cmd} set-unit-hold ${i.slug} on --why "<why>"\` (while it is held the loop does not poke, ask about or merge its PR; \`set-unit-hold ${i.slug} off\` ends it). `
     + "If it waits on nothing, tell the Builder what to do. You get this once per idle spell.";
 }

@@ -1,6 +1,7 @@
 import { blockingForUnit, entryOf, waiting } from "../messages/questions.ts";
 import type { Prerequisite, Target } from "./pause.ts";
 import { ticketStatus } from "../squad/ext-ref.ts";
+import { mainRepo, mainState, mainWords } from "../squad/main-wait.ts";
 import type { Row, Store } from "../core/store.ts";
 import { basename } from "node:path";
 import { approvedPlans } from "../squad/plan-approved.ts";
@@ -48,6 +49,11 @@ export function dependencyReasons(store: Store, t: Target, refs: Prerequisite[])
     }
     if (p.kind === "ticket") {
       if (ticketStatus(store, p.ref) !== "completed") reasons.push(`prerequisite unresolved: ${p.ref}`);
+      continue;
+    }
+    if (p.kind === "main") {
+      const repo = mainRepo(p.ref) ?? "", state = mainState(store, repo, p.since);
+      if (state !== "green") reasons.push(`prerequisite unresolved: ${mainWords(repo, state)}`);
       continue;
     }
     const row = p.kind === "unit" ? store.get("units", { project: p.project, squad: p.squad, slug: p.slug })

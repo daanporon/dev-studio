@@ -110,7 +110,8 @@ hold on the next `register-plan`; adding HELD later does not re-hold:
   **Re-tagging open units:** edit the unit's plan line, then ask the Lead to re-run `register-plan` (the lane lands
   as `updated`; a dispatched unit counts the new lane from the next slot check). Retagging a dispatched unit helps only while its
   CPU-hours (`ds lanes`, the board's CPU-h column) are under `light_lane_cpu_h`; past it the unit counts as normal anyway.
-- **`ext-deps:`** (optional, U46) names another squad's unit **in the same project**, a GitHub PR, or a ticket:
+- **`ext-deps:`** (optional, U46) names another squad's unit **in the same project**, a GitHub PR, a ticket, or `main`
+  (this squad's repo while its default branch is red; `main:<owner>/<repo>` for another):
   `— ext-deps: other-squad/u7-slug[, acme/app#12, ABC-12]`; the PR's URL (`https://github.com/acme/app/pull/12`)
   and the ticket's URL work too. A bare `ABC-12` is a ticket of the project's `tracker` (Linear when that is `none`),
   and is stored as `linear:ABC-12`. `register-plan` records each ref as the unit's

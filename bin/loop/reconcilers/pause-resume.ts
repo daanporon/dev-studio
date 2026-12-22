@@ -7,6 +7,7 @@ import { memberUnit, mergedUnit, dependencyReasons } from "../pause/pause-condit
 import { lock } from "../squad/member-state.ts";
 import { babysitPrompt, syncPhase, unitPrHead } from "./phases.ts";
 import type { Row, Store } from "../core/store.ts";
+import { mainRepo, mainState } from "../squad/main-wait.ts";
 import { seatHold } from "../squad/running-hold.ts";
 import type { Reconciler } from "../core/plugins.ts";
 import { handoff, withRoleNotes } from "../squad/handoff.ts";
@@ -89,7 +90,7 @@ export function resumePrompt(store: Store, m: Row, row: Row): string {
   prompt += ` You are resuming fresh after pause; your conversation did not come along. Read your retained journal checkpoint first: ${journalPath(store, m as Target)}. Branch: ${tree?.branch ?? "this worktree's branch"}.${unit ? ` Unit: ${unit.slug}. Plan: ${unit.plan ?? "see squad state"}.` : ""}`;
   // U220: a wait-on pause names what it waited on, so the Builder knows to merge main and go on.
   let waited: string[] = [];
-  try { waited = Object.keys((JSON.parse(String(unit?.doc ?? "{}")) as Row).wait_on ?? {}); } catch { /* no doc */ }
+  try { waited = Object.keys((JSON.parse(String(unit?.doc ?? "{}")) as Row).wait_on ?? {}).filter((k) => !mainRepo(k)); } catch { /* no doc */ }
   // A pause a Lead's hold placed (dependency-waits.ts) names the hold; `wait_on` counts only when the pause waited on it too.
   const dep = store.get("pause_intents", { ...memberKey(m), scope: "member", source: "dependency" });
   let refs: Prerequisite[] = [];
@@ -101,8 +102,14 @@ export function resumePrompt(store: Store, m: Row, row: Row): string {
     prompt += ` Your Lead held this unit (${held.why}) and another unit needed your seat; ${still
       ? `the hold on ${held.slug} still stands: leave that unit alone until your Lead lifts it, and go on with any other started unit of yours that is not held.`
       : "the hold is lifted: merge the default branch into your branch and continue."}`;
-    if (refs.every((p) => p.kind === "hold")) waited = [];
   }
+  for (const p of refs) if (p.kind === "main") {
+    const repo = mainRepo(p.ref) ?? "", red = mainState(store, repo, p.since) !== "green";
+    prompt += ` You were paused because this unit waited on a red main (${repo}). ${red
+      ? "That wait has ended, but main is not green now: leave a check that fails only because of main, and go on with the rest."
+      : "Main is green again: merge the default branch into your branch and continue."}`;
+  }
+  if (refs.length && refs.every((p) => p.kind === "hold" || p.kind === "main")) waited = [];
   if (waited.length) prompt += ` You were paused because this unit waited on ${waited.join(", ")}, which has merged: merge the default branch into your branch and continue.`;
   if (!row.checkpoint_hash) prompt += " The agent was already absent when paused; no fresh pause checkpoint was obtained, so use the existing journal.";
   return withRoleNotes(String(m.role), prompt, { restart: true, project: String(m.project), host: m.host as string | null, state: store.root });
