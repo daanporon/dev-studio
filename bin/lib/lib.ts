@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { ROOT, stateRoot, backend, chomp, run, settingsAt, writeErr, writeOut } from "./shared.ts";
 import { readRoster } from "../loop/settings/settings.ts";
+import { limitFromEnv } from "../loop/settings/limits.ts";
 import { filerIdentity, whoAmI } from "../loop/core/whoami.ts";
 import { ownHostLine, ownText } from "./settings-rows.ts";
 import { isHostKey } from "./host-settings.ts";
@@ -36,7 +37,7 @@ export function textWord(text: string, key: string): string | null {
  *  conventions/limits.conf; "" when unset. */
 export function dsLimit(label: string, key: string): string {
   if (isHostKey(key)) return ownHostLine(key, LIMIT_ENV[key] ?? `DS_LIMIT_${key.toUpperCase()}`).value?.split(/\s+/)[0] ?? "";   // U25
-  const env = process.env[LIMIT_ENV[key] ?? `DS_LIMIT_${key.toUpperCase()}`];
+  const env = limitFromEnv(key);
   if (env) return env;
   return textWord(ownText(label, "limits.conf"), key) || confWord(join(ROOT, "conventions", "limits.conf"), key) || "";
 }

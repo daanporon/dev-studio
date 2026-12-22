@@ -1327,6 +1327,49 @@ press **Seen** in the list; it is not counted as waiting. A list that cannot be 
 spell of 24 hours or more is grouped per squad. Something that failed and was done after all shows as *recovered*.
 While AFK is on, **What happened** on the AFK line opens the same list. A spell that decided nothing leaves no row.
 
+## Small plans that start by themselves
+
+```bash
+bin/ds config set your-app limits.conf plan_self_start on    # off again: off (the default)
+```
+
+When you pick a direction on the board and the Thinker's plan does only that, a second question ("approve the plan?")
+adds nothing. With `plan_self_start` on, such a plan starts at once and a card tells you. It is off until you switch it
+on, per project: here, or in Settings → Agents & nudges (`plan_self_start`). Only you or the Studio can change it: a squad's
+own agents are refused.
+
+A plan starts by itself only when all of this holds; the loop's store checks it, not the Thinker's word:
+
+- it has one to three units, none `Tier: hard` and none marked `Merge: person`;
+- its "Risky or can't be undone" line begins with "nothing";
+- it is the plan's first approval: never approved or asked before, and no `## Revisions` section;
+- you answered the direction question of that squad on the board (or through an MCP client), and no earlier plan
+  started on that same answer. An answer given in a terminal, or decided while you were away, does not count;
+- the squad is not in `lfg` and AFK is off: those have their own rules.
+
+If one of these fails or is unclear, the same call asks you to approve the plan as always and keeps the reason with the question.
+
+**The card.** Under **Needs you**, *Started by itself: <plan>* shows what you get, the steps, the direction you picked
+and the Thinker's line on why it is exactly that. Nothing waits for your answer: Builders start and PRs merge by the
+project's normal rule. The card stays until you answer it, also after the work merged, and then says so.
+
+- **OK** (or Dismiss) only takes the card away.
+- **Stop it** takes the approval back: units that have not started are dropped, running Builders are paused with their work kept, and the
+  plan's open PRs are held, with GitHub's auto-merge switched off where it was already on. What merged stays merged; the Thinker gets your stop
+  and can plan the change back out.
+
+Only those words count as an answer, on the board and through an MCP client: any other text is refused and the card stays.
+
+**After Stop it** a card *Stopped: <plan>* names the merged PRs, the held PRs and the paused units. Only two things release them: you approve the
+plan again when the Thinker asks, or its units are cancelled. Switching the squad to `lfg` or `ds afk settled` does not. The card stays while a
+PR is held; after that **OK** takes it away.
+
+Taking the approval back on the squad's Plans list instead, or changing the plan file after it started, also means your approval on the board is
+needed before it counts as approved again.
+
+A plan that started by itself is never recorded as approved by you: it is not in the *While you were away* list, nor among what you decided in
+the morning brief.
+
 ## Answer questions
 
 A squad's question is answered **at its Lead**: the Lead pings you (`ask-operator.sh`,
@@ -1848,6 +1891,7 @@ as you unless you saw it. A client that only reports (a phone, a daily summary) 
 - `--autonomy checkpoints` (default): the squad stops at checkpoints and waits for your
   answer. The Lead and Thinker ask their own questions (plan approval included), and the
   loop asks the PR questions (review, sign-off or waiver). They show under **Needs you**.
+  With `plan_self_start` on, a small plan that does what you already picked starts without its approval question ([Small plans that start by themselves](#small-plans-that-start-by-themselves)).
 - `--autonomy lfg`: fire-and-forget — the squad decides, logs the assumption, and
   keeps going; assumptions show on the board. See `conventions/autonomy.md`.
 

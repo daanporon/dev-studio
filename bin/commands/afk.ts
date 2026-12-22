@@ -13,9 +13,8 @@
 import { dsLabel } from "../lib/shared";
 import { parse } from "../loop/core/cli.ts";
 import { now, open, type Store } from "../loop/core/store.ts";
-import { parseMember, whoAmI } from "../loop/core/whoami.ts";
-import { senderAt } from "../loop/messages/messages.ts";
-import { toplevel } from "../loop/squad/exposed.ts";
+import { parseMember } from "../loop/core/whoami.ts";
+import { squadRoleHere } from "../loop/messages/messages.ts";
 import { hoursLine } from "../loop/squad/afk-hours.ts";
 import { ALL, AfkError, afkChange, afkKeep, afkLine, afkOff, afkOffAll, afkOn, afkOnAll, afkProjects, afkSettled, afkUntil, decisionOf, heldUnits, knownProject } from "../loop/squad/afk.ts";
 
@@ -24,14 +23,6 @@ export const help = "<project>|all [on [--for 8h|3d | --until HH:MM|YYYY-MM-DD[T
 const VERDICTS = ["keep", "change", "settled"];
 
 const USAGE = `usage: ds afk ${help}\n`;
-
-/** The squad role this process runs as, "" for the operator and the Studio. */
-export function squadRoleHere(s: Store): string {
-  const id = parseMember(whoAmI().member);
-  if (id) return id.squad === "_studio" || id.role === "studio" ? "" : whoAmI().member!;
-  const who = senderAt(s, toplevel());
-  return who.squad && who.role !== "studio" ? `${who.project}/${who.squad}/${who.role}` : "";
-}
 
 export async function run(args: string[]): Promise<number> {
   if (VERDICTS.includes(args[0])) return verdict(args);

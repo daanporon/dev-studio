@@ -3,8 +3,10 @@
 // until the loop marks it done and exits 1 when it does not in time, or when the loop gave up on it.
 import { open } from "../loop/core/store.ts";
 import { parse, print, seconds, shape, waitFor } from "../loop/core/cli.ts";
-import { squadRoleHere } from "./afk.ts";
+import { squadRoleHere } from "../loop/messages/messages.ts";
 import { HOURS_KEY } from "../loop/squad/afk-hours.ts";
+import { SELF_START_SETTING } from "../loop/settings/limits.ts";
+import { openSelfStartCard } from "../loop/squad/self-start.ts";
 
 export const help = "<kind> --json <payload> [--key <k>] [--project <label>] [--squad <topic>] [--member <wt>] [--tier <t>] [--by <who>] [--wait <s>]";
 export async function run(args: string[]): Promise<number> {
@@ -20,6 +22,13 @@ export async function run(args: string[]): Promise<number> {
     if (pos[0] === "host-key" && payload?.key === HOURS_KEY && squadRoleHere(s)) { console.error(`ds nudge: refused — a squad role cannot set ${HOURS_KEY}`); return 2; }
     // … nor answer a question in the operator's name: the board and MCP file that answer (forged PR answer guard).
     if (pos[0] === "answer" && squadRoleHere(s)) { console.error("ds nudge: refused — a squad role cannot file the operator's answer"); return 2; }
+    // … nor press the card of a plan that started by itself, or switch such starts on (squad/self-start.ts).
+    if (pos[0] === "dismiss" && openSelfStartCard(s, opt.project ?? "", String(payload?.id ?? "")) && squadRoleHere(s)) {
+      console.error("ds nudge: refused — a squad role cannot answer the card of a plan that started by itself"); return 2;
+    }
+    if (["limits", "config-undo", "settings-import"].includes(pos[0]) && JSON.stringify(payload).includes(SELF_START_SETTING) && squadRoleHere(s)) {
+      console.error(`ds nudge: refused — a squad role cannot change ${SELF_START_SETTING}`); return 2;
+    }
     const { row, created } = s.requestAny(pos[0], payload, { key: opt.key ?? null, project: opt.project ?? null, squad: opt.squad ?? null,
       member: opt.member ?? null, tier: opt.tier ?? null, by: opt.by ?? process.env.DS_WHO ?? "ds" });
     if (wait === null) { print({ ...shape(row), created }); return 0; }

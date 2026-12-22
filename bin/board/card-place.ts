@@ -33,7 +33,7 @@ export const CARD_KINDS: Record<string, CardKind> = {
   agent_unknown: heals, agent_rebroke: heals, agent_busy: needs, start_stuck: needs, start_blocked: needs, host_tidy: needs,
   message_undelivered: needs, action_unhandled: needs, pr_answer_empty: needs, pr_human_gates: needs, merge_card: { place: "needs", grace: true },
   questions_dropped: needs, debrief: needs, archive_slow: needs, permission_prompt: needs, dialog_held: needs, "self-review": needs,
-  reset_expiring: needs, runaway_unit: needs, runaway_pause: needs, ext_dep_missing: needs, main_red: needs,
+  reset_expiring: needs, runaway_unit: needs, runaway_pause: needs, ext_dep_missing: needs, main_red: needs, plan_self_started: needs, plan_stopped: needs,
   disk_low: needs, ticks_slow: needs, feedback_words: needs,
   pr_stale: squad, msg_unanswered: squad, merge_waits_lead: squad, work_left: squad, plan_unapproved: squad, old_pr_open: squad,
   stop_ignored: squad, rebind_failed: squad, rebind_settle_failed: squad, run_mail_stuck: squad, stray_terminal: squad,
