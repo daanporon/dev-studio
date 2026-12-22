@@ -25,7 +25,7 @@ const SCOPES = ["This project: p", "This host: every project"];
 const ROLES = { roles: [], catalog: [], plans: {} };
 const SKILLS = { groups: [], roles: [] };
 
-test("each of the 25 Settings screens mounts without an error and its pane header names a scope", async () => {
+test("each of the 26 Settings screens mounts without an error and its pane header names a scope", async () => {
   const board = { ...JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8")), project: "p", page_version: "v1" };
   const r = await mount(board, false, { "api/limits": realLimits(), "api/roles": ROLES, "api/skills": SKILLS }, (w) => {
     w.location.hash = "#settings";
@@ -54,7 +54,7 @@ test("each of the 25 Settings screens mounts without an error and its pane heade
       await until(() => doc.querySelector("#settings .set-body .pane-scope")?.textContent === SCOPES[1]);
       await check(name + " › Host");
     }
-    expect(seen.length).toBe(25);
+    expect(seen.length).toBe(26);
     expect(r.errors).toEqual([]);
   } finally { await w.happyDOM.close(); }
 }, 60_000);
