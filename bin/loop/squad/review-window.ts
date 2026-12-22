@@ -32,11 +32,11 @@ function isOrigin(store: Store, row: Row | null): boolean {
   return !!repo && `${repo.owner}/${repo.name}`.toLowerCase() === origin.toLowerCase();
 }
 
-const isDevStudio = (store: Store, row: Row | null): boolean => isOrigin(store, row) || recipeIn(row);
-
 // A dev-studio round when the project is dev-studio by its repo, or holds the recipe (a fork); else a project round.
-export const roundKind = (store: Store, project: string): RoundKind =>
-  isDevStudio(store, store.get("projects", { label: project })) ? "dev-studio" : "project";
+export function roundKind(store: Store, project: string): RoundKind {
+  const row = store.get("projects", { label: project });
+  return isOrigin(store, row) || recipeIn(row) ? "dev-studio" : "project";
+}
 
 export const reviewOn = (store: Store, project: string): boolean => String(limit(store, project, "self_review") ?? "").trim().split(/\s+/)[0] === "on";
 

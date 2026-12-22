@@ -8,8 +8,8 @@
 import type { Action, Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { limit } from "../settings/limits.ts";
-import { devStudioReviewer, previousRound, roundKind, windowStart } from "../squad/review-window.ts";
-import { reviewBlock, reviewOn } from "../squad/self-review.ts";
+import { devStudioReviewer, previousRound, reviewOn, roundKind, windowStart } from "../squad/review-window.ts";
+import { reviewBlock } from "../squad/self-review.ts";
 import { alertAction } from "./alerts.ts";
 import { badSetting, localDate, nextSlot, parseDays, parseTime, scheduleFrom } from "./briefing.ts";
 

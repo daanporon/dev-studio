@@ -81,8 +81,8 @@ import { CAT_SQL, NOISE, catList, catWhere, sqlList as kindList } from "./event-
 import { CHAT_FILE_NAME, chatFileKind, chatFilePath, chatFileUrl } from "../loop/chat/files.ts";
 import { feedbackOn, feedbackRepo } from "../loop/feedback/post.ts";
 import { FEEDBACK_OPEN_STATES } from "../loop/core/kinds.ts";
-import { reviewOn, reviewState } from "../loop/squad/self-review.ts";
-import { devStudioReviewer } from "../loop/squad/review-window.ts";
+import { reviewState } from "../loop/squad/self-review.ts";
+import { devStudioReviewer, reviewOn } from "../loop/squad/review-window.ts";
 import { SCHEDULE_EVENT as REVIEW_SCHEDULE_EVENT, settings as reviewSettings } from "../loop/reconcilers/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
 import { restartClaimed, restartWish, studioBackend, studioLive, studioUnlisted } from "../loop/squad/studio.ts";
@@ -3642,15 +3642,16 @@ export function limitsJson(project: string, root = stateRoot()) {
   }, root);
 }
 
-// GET /api/hosts (side-loop-host U17, issue #127): Settings → Hosts. A row for main (`local`) and one per accepted
-// side host, with every [host] key and where its value comes from on that host (env | override | default | unset),
-// and the command a new side host joins with. Pending joins are Needs-you cards, listed here by name only.
-// A side's env values are the ones its last hello reported (hosts.env); `main_reads` is what main uses instead.
 // dev_studio_review's picker (every project by name), and under it what the value in use does.
 const reviewerPicker = (db: Db) => ({
   allowed: ["auto", "off", ...db.all("SELECT label FROM projects ORDER BY label").map((r) => String(r.label))],
   labels: { auto: "Automatic", off: "Nobody" }, hint: devStudioReviewer(db.s).line,
 });
+
+// GET /api/hosts (side-loop-host U17, issue #127): Settings → Hosts. A row for main (`local`) and one per accepted
+// side host, with every [host] key and where its value comes from on that host (env | override | default | unset),
+// and the command a new side host joins with. Pending joins are Needs-you cards, listed here by name only.
+// A side's env values are the ones its last hello reported (hosts.env); `main_reads` is what main uses instead.
 function hostKeyRows(db: Db, host: string, reported: Record<string, string>) {
   const comments = new Map(db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf'").map((r) => [String(r.key), String(r.comment ?? "")]));
   // Main's seats are its projects' max_builders (Settings → Agents & nudges), so main has no `seats` to edit here.

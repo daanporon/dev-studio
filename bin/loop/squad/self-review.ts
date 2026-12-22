@@ -5,14 +5,11 @@
 // dev-studio round on the host counts as one series, a project round only in its own project.
 import type { Row, Store } from "../core/store.ts";
 import { localDate } from "../reconcilers/briefing.ts";
-import { limit } from "../settings/limits.ts";
 import { openRemoval } from "./project-removal.ts";
 import { framingKind, HOST, RECIPE_HOST, reviewOn, roundKind, windowStart, type RoundKind } from "./review-window.ts";
 import { freeName, takenNames } from "./squad-name.ts";
 
 export type Ref = { project: string; topic: string };
-
-export { reviewOn };
 
 const sameSeries = (kind: RoundKind, project: string, r: { project: string; kind: RoundKind }) =>
   r.kind === kind && (kind === "dev-studio" || r.project === project);
