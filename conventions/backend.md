@@ -161,7 +161,7 @@ it on its own backend: `conformance({name, make, cwd, wait?, survive?})`.
   terminal and is SIGKILLed. The server and its terminal must still be there afterwards.
 
 `tests/loop/backend-contract.test.ts` runs the suite against the in-memory fake
-(`bin/loop/fakes/contract.ts`, switchable capabilities) in all 24 capability mixes, over a unix socket,
+(`bin/loop/fakes/contract.ts`, switchable capabilities) in all 24 capability mixes, each with and without `terminal.observe`, over a unix socket,
 and as a server that outlives its caller. It also shows the checks catch an answer outside its type.
 `tests/loop/server-unit.test.ts` covers `server-unit.ts` on both paths.
 
