@@ -19,8 +19,10 @@
 //   - groups the queued stops (stopGroups): a row whose stack another open entry still exposes, or whose
 //     group already stopped after it was registered, is `skipped`; each other group is one `expose.stop`
 //     action (fulfil/expose-stop.ts), subject and episode `expose-stop:<lowest id>`,
-//   - raises one Studio alert per failed, timed-out or lost group, unless there was nothing to stop (every entry ended
-//     `down`, or the stop said only "No such process") and none of its ports listens.
+//   - judges each failed, timed-out or lost group once, on the first tick that sees it settled, and keeps the verdict
+//     as `card` in the rows' stop_result: one Studio alert, unless there was nothing to stop (every entry ended
+//     `down`, or the stop said only "No such process") and none of its ports listens in the owner's own worktree.
+//     A group with no verdict and a stop_at over a day old raises nothing (it settled before verdicts were kept).
 // side-loop-host u8b, an owner on a side host: main cannot look at its folder, so `worktree-removed` comes from main's
 // `worktrees (host, path)` row (gone_at), never existsSync. Its group's action names the host (the fulfiller runs it
 // there as a host job); while the host is unreachable the group is held (no action), and once the host is gone or
@@ -89,11 +91,11 @@ function groupPorts(rows: Row[]): number[] {
   return [...out];
 }
 
-// Every port some live worktree's procs row lists as listening (observed_procs keeps only live worktrees).
-function listening(store: Store, project: string): Set<number> {
+// The ports one worktree's procs row lists as listening (observed_procs keeps only live worktrees).
+function listening(store: Store, project: string, wt: string): Set<number> {
   const out = new Set<number>();
   let rows: Row[] = [];
-  try { rows = store.db.query("SELECT listen FROM observed_procs WHERE project = ? AND listen IS NOT NULL").all(project) as Row[]; } catch { return out; }   // before migration 0049
+  try { rows = store.db.query("SELECT listen FROM observed_procs WHERE project = ? AND wt = ? AND listen IS NOT NULL").all(project, wt) as Row[]; } catch { return out; }   // before migration 0049
   for (const r of rows) {
     let l: unknown = [];
     try { l = JSON.parse(String(r.listen)); } catch { /* unreadable: none */ }
@@ -109,18 +111,30 @@ function onlyNoProcess(tail: string): boolean {
 }
 
 // Was there nothing to stop? Either the probe saw the stack down before the stop ran (every entry ended `down`),
-// or the stop failed saying only "No such process"; in both cases only when none of the group's ports listens. A lost
-// stop always alerts, and so does a timed-out one unless the group ended `down`.
+// or the stop failed saying only "No such process"; in both cases only when none of the group's ports listens in the
+// owner's own worktree (another squad on the same port says nothing about this stack). A lost stop always alerts, and so does a timed-out one unless the group ended `down`.
 function nothingToStop(store: Store, project: string, group: Row[]): boolean {
   if (group.some((x) => x.stop_state === "lost")) return false;
   const noProcess = group.every((x) => x.stop_state === "failed" && onlyNoProcess(String(stopResult(x).tail ?? "")));
   if (!noProcess && group.some((x) => x.gone_why !== "down")) return false;
-  const live = listening(store, project);
+  const live = listening(store, project, String(group[0].owner_wt ?? ""));
   return !groupPorts(group).some((p) => live.has(p));
 }
 
+// A stop still without a verdict this long after it settled is from before verdicts were kept.
+const JUDGE_MAX_S = 86_400;
+
+// Does the group get a card? Judged once and kept in each row's stop_result, so later ticks cannot change it.
+function judged(store: Store, project: string, group: Row[], now: number): boolean {
+  const kept = group.map((x) => stopResult(x).card).find((c) => typeof c === "boolean");
+  if (kept !== undefined) return kept;
+  const card = group.some((x) => now - Number(x.stop_at ?? now) <= JUDGE_MAX_S) && !nothingToStop(store, project, group);
+  store.tx(() => { for (const x of group) store.db.run("UPDATE exposed SET stop_result = ? WHERE id = ?", [JSON.stringify({ ...stopResult(x), card }), Number(x.id)]); });
+  return card;
+}
+
 // One alert per failed, timed-out or lost group: the rows of a group share their stop_result's ids.
-function alerts(store: Store, project: string): Action[] {
+function alerts(store: Store, project: string, now: number): Action[] {
   const rows = store.db.query(`SELECT * FROM exposed WHERE project = ? AND stop_state IN (${STOP_FAILED.map(() => "?").join(", ")}) ORDER BY id`)
     .all(project, ...STOP_FAILED) as Row[];
   const seen = new Set<number>(), out: Action[] = [];
@@ -130,7 +144,7 @@ function alerts(store: Store, project: string): Action[] {
     if (seen.has(low)) continue;
     seen.add(low);
     const group = rows.filter((x) => ids.includes(Number(x.id)));
-    if (nothingToStop(store, project, group)) continue;
+    if (!judged(store, project, group, now)) continue;
     const names = group.map((x) => `'${x.name}'`);
     const how = r.stop_state === "lost" ? (res.why ? `was lost (${res.why}; it is not run again)` : "was lost (the loop stopped while it ran; it is not run again)")
       : r.stop_state === "timeout" ? `timed out after ${Math.round(Number(res.ms ?? 0) / 1000)} s`
@@ -160,7 +174,8 @@ const exposed: Reconciler = {
     for (const r of store.db.query("SELECT * FROM exposed WHERE project = ? AND stop_state = 'running' AND stop_at < ?").all(project, now - (stopS + 60)) as Row[]) {
       // The whole group at once: its other rows are no longer running, so one event per group.
       const ids = groupIds(r);
-      if (settleStops(store, ids, "running", "lost", { ids, lost: true }).length)
+      // stop_at moves to now: the verdict's day counts from the settle, not from a claim before a long loop stop.
+      if (settleStops(store, ids, "running", "lost", { ids, lost: true }, now).length)
         store.event("expose_stop", { project, squad: String(r.squad), payload: { ids, state: "lost" } });
     }
 
@@ -182,7 +197,7 @@ const exposed: Reconciler = {
       out.push({ project, squad: g.squad, subject: `expose-stop:${low}`, kind: "expose.stop", episode: `expose-stop:${low}`,
         payload: { ids: g.ids, cmd: g.cmd, ...(cwd ? { cwd } : {}), ...(side ? { host } : {}) } });
     }
-    return [...out, ...alerts(store, project)];
+    return [...out, ...alerts(store, project, now)];
   },
 };
 export default exposed;
