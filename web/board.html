@@ -4970,7 +4970,7 @@ const pruneSent = (data) => { // drop the marks of askings no longer on the boar
 const cardGone = (n) => (n.id && sentQ.has(akey(n)) && !(n.source === "picker" && n.picker_kind === "permission")) || (n.id && pressedQ.has(akey(n))) || (n.kind === "done" && closingQ.has(closeKey(n)));
 // The Log in again of a `login ended` card: the login of its account, when the account's row would show the button.
 function cardLogin(n, data) {
-  const a = n.login && ((data && data.accounts) || []).find((x) => x.agent === n.login.agent && x.account === n.login.account);
+  const a = ((data && data.accounts) || []).find((x) => x.agent === n.login.agent && x.account === n.login.account);
   return a && canRelogin(a, data.account_kinds || [], data.project) ? reloginSpec(a, data.project) : null;
 }
 // The one list of a Needs-you item's actions, read by its card, by the window the card opens and by the question
