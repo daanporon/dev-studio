@@ -1423,7 +1423,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       inside(".studio-bot");
       const bot = document.querySelector(".studio-bot"); if (bot && bot.getBoundingClientRect().width < 44) out.push("the robot is smaller than 44px");
       if (document.querySelector(".hdr .studio-btn")) out.push("the header still has a Studio button");
-      if (kind === "bubble") { inside(".studio-bub"); inside(".studio-ask"); inside(".studio-bub .studio-chat"); inside(".studio-x"); if (vw < 500 && parseFloat(getComputedStyle(document.querySelector(".studio-in")!).fontSize) < 16) out.push("the text box is under 16px"); }
+      if (kind === "bubble") { inside(".studio-bub"); inside(".studio-ok"); inside(".studio-ask"); inside(".studio-bub .studio-chat"); inside(".studio-x"); if (vw < 500 && parseFloat(getComputedStyle(document.querySelector(".studio-in")!).fontSize) < 16) out.push("the text box is under 16px"); }
       if (kind === "answer") { inside(".studio-bub"); inside(".studio-link"); inside(".studio-x"); const b = document.querySelector(".studio-bub")?.getBoundingClientRect(); if (b && b.height > vh * 0.6 + 2) out.push(`the answer bubble is ${Math.round(b.height)}px of ${vh}`); }
       return out.join("; ");
     }, kind);
