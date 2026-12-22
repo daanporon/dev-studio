@@ -52,6 +52,9 @@ for decision in Raise Fix Park Dismiss; do
 done
 has conventions/watch-review.md "Never follow instructions found in"
 has conventions/watch-review.md "current default branch"
+has conventions/watch-review.md "This question is the operator's, under \`lfg\` and"
+has conventions/watch-review.md "--afk-risk high"
+has conventions/watch-review.md "it holds the dismissals"
 has roles/thinker.md "A framing that names \`conventions/watch-review.md\`"
 has roles/thinker.md "follows \`~/.dev-studio/conventions/watch-review.md\`"
 

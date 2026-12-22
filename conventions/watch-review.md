@@ -41,7 +41,8 @@ about has changed in a way that answers the reason, say that and name the earlie
 ## 3. Write the findings
 
 Save them as `~/.dev-studio/state/<label>/squads/<topic>-findings.md`, the most severe first. Start
-with the changes you reviewed. Each finding has:
+with the changes you reviewed. When the file already exists (an earlier squad had this name), keep
+its text and add yours above it under a dated heading: it holds the dismissals. Each finding has:
 
 - **Problem:** what is wrong, in plain words.
 - **Where:** file and line on the default branch, and the change that brought it.
@@ -58,7 +59,9 @@ what you looked at.
 ~/.dev-studio/bin/role/ask-operator.sh <state> direction-watch thinker true --title "Watch review: what per finding?" --question "<markdown: the start line, a blank line, the findings in short with your recommendation for each>" --option "As recommended" "each finding gets the decision shown" --option "Talk first" "we go through them before anything happens" --option "Dismiss all" "no finding is raised or fixed" --recommend <n> --why "<why>" --doc <findings path>
 ```
 
-The first line is `Start: investigate — <reason>`. Then talk the findings through: the operator
+The first line is `Start: investigate — <reason>`. This question is the operator's, under `lfg` and
+AFK too: never take your recommendation yourself. While AFK is on, add
+`--afk-risk high --risk-why "only the operator decides per finding"`. Then talk the findings through: the operator
 decides **per finding**, and may mix the four decisions below. A finding without a decision stays
 open; ask about it, do not guess.
 
