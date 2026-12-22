@@ -329,9 +329,12 @@ const leadHold = (why: string | null | undefined): Wait => ({ what: why ? `On ho
 // null: this unit waits for nothing that keeps the squad still; "moving": an agent is starting or reviewing.
 function unitWait(u: FlowUnit, c: StandingCard, open: Set<string>): Wait | "moving" | null {
   if (c.stage === "needs_you") return null;   // the card under Needs you says it
+  const starting = u.pick?.slot === 1 && u.pick.wait_until == null;   // its Builder's start is in flight
   if (c.stage === "merging") {
     if (c.note === LEAD_WAIT) return { what: `Waits for the merge of PR #${u.pr?.num}`, since: c.since, next: "The Lead has to merge it." };
-    return c.note === FINISH_WAIT ? { what: `Waits for its Builder to finish PR #${u.pr?.num}`, since: c.since, next: BY_ITSELF } : null;
+    if (c.note !== FINISH_WAIT) return null;
+    if (starting) return "moving";
+    return { what: `Waits for its Builder to finish PR #${u.pr?.num}`, since: c.since, next: u.no_builder ? "It has no Builder: the Lead has to act." : BY_ITSELF };
   }
   if (u.paused) {
     const why = u.paused_why ?? "";
@@ -353,12 +356,12 @@ function unitWait(u: FlowUnit, c: StandingCard, open: Set<string>): Wait | "movi
     return { what: `Waits on PR #${u.pr.num} (${words || "failed checks"})`, since: u.red_since,
       next: u.no_builder ? "It has no Builder: the Lead has to act." : "Its Builder is idle: the Lead has to act." };
   }
+  if (starting) return "moving";
   const waitingPick = !!u.pick && u.pick.slot !== 1 && !!u.pick.reason;
   if (u.status !== "planned" && !waitingPick) {
     if (c.group === REVIEW_GROUP.reviewing) return "moving";
     return { what: u.no_builder ? `${u.slug} has no Builder` : `${u.slug}'s Builder is idle with no PR`, since: u.no_builder ? null : u.active_at, next: "The Lead has to act." };
   }
-  if (u.pick?.slot === 1 && u.pick.wait_until == null) return "moving";   // its start is in flight
   const q = queuedGroup(u), since = c.since ?? u.pick?.wished_at ?? null;
   if (q.group === "held") return u.hold ? leadHold(u.hold_reason) : planWait("Waits for plan approval");
   if (q.group === "waiting on other work") {

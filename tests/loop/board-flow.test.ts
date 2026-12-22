@@ -425,6 +425,7 @@ test("standing line: another unit, a Lead hold, a plan not approved", () => {
 });
 
 test("standing line: a started unit paused or held on a PR", () => {
+  expect(line([unit("u1", { pr: pr("12"), verdict: "ready", no_builder: true })])).toBe("Waits for its Builder to finish PR #12. It has no Builder: the Lead has to act.");
   expect(line([unit("u1", { paused: true, paused_why: "paused by you" })])).toBe("Paused by you. Goes on when you resume it.");
   expect(line([unit("u1", { paused: true, paused_why: "Lead hold", lead_hold: { why: "main is broken", pr: "o/r#9" } })]))
     .toBe("On hold by the Lead: main is broken. Goes on by itself when o/r#9 merges.");
@@ -453,6 +454,7 @@ test("standing line: no line while a Builder's start is in flight or nothing is 
 test("standing line: a started unit with no PR names its idle or missing Builder, a running review shows none", () => {
   expect(line([unit("u1")])).toBe("u1's Builder is idle with no PR. The Lead has to act.");
   expect(line([unit("u1", { no_builder: true })])).toBe("u1 has no Builder. The Lead has to act.");
+  expect(line([unit("u1", { no_builder: true, pick: { reason: null, wait_until: null, wait_known: null, slot: 1, account: null } })])).toBeNull();
   const u = unit("u1"), f = flow([u], [], 10, [{ project: P, squad: S, slug: "u1", state: "reviewing", since: N, kind: null, round: null, findings: null }]);
   expect(standingLine([u], new Map(f.cards.map((c) => [c.key, c])), new Map(), N)).toBeNull();
 });
