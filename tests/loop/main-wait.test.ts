@@ -2,7 +2,7 @@
 // its Builder is paused while main is red and starts again at the first green reading after the wait began, once.
 // The runs are made-up `episodes` rows, as observers/main-health.ts writes them; no card exists unless a case raises one.
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildBoard } from "../../bin/board/board-data.ts";
 import { readyUnits } from "../../bin/commands/units.ts";
@@ -196,7 +196,7 @@ test("a squad whose only work waits on a red main is not told it is at rest, unl
 
 test("the Lead's red-main message names the command that waits for it", async () => {
   const f = mainRedFixture([{ project: "p", topic: "one", repo: REPO }]);
-  onTestEnd(() => f.s.close());
+  onTestEnd(() => { f.s.close(); rmSync(f.dir, { recursive: true, force: true }); });
   f.set(REPO, [run(1, "success", T - 60)]); await f.tick(T);
   f.set(REPO, [run(2, "failure", T + 5 * MIN)]); await f.tick(T + 6 * MIN);
   f.set(REPO, [run(3, "failure", T + 60 * MIN), run(2, "failure", T + 5 * MIN)]); await f.tick(T + 61 * MIN);
