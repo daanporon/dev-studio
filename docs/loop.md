@@ -149,6 +149,13 @@ else does. The ones you read most:
   is `ds remove-project`, which moves a removed project's rows, these and those in
   its other tables, into an archive under `state/.removed/`. This is the first
   place to look when something went wrong.
+- `review_findings`: what each complete code review of a unit found, kept after
+  the review tool's run folder is gone. A review is the row with `n = 0` (its
+  `reviewers` are the ones that ran, so a review that found nothing still counts);
+  its findings are `n = 1, 2, …` with `title`, `severity`, `file`, `line`,
+  `pre_existing` and the `reviewers` that reported it. The `reviews` observer
+  copies them from `ds-review-findings` in the Builder worktree's git folder. A
+  side host's rows arrive with that host's name, and the loop never deletes one.
 - `health`: one row, the loop's pid and its last tick (`tick_at`, `tick_no`,
   `tick_ms`, `progress_at`).
 

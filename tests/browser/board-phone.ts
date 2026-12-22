@@ -1179,6 +1179,12 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "settings-drawer-shut", strict: true, open: async (p) => { if (!(await openSettings(p))) return false; if ((await p.evaluate(() => innerWidth)) < 900) { await p.mouse.click((await p.evaluate(() => innerWidth)) - 10, 400); await p.waitForTimeout(500); } return true; } },
   { name: "flow-card", strict: true, open: (p) => click(p, ".fcard") },
   { name: "unit-details", strict: true, open: async (p) => (await click(p, ".row.squad")) && (await click(p, ".units .u.openable")) && (await p.locator(".mbox.ud").count()) > 0 },
+  // The fixture's units have no pictures: the list is set here, a wide one and a tall one, which must stay inside the sheet.
+  { name: "unit-pictures", strict: true, open: async (p) => {
+    const svg = (w: number, h: number) => "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#678"/></svg>`);
+    await p.route("**/api/unit-pictures*", (r: any) => r.fulfill({ json: { pictures: [{ name: "1-wide.png", url: svg(1600, 600) }, { name: "2-tall.png", url: svg(400, 1200) }] } }));
+    return (await click(p, ".row.squad")) && (await click(p, ".units .u.openable")) && (await shown(p, ".ud-pics img"));
+  } },
   { name: "plan-viewer", strict: true, open: async (p) => (await click(p, ".row.squad")) && (await click(p, '.docbox .plan, .docbox button, [data-ev="open-doc"]')) },
   { name: "kb-question", strict: true, kind: "keyboard", field: ".modal .qbody textarea", open: (p) => click(p, ".qrow, .qnote") },
   { name: "kb-start-squad", strict: true, kind: "keyboard", field: ".startsq .start-text", open: async (p) => {

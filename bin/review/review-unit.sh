@@ -51,6 +51,8 @@
 # after reviews stopped (below) and logs the reason. review_skip_lenses drops lenses (never
 # correctness). Every run whose kind was decided appends one line to `ds-review-log`:
 # `<epoch>\t<head sha>\t<full|delta|delta-wide|carried|budget|retry>\t<reason>\t<lenses or ->\t<engine:model>`.
+# Every complete review also appends one JSON line to `<git-dir>/ds-review-findings`: when, the commit, the reviewers
+# that ran and each finding (none: an empty list); the loop copies it into loop.db (bin/lib/review-findings.ts).
 # Every exit-4 run (reviewed but no receipt) appends one line to
 # `state/<project>/review-proof-errors.log`: `<epoch>\t<project>\t<engine>\t<proof error>`.
 # An exit-4 run with a finished review (a complete report in its run folder) also

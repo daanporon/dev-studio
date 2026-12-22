@@ -494,6 +494,8 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .ud-slug{font-size:11px}
 .ud-status{margin-bottom:10px}
 .ud-list{margin:0;padding-left:16px}
+.ud-pics{display:flex;flex-wrap:wrap;gap:8px}
+.ud-pics img{display:block;max-width:min(180px,100%);max-height:180px;border:1px solid var(--line);border-radius:6px}
 .ud-list .ok{color:var(--ok,#57d38c)}
 .ud-bar{gap:6px}
 .acts{display:inline-flex;flex:none}
@@ -7073,6 +7075,11 @@ function UnitThreads({ threads }) {
 // marks the member's crew row; `onPlan(plan)` opens the plan viewer. All optional, so the Work units row opens the same window.
 function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpen, card, openChat, chatOpen }) {
   const [asking, setAsking] = useState(false);
+  const [pictures, setPictures] = useState([]);   // read when the window opens; a unit without any shows no row
+  useEffect(() => { let on = true;
+    fetch("api/unit-pictures?" + new URLSearchParams({ project: s.label, topic: s.topic, unit: u.slug })).then((r) => (r.ok ? r.json() : null))
+      .then((j) => on && setPictures((j && j.pictures) || []), () => {});
+    return () => { on = false; }; }, [s.label, s.topic, u.slug]);
   const bm = builderMember(s, u);
   const done = u.state === "done";
   const open = u.state !== "done" && u.state !== "cancelled";
@@ -7089,6 +7096,7 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
     u.about && ["ud-about", done ? "What it did" : "What it does", u.about],
     u.done_text && ["ud-done", "Done when", u.done_text],
     u.check_text && ["ud-check", "Check", u.check_text],
+    pictures.length > 0 && ["ud-pictures", "Pictures", html`<div class="ud-pics">${pictures.map((p) => html`<a key=${p.name} href=${p.url} target="_blank" rel="noopener noreferrer" title=${p.name}><img src=${p.url} alt=${p.name} /></a>`)}</div>`],
     (u.links || []).length > 0 && ["ud-links", "More info", html`<ul class="ud-list">${u.links.map((l, i) => html`<li key=${i}><a href=${l.url} target="_blank" rel="noopener noreferrer" title=${l.url}>${l.label}</a></li>`)}</ul>`],
     u.held && ["ud-hold", "Hold", u.hold_kind + (u.hold_reason ? ": " + u.hold_reason : "")],
     needs.length > 0 && ["ud-waits", "Needs", html`<ul class="ud-list">${needs.map(depLine)}</ul>`],
