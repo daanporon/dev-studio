@@ -198,7 +198,7 @@ function studioCard(store: Store, project: string, wt: string, c: number, thr: n
   // A sweep still running beside the loop alerts each rise as ctx|<wt>: one it marked after our clear is filed.
   const sweep = store.get("episodes", { project, subject: key, kind: "alerted" });
   if (cleared && sweep && Number(sweep.observed_at) > Number(cleared.started_at) && String(sweep.state ?? "").includes(JSON.stringify(`ctx|${wt}`))) return [];
-  return alertAction(store, { project, squad: null, key, episode, idEpisode: `ctx|${wt}`, title: "Studio context is high",
+  return alertAction(store, { project, squad: null, key, episode, idEpisode: `ctx|${wt}`, title: "Studio context is high", card: "studio_context",
     text: `Studio context is ${c} (>= ${thr}) — ${why}; type /compact in the Studio when you reach a good point`,
     option: "done — I compacted the Studio", why: "type /compact in the Studio when you reach a good point" });
 }

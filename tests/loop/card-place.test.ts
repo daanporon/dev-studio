@@ -1,6 +1,13 @@
 // cardPlace (bin/board/card-place.ts): which Studio cards are Needs-you asks, loop notes, or held back.
-import { describe, expect, test } from "bun:test";
-import { cardPlace, debriefTopic } from "../../bin/board/card-place.ts";
+import { Glob } from "bun";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CARD_KINDS, cardPlace, debriefTopic } from "../../bin/board/card-place.ts";
+import { open, type Store } from "../../bin/loop/core/store.ts";
+import { alertGone, dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
+import { checkCardSources } from "./card-sources.ts";
 
 const NOW = Date.parse("2026-11-13T12:00:00Z") / 1000;
 const ago = (min: number) => new Date((NOW - min * 60) * 1000).toISOString().replace(/\.\d+Z$/, "Z");
@@ -32,7 +39,6 @@ describe("cardPlace", () => {
     ["Poke unanswered, other reason", { kind: "poke_unanswered", reason: "compact", id: "x", title: "sq · lead: Poke unanswered" }],
     ["Poke unanswered, no reason", { kind: "poke_unanswered", id: "x", title: "sq · lead: Poke unanswered" }],
     ["Merge card from a rate limit", { kind: "merge_card", id: "x", title: "Auto-merge not armed", text: "GraphQL: API rate limit already exceeded" }],
-    ["Host tidy", { kind: "host_tidy", id: "loop-cleanup_p-1", title: "Host tidy: p" }],
     ["Loop stalled", { id: "loop-stall-1", title: "Loop stalled" }],
   ])("note: %s", (_n, a) => expect(cardPlace(a, NOW)).toBe("note"));
 
@@ -118,5 +124,97 @@ describe("loopnotes U3: cards that need a person", () => {
   });
   test("an unrelated title is still a note", () => {
     expect(cardPlace({ id: "sweep-other-1", title: "Something else", since: new Date((NOW - 3600) * 1000).toISOString() }, NOW)).toBe("note");
+  });
+});
+
+// card places U2: where every kind goes. `note` = shown as a loop note for now (`squad` and `quiet` kinds).
+const PLACES: Record<"needs" | "squad" | "quiet" | "note", string[]> = {
+  needs: ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "pr_read_failing", "ticket_watch_failed", "start_failed",
+    "agent_busy", "start_stuck", "start_blocked", "host_tidy", "settings_file", "restart_by_hand", "send_failed", "message_undelivered",
+    "action_unhandled", "pr_answer_empty", "pr_human_gates", "leftover_stuck", "merge_card", "out_of_credits", "login_ended", "agent_broken",
+    "agent_unknown", "agent_rebroke", "studio_limited", "studio_context", "studio_adopt", "studio_start", "studio_move_up",
+    "studio_move_backend", "restart_failed", "lifecycle_failed", "cancel_failed", "account_skills", "questions_dropped", "debrief",
+    "archive_slow", "permission_prompt", "dialog_held", "self-review", "reset_expiring", "runaway_unit", "runaway_pause",
+    "ext_dep_missing", "main_red", "plan_self_started", "plan_stopped", "disk_low", "ticks_slow", "feedback_words", "review_stopped", "loop_refusal"],
+  squad: ["pr_stale", "msg_unanswered", "merge_waits_lead", "work_left", "plan_unapproved", "old_pr_open", "stop_ignored", "rebind_failed",
+    "rebind_settle_failed", "run_mail_stuck", "stray_terminal", "duplicate_agent", "poke_not_taken", "poke_unanswered", "nest_drift", "tracker"],
+  quiet: ["credits_moved", "login_moved", "gh_cache_cleared"],
+  note: ["stop_failed"],
+};
+const HEALS = ["out_of_credits", "agent_broken", "agent_unknown", "agent_rebroke", "pr_read_failing", "ticket_watch_failed", "start_failed",
+  "send_failed", "merge_card", "studio_limited", "studio_adopt", "lifecycle_failed"];
+const STAYS = ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "settings_file", "restart_by_hand", "leftover_stuck"];
+
+describe("U2: the table of card kinds", () => {
+  const rows = Object.entries(PLACES).flatMap(([place, kinds]) => kinds.map((k) => [k, place] as const));
+
+  test("every kind has a row here", () => {
+    expect(Object.keys(CARD_KINDS).sort()).toEqual(rows.map(([k]) => k).sort());
+    expect(Object.values(CARD_KINDS).filter((k) => k.place === "quiet" && !k.reason).length).toBe(0);
+  });
+
+  test.each(rows)("%s is %s", (kind, place) => {
+    const card = { kind, id: "x", title: "t", squad: "sq" };
+    expect(CARD_KINDS[kind]?.place).toBe(place);
+    expect(cardPlace({ ...card, since: ago(500) }, NOW)).toBe(place === "needs" ? "needs" : "note");
+    if (place === "needs") expect(cardPlace({ ...card, squad: undefined, since: ago(5) }, NOW)).toBe(HEALS.includes(kind) ? "later" : "needs");
+    expect(!!CARD_KINDS[kind]?.stays).toBe(STAYS.includes(kind));
+  });
+
+  test("a kind the table does not know goes to Needs-you", () => {
+    expect(cardPlace({ kind: "something_new", id: "x", title: "t", since: ago(1) }, NOW)).toBe("needs");
+  });
+});
+
+const ROOT = join(import.meta.dir, "..", "..");
+const check = (path: string, text: string) => checkCardSources([{ path, text }], ROOT).problems;
+
+describe("U2: every source names its card", () => {
+  test("the sources under bin/loop and bin/review", () => {
+    const sources = [...new Glob("bin/{loop,review}/**/*.ts").scanSync(ROOT)].sort().map((path) => ({ path, text: readFileSync(join(ROOT, path), "utf8") }));
+    const found = checkCardSources(sources, ROOT);
+    expect(found.problems).toEqual([]);
+    expect(found.kinds.size).toBe(Object.keys(CARD_KINDS).length);
+  });
+
+  test.each([
+    ["an action without a kind", `out.push({ project, squad: "sq", kind: "alert", payload: { title: "T", text: "x" } });`, "card without a kind"],
+    ["an alertAction without a kind", `alertAction(store, { project, squad: null, key, title: "T" });`, "card without a kind"],
+    ["an alert() without a kind", `await alert(store, project, subject, episode, text, { title: "T" });`, "card without a kind"],
+    ["a kind nobody listed", `await alert(store, project, subject, episode, text, { fields: { kind: "new_one" } });`, 'kind "new_one" is not in CARD_KINDS'],
+    ["a squad kind without a squad", `alertAction(store, { project, squad: null, key, card: "old_pr_open" });`, "`squad` kind \"old_pr_open\" without a squad"],
+    ["a squad kind in fields without a squad", `await alert(store, project, subject, episode, text, { fields: { kind: "tracker" } });`, "`squad` kind \"tracker\" without a squad"],
+    ["a kind made at run time", `alertAction(store, { project, squad: null, key, card: kindOf(key) });`, "card kind cannot be read"],
+  ])("%s fails, with file and line", (_n, line, problem) => {
+    expect(check("bin/loop/reconcilers/made-up.ts", `// made up\n${line}\n`)).toEqual([`bin/loop/reconcilers/made-up.ts:2: ${problem}`]);
+  });
+});
+
+describe("U2: age does not end a card that stays", () => {
+  const temps: string[] = [], stores: Store[] = [];
+  afterEach(() => {
+    for (const s of stores.splice(0)) s.close();
+    for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  test("at 25 hours a stopped web board card is kept and a brief is ended", () => {
+    const d = mkdtempSync(join(tmpdir(), "zzloop-"));
+    temps.push(d);
+    const s = open(d);
+    stores.push(s);
+    for (const a of [{ id: "loop-board-1", kind: "board_stopped" }, { id: "brief-2026-11-12" }])
+      s.db.run("INSERT INTO observed_alerts (project, id, doc, observed_at) VALUES ('p', ?, ?, ?)",
+        [a.id, JSON.stringify({ ...a, asker: "sweep", title: "t", since: ago(25 * 60) }), NOW]);
+    expect(dropAlerts({ store: s, project: "p", now: NOW } as never).map((a) => (a.payload as { id: string }).id)).toEqual(["brief-2026-11-12"]);
+  });
+
+  test("the card for a merge that waits on the Lead still goes once its PR merged", () => {
+    const d = mkdtempSync(join(tmpdir(), "zzloop-"));
+    temps.push(d);
+    const s = open(d);
+    stores.push(s);
+    s.upsert("observed_prs", { project: "p", ref: "o/r#7" }, { pr: 7, state: "MERGED", observed_at: NOW });
+    const card = { asker: "sweep", kind: "merge_waits_lead", id: "sweep-x", title: "Merge-ready PR left open", question: "PR #7 (sq/u1) is merge-ready" };
+    expect(alertGone(s, "p", card, NOW)).toBe("the PR merged");
   });
 });

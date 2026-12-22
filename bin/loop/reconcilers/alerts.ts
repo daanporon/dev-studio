@@ -96,7 +96,7 @@ import { envInt } from "../core/tick.ts";
 import { allDone } from "../pause/wake.ts";
 import { retestDue } from "../squad/retest.ts";
 import { gitDir } from "../io/git-dir.ts";
-import { debriefTopic } from "../../board/card-place.ts";
+import { cardStays, debriefTopic } from "../../board/card-place.ts";
 import { permissionMenu } from "../chat/menu.ts";
 import { cancellationReality, cancellationRepository, sharedBuilder, sharedPr, prNumber } from "../squad/cancel.ts";
 import { reviewOn } from "../squad/review-window.ts";
@@ -538,7 +538,7 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   }
   const text = String(a.question ?? ""), id = String(a.id ?? ""), since = isoS(a.since) ?? 0;
   // U240: the loop's merge cards go once their PR merged or closed, or moved to a newer head.
-  const mergeCard = a.kind === MERGE_CARD || (!a.kind && /(Auto-merge not armed|Merge-ready PR left open)$/.test(String(a.title ?? "")));
+  const mergeCard = a.kind === MERGE_CARD || a.kind === "merge_waits_lead" || (!a.kind && /(Auto-merge not armed|Merge-ready PR left open)$/.test(String(a.title ?? "")));
   if (mergeCard) return mergeCardGone(store, project, a, text, now);
   if (a.kind === "pr_stale" || (!a.kind && /Red PR still blocked$/.test(String(a.title ?? "")))) return prStaleGone(store, project, a, text);
   // Claude dialog open clears once its member's screen shows no dialog, or its worker is gone.
@@ -761,7 +761,7 @@ export function dropAlerts(ctx: TickCtx): Action[] {
     try { a = JSON.parse(String(r.doc)) as Row; } catch { continue; }
     if (a.asker !== "sweep") continue;
     const since = isoS(a.since), gone = alertGone(store, project, a, now);
-    const why = gone ?? (since !== null && now - since >= DAY_S ? "over a day old with no repeat" : null);
+    const why = gone ?? (!cardStays(a.kind) && since !== null && now - since >= DAY_S ? "over a day old with no repeat" : null);
     if (!why) continue;
     out.push({ project, squad: null, subject: `drop:${r.id}`, kind: "alert-clear", episode: `drop@${String(a.since ?? "")}`,
       payload: { id: r.id, why } });

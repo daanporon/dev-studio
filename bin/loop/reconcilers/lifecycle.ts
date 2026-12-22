@@ -791,7 +791,7 @@ export function run(ctx: TickCtx): Action[] {
             if (w.status === "sent") store.upsert("episodes", mk, { squad: topic, episode_key: ref, count: n + 1, state: "poked", next_at: t + gap, source: "loop", started_at: n ? mr!.started_at : t, observed_at: t });
           } else if (n === 2 && t >= Number(mr!.next_at ?? 0)) {
             out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: `merge-ready:${ref}`,
-              payload: { title: "Merge-ready PR left open", text: `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two pokes to the Lead. It waits on the Lead: auto_merge is off.`
+              payload: { title: "Merge-ready PR left open", card: "merge_waits_lead", text: `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two pokes to the Lead. It waits on the Lead: auto_merge is off.`
                 + (repoke ? ` The loop pokes the Lead again every ${repoke / 60} min while it stays open.` : "") } });
             store.upsert("episodes", mk, { count: 3, state: "lead-alerted", next_at: t + repoke, ended_at: t, observed_at: t });
           }
@@ -875,7 +875,7 @@ export function run(ctx: TickCtx): Action[] {
         const ans = String(qrow?.answer ?? "");
         if (!ans.trim()) {
           out.push({ project, squad: topic, member: lead ?? bwt, subject: `${topic}/${slug}`, kind: "alert", episode: `pr-question-answer:${pr.pr}`,
-            payload: { title: "PR answer without text", text: `The PR #${pr.pr} question (${topic}/${slug}) was answered in a terminal with no answer text, so the loop cannot tell Done from Send back; it follows the quiet-day path.` } });
+            payload: { title: "PR answer without text", card: "pr_answer_empty", text: `The PR #${pr.pr} question (${topic}/${slug}) was answered in a terminal with no answer text, so the loop cannot tell Done from Send back; it follows the quiet-day path.` } });
         }
         // U1: an Approve typed in a terminal is no approval (only the board's or MCP's is) and nothing for the Builder.
         if (!isDoneAnswer(ans) && ans && ans.trim() !== APPROVE) {
@@ -898,7 +898,7 @@ export function run(ctx: TickCtx): Action[] {
       if (qe?.state === "reminded" && qe.next_at != null && t >= Number(qe.next_at) && ask && !ask.blockers.length && ask.gates.length
         && qe.episode_key === `${pr.pr}|${head}|${ask.gates.join(",")}` && builderFinished(u, bwt)) {
         out.push({ project, squad: topic, member: lead ?? bwt, subject: `${topic}/${slug}`, kind: "alert", episode: `pr-question:${pr.pr}`,
-          payload: { title: "PR still waits on human gates", text: `PR #${pr.pr} (${topic}/${slug}) still waits on: ${ask.gates.join(", ")} a day after the reminder.` } });
+          payload: { title: "PR still waits on human gates", card: "pr_human_gates", text: `PR #${pr.pr} (${topic}/${slug}) still waits on: ${ask.gates.join(", ")} a day after the reminder.` } });
         store.upsert("episodes", qk, { state: "alerted", next_at: null, observed_at: t });
         continue;
       }
@@ -908,7 +908,7 @@ export function run(ctx: TickCtx): Action[] {
       const reminder = !!qe && qe.state === "done-wait" && qe.episode_key === key;
       if (reminder && qe.next_at != null && t >= Number(qe.next_at) && Number(qe.count ?? 0) >= 2) {
         out.push({ project, squad: topic, member: lead ?? bwt, subject: `${topic}/${slug}`, kind: "alert", episode: `pr-question:${pr.pr}`,
-          payload: { title: "PR still waits on human gates", text: `PR #${pr.pr} (${topic}/${slug}) still waits on: ${ask.gates.join(", ")} after the reminder.` } });
+          payload: { title: "PR still waits on human gates", card: "pr_human_gates", text: `PR #${pr.pr} (${topic}/${slug}) still waits on: ${ask.gates.join(", ")} after the reminder.` } });
         store.upsert("episodes", qk, { state: "alerted", next_at: null, observed_at: t });
         continue;
       }

@@ -26,7 +26,7 @@ type P = ActionPayload<"stray">;
 async function card(store: Store, a: Action, p: Required<Pick<P, "wt" | "handle">>, why: string) {
   return alert(store, a.project, a.subject, CARD,
     `${p.handle} is a plain shell in ${p.wt}, a member worktree of ${a.squad} — ${why}. Close it if nothing in it is needed.`,
-    { title: `Stray terminal: ${a.squad}`, fields: { kind: STRAY_KIND, handle: p.handle, wt: p.wt } });
+    { title: `Stray terminal: ${a.squad}`, fields: { kind: STRAY_KIND, squad: a.squad, handle: p.handle, wt: p.wt } });
 }
 
 const stray: Fulfiller = {

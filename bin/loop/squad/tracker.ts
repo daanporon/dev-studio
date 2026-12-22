@@ -39,7 +39,7 @@ export async function trackerStart(store: Store, tracker: Tracker | null, m: Who
     if (r.ok) { if (prior?.state === "failed") await resolveAlert(store, m.project, ep.subject, START); }
     else await alert(store, m.project, ep.subject, START,
       `The loop could not move ticket ${ticket} to started in ${tracker.name} before starting the Builder of ${slug}: ${r.error}. The Builder started anyway; set the ticket by hand, or fix the tracker setup (docs/USAGE.md, "Tickets in Linear").`,
-      { title: "Tracker update failed", fields: { kind: "tracker", unit: slug, ticket }, who: { squad: m.squad, unit: slug } });
+      { title: "Tracker update failed", fields: { kind: "tracker", squad: m.squad, unit: slug, ticket }, who: { squad: m.squad, unit: slug } });
   } catch { /* a card that could not be written: the event says it */ }
 }
 

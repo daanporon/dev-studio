@@ -173,7 +173,7 @@ const link: Fulfiller = {
       fail(x.store, r, why, x.now);
       const project = discoverProjects(x.store.root)[0];
       if (project) await alert(x.store, project, "link", a.episode,
-        `the side-host link server ${why} — the loop stopped restarting it; see ${logPath(x.store.root)}; it starts again when link_listen or link_port changes, or the host list does`);
+        `the side-host link server ${why} — the loop stopped restarting it; see ${logPath(x.store.root)}; it starts again when link_listen or link_port changes, or the host list does`, { fields: { kind: "link_stopped" } });
       return { done: true };
     }
     if (a.kind === "link_restart") {

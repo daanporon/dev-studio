@@ -176,7 +176,7 @@ async function stuck(store: Store, o: { project: string; squad: string; at: numb
   const episode = `stuck:${q.t}`, min = Math.floor((at - q.t) / 60);
   const a = await alert(store, project, key.subject, episode,
     `${q.n} Run message${q.n === 1 ? "" : "s"} for the Lead of ${squad} not delivered for ${min} minutes; the oldest: "${String(oldest.subject || oldest.type || "message")}". ${qq} of them ${qq === 1 ? "is a question" : "are questions"} waiting for an answer. The loop keeps trying each tick.`,
-    { title: `Run mail stuck: ${squad}` });
+    { title: `Run mail stuck: ${squad}`, fields: { kind: "run_mail_stuck", squad } });
   if (a.code !== 0) { store.event("plugin_error", { project, squad, payload: { plugin: "relay", error: errOf(a, "alerts.sh") } }); return; }
   store.upsert("episodes", key, { squad, episode_key: episode, started_at: up ? row!.started_at : at, ended_at: null, state: "alerted", source: "loop", observed_at: at });
 }

@@ -138,7 +138,7 @@ async function fetchCert(store: Store, at: number): Promise<Result> {
   if (project) {
     await alert(store, project, SUBJECT, CARD, `${now} Fix it once: ${fixes}. ` +
       `The loop tries again every ${Math.round(retryS() / 60)} minutes; \`ds config set ${project} limits.conf board_https off\` turns HTTPS off.`,
-      { title: "Board HTTPS: no certificate" });
+      { title: "Board HTTPS: no certificate", fields: { kind: "board_tls" } });
   }
   record(root, { at, ok: false, error, alerted: project || null });
   return { done: true, result: { error } };

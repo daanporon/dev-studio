@@ -357,6 +357,22 @@ describe("Elsewhere and try it", () => {
     } finally { rmSync(w.d, { recursive: true, force: true }); }
   });
 
+  test("with two repos, the other repo's PR with a squad PR's number counts as someone else's", () => {
+    const APP2 = "acme/shop";
+    const w = world((s, add) => {
+      insert(s, "config", { project: ELS, file: "github", key: "repo:path:/x/shop", value: APP2, observed_at: T });
+      insert(s, "observed_github", { repo: APP2, default_branch: "main", merges_from: MON - 4 * DAY, merges_until: T, merges_ok_at: T, observed_at: T });
+      insert(s, "squads", { project: ELS, topic: "sq", repo: "path:/x/app", status: "running", doc: {}, observed_at: T, updated_at: T });
+      insert(s, "units", { project: ELS, squad: "sq", slug: "u1", ord: 0, status: "done", pr: "16", observed_at: T, updated_at: T });
+      add(16, "feat(core): squad thing", "ann", MON + H);
+      add(16, "feat(core): colleague thing", "bob", MON + H, { repo: APP2 });
+    });
+    try {
+      const got = Object.fromEntries(w.json().elsewhere.map((e: { repo: string; repo_total: unknown }) => [e.repo, e.repo_total]));
+      expect(got).toEqual({ [REPO]: { all: 1, squads: 1, others: 0 }, [APP2]: { all: 1, squads: 0, others: 1 } });
+    } finally { rmSync(w.d, { recursive: true, force: true }); }
+  });
+
   test("a never-read record says `incomplete:`, lists no groups and gives no repo total", () => {
     const w = world((_s, add) => add(1, "feat(a): x", "ann", MON + H), { merges_from: null, merges_until: null });
     try {

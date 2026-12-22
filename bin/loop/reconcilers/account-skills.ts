@@ -65,7 +65,7 @@ export function accountSkills(ctx: TickCtx): Action[] {
     const name = r.label && r.label !== r.account ? `${r.label} (${r.account})` : r.account;
     const on = r.host ? ` on host ${r.host}` : "", where = r.host ? `on host ${r.host}` : "on the host";
     const episode = `skills|${r.name}|${started}`;
-    out.push(...alertAction(store, { project, squad: null, key, episode, idEpisode: episode,
+    out.push(...alertAction(store, { project, squad: null, key, episode, idEpisode: episode, card: "account_skills",
       text: `Claude account ${name}${on} cannot load the role skills: ${reason}. A role started on it stalls (no ce-code-review, no review receipt). Repair: run ${REPAIR} ${where}.`,
       option: `done — I ran ${REPAIR}${on}`, why: `run ${REPAIR} ${where}; install-skills.sh --check names the broken path` }));
   }

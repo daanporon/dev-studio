@@ -11,6 +11,7 @@ import { afkSpell, heldUnits } from "../loop/squad/afk.ts";
 import { now, openReadOnly, type Row, type Store } from "../loop/core/store.ts";
 import { parse } from "../loop/core/cli.ts";
 import { limitInt, limitLine } from "../loop/settings/limits.ts";
+import { prUrl } from "../loop/settings/projects.ts";
 import { parseWatchFolders } from "../loop/squad/watch-folders-config.ts";
 import { debriefOn } from "../loop/squad/archive-debrief.ts";
 import { entryOf, pending } from "../loop/messages/questions.ts";
@@ -430,12 +431,24 @@ export function projectRepos(s: Store, label: string): string[] {
   } catch { return []; }
 }
 
-/** Is this PR one of the project's squads'? By (repo, pr): an observed PR with a unit, or a PR a unit names. */
+/**
+ * Is this PR one of the project's squads'? By (repo, pr), never the number alone: an observed PR with a unit, or a PR a
+ * unit names (a URL names its repo, a bare number is in its squad's repo, as the GitHub observer reads it). A repo
+ * that is not known is the project's only one; with more repos the PR counts as nobody's, so no change is lost.
+ */
 export function squadPrTest(s: Store, label: string): (repo: string, pr: number) => boolean {
-  const squad = new Set<string>(), squadNums = new Set<number>();
-  for (const r of s.db.query("SELECT repo, pr FROM observed_prs WHERE project = ? AND pr IS NOT NULL AND unit IS NOT NULL AND unit != ''").all(label) as Row[]) { squad.add(`${r.repo}#${r.pr}`); squadNums.add(Number(r.pr)); }
-  for (const r of s.db.query("SELECT pr FROM units WHERE project = ? AND pr IS NOT NULL AND pr != ''").all(label) as Row[]) { const m = /(\d+)\s*$/.exec(String(r.pr)); if (m) squadNums.add(Number(m[1])); }
-  return (repo, pr) => squad.has(`${repo}#${pr}`) || squadNums.has(pr);
+  const repos = projectRepos(s, label), only = repos.length === 1 ? repos[0] : null;
+  const squad = new Set<string>();
+  const add = (repo: unknown, pr: number) => { const r = String(repo || only || ""); if (r && pr) squad.add(`${r}#${pr}`.toLowerCase()); };
+  for (const r of s.db.query("SELECT repo, pr FROM observed_prs WHERE project = ? AND pr IS NOT NULL AND unit IS NOT NULL AND unit != ''").all(label) as Row[]) add(r.repo, Number(r.pr));
+  for (const r of s.db.query(`SELECT u.pr, c.value AS repo FROM units u
+      LEFT JOIN squads q ON q.project = u.project AND q.topic = u.squad
+      LEFT JOIN config c ON c.project = u.project AND c.file = 'github' AND c.key = 'repo:' || q.repo
+      WHERE u.project = ? AND u.pr IS NOT NULL AND u.pr != ''`).all(label) as Row[]) {
+    const url = prUrl(String(r.pr));
+    add(url?.nwo ?? r.repo, url?.n ?? Number(/(\d+)\/?\s*$/.exec(String(r.pr))?.[1] ?? 0));
+  }
+  return (repo, pr) => squad.has(`${repo}#${pr}`.toLowerCase());
 }
 
 // Known limit: the carry-over is the record's end when the brief was requested. If the Studio runs

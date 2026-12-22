@@ -1190,7 +1190,7 @@ describe("the Studio out of credits (U8, U10)", () => {
     worker(s, STUDIO, "idle", { tail: screen("weekly-notice.txt") });
     await loop.tick(T); await loop.tick(T + 60);
     expect(kinds(got)).toEqual(["alert"]);
-    expect([got[0].subject, (got[0].payload as Row).kind]).toEqual(["studio.limit", "out_of_credits"]);
+    expect([got[0].subject, (got[0].payload as Row).card]).toEqual(["studio.limit", "studio_limited"]);
     expect(String((got[0].payload as Row).text)).toStartWith("Studio is out of credits on claude/");
     expect(listed(s)[0]).toMatchObject({ wt: STUDIO, who: "studio", topic: "" });
   });

@@ -92,7 +92,7 @@ function card(ctx: TickCtx, sq: Row, step: Step): Action[] {
   // The squad closed with the step still open (its Lead's worktree went some other way): settle it first.
   if (s.state === "open") { save(store, sq, now, "lead-gone", { why: "the squad closed before the step settled" }); s = stepOf(store, sq)!; }
   const final = finalDebrief(parseJson(sq.doc), unitsOf(store, project, topic), s);
-  const out = alertAction(store, { project, squad: null, key: `debrief-${topic}`, episode: String(sq.want_at), title: `Debrief: ${topic}`,
+  const out = alertAction(store, { project, squad: null, key: `debrief-${topic}`, episode: String(sq.want_at), title: `Debrief: ${topic}`, card: "debrief",
     text: `${final.first} — ${provenance(final)}.`, option: "Mark read",
     why: s.state === "written" ? "the Lead wrote the final debrief at archive" : `the Lead did not write it at archive (${s.state}${s.why ? `: ${s.why}` : ""})` });
   save(store, sq, now, s.state, { carded_at: now });

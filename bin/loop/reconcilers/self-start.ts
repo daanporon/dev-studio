@@ -4,7 +4,7 @@
 // still approved (the take-back of the press failed) gets a `plan-revoke` request, one open at a time, until it is not.
 import type { Reconciler } from "../core/plugins.ts";
 import type { Store } from "../core/store.ts";
-import { selfStartCards, STOP_WHY, stoppedButApproved } from "../squad/self-start.ts";
+import { selfStartCards, STARTED_CARD, STOP_WHY, STOPPED_CARD, stoppedButApproved } from "../squad/self-start.ts";
 import { alertAction } from "./alerts.ts";
 
 const asked = (s: Store, project: string, squad: string, plan: string): boolean =>
@@ -17,7 +17,7 @@ const selfStart: Reconciler = {
       if (!asked(store, project, squad, plan)) store.request("plan-revoke", { plan, why: STOP_WHY }, { project, squad, by: "loop:self-start" });
     return selfStartCards(store, project).flatMap(({ d, card: c }) =>
       alertAction(store, { project, squad: null, key: `self-start.${d.id}`, episode: `${c.card}: ${c.stage}`, title: c.title, text: c.text, option: "", why: c.why,
-        card: c.card, fields: { self_start: d.id, stage: c.stage, options: c.options, acts_on_answer: true } }));
+        card: c.card === STARTED_CARD ? STARTED_CARD : STOPPED_CARD, fields: { self_start: d.id, stage: c.stage, options: c.options, acts_on_answer: true } }));
   },
 };
 export default selfStart;

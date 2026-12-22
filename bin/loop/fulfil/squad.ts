@@ -334,7 +334,7 @@ const squad: Fulfiller & { scope: "host" } = {
     const r = rowOf(x, a);
     if (r) x.store.fact("wish_given_up", [{ table: "squads", key: { id: r.id }, set: { want_result: `failed: ${why}`, updated_at: x.now } }],
       { project: String(r.project), squad: String(r.topic), payload: { subject: "squad", id: r.id, want: r.want, error: why } });
-    await alert(x.store, a.project, a.subject, a.episode, `The loop could not make the ${String(r?.want ?? "?")} squad ${a.squad}: ${why}`, { title: "Lifecycle failed" });
+    await alert(x.store, a.project, a.subject, a.episode, `The loop could not make the ${String(r?.want ?? "?")} squad ${a.squad}: ${why}`, { title: "Lifecycle failed", fields: { kind: "lifecycle_failed" } });
   },
 };
 export default squad;

@@ -193,6 +193,8 @@ test("Stop it: queued Builders are dropped and never start; the approval is gone
   const f = await started();
   await stopped(f);
   expect(f.approved()).toEqual([]);
+  // Taken back by the press itself, not by the retry of a failed one.
+  expect(f.s.db.query("SELECT count(*) AS n FROM requests WHERE kind = 'plan-revoke'").get()).toEqual({ n: 0 });
   for (const at of [T + 200, T + 4000]) {
     await f.tick(at);
     expect(f.builders().map((b) => b.want)).toEqual(["gone", "gone"]);

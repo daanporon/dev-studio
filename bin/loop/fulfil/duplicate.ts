@@ -29,7 +29,7 @@ type P = ActionPayload<"duplicate">;
 async function card(store: Store, a: Action, p: Required<Pick<P, "wt" | "handle">>, why: string) {
   return alert(store, a.project, a.subject, CARD,
     `${p.handle} is a second live session of the member's agent in ${p.wt}, a member worktree of ${a.squad} — ${why}. Close it if nothing in it is needed.`,
-    { title: `Duplicate agent: ${a.squad}`, fields: { kind: DUPLICATE_KIND, handle: p.handle, wt: p.wt } });
+    { title: `Duplicate agent: ${a.squad}`, fields: { kind: DUPLICATE_KIND, squad: a.squad, handle: p.handle, wt: p.wt } });
 }
 
 // The session a pause recorded for this worktree's member. Resume drops the acknowledgement and moves
