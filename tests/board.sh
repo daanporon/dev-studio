@@ -1126,7 +1126,7 @@ hasre "text: escalated unit line shows hard↑·opus" "$TT" '⟳ u2 +hard↑·op
 has "text: untagged done line"                   "$TT" '✓ u4'
 hasre "text: untagged unit with Builder shows hard?·opus" "$TT" '✓ u4 +hard\?·opus'
 hasre "text: untagged unit without Builder shows hard?" "$TT" '○ u5 +hard\?'
-has "text: untagged planned line"                "$TT" '(planned — no builder yet)'
+has "text: an untagged ready line shows its place in the queue" "$TT" '(waiting for a Builder seat, 1st in line)'
 eq "web board: untagged tier hover explains read-as-hard" "$(grep -cF 'no tier recorded — read as hard' "$ROOT/web/board.html")" "1"
 rm -f "$SD/tier-sq.json"
 
