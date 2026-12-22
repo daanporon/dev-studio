@@ -54,15 +54,15 @@ export function selfStartRig(o: { setting?: "on" | "off" | null; autonomy?: stri
   const log = join(root, "backend.log"), stub = join(root, "backend.sh");
   writeFileSync(stub, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${log}"\ncase "$1" in current) echo wt_me ;; esac\n`); chmodSync(stub, 0o755);
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(DS_|ORCA_|CLAUDE_PROJECT_DIR|BACKEND)/.test(k)));
-  const run = (cmd: string[], member = "", at = T) => {
-    const r = Bun.spawnSync(cmd, { cwd: root, env: { ...clean, PWD: root, TZ: "UTC", DS_STATE_ROOT: root, DS_NOW: String(at), BACKEND: stub, ORCH: stub, ...(member ? { DS_MEMBER: `${P}/${SQ}/${member}` } : {}) } });
+  const run = (cmd: string[], member = "", at = T, env: Record<string, string> = {}) => {
+    const r = Bun.spawnSync(cmd, { cwd: root, env: { ...clean, PWD: root, TZ: "UTC", DS_STATE_ROOT: root, DS_NOW: String(at), BACKEND: stub, ORCH: stub, ...(member ? { DS_MEMBER: `${P}/${SQ}/${member}` } : {}), ...env } });
     return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString().trim() };
   };
   const role = (script: string) => join(ROOT, "bin", "role", script);
   const ss = (args: string[], member = "", at = T) => run([role("squad-state.sh"), state, ...args], member, at);
-  const approval = (extra: string[], o2: { member?: string; id?: string; doc?: string; at?: number } = {}) => run([role("ask-operator.sh"), state, o2.id ?? "plan-note", "thinker", "true",
+  const approval = (extra: string[], o2: { member?: string; id?: string; doc?: string; at?: number; env?: Record<string, string> } = {}) => run([role("ask-operator.sh"), state, o2.id ?? "plan-note", "thinker", "true",
     "--title", "Approve the note plan?", "--question", "Approve?", "--option", "approved", "builds", "--option", "changes", "revise",
-    "--recommend", "approved", "--why", "small", "--doc", o2.doc ?? plan, ...extra], o2.member ?? "thinker", o2.at ?? T);
+    "--recommend", "approved", "--why", "small", "--doc", o2.doc ?? plan, ...extra], o2.member ?? "thinker", o2.at ?? T, o2.env);
 
   const act = new LoopActuator({ orca: new FakeBackend(), fulfillers });
   const loop = new Loop(s, { observers: [], reconcilers: [picker, dependencyWaits, ready, requests, selfStart, alerts, ...fulfillers] as never }, act, { projects: () => [P] });
@@ -78,14 +78,14 @@ export function selfStartRig(o: { setting?: "on" | "off" | null; autonomy?: stri
 
   return {
     root, s, plan, state, run, ss, cards, conf, approval,
-    ds: (args: string[], member = "") => run([join(ROOT, "bin", "ds"), ...args], member),
+    ds: (args: string[], member = "", env: Record<string, string> = {}) => run([join(ROOT, "bin", "ds"), ...args], member, T, env),
     /** A question of the squad, answered through `via` (null leaves it open). */
     pick: (id: string, via: questions.Via | null = "board", entry: Row = {}) => {
       questions.open(s, P, SQ, { id, asker: "thinker", title: "Where does the note go?", question: "Where?", blocking: true, ...entry });
       if (via) questions.answer(s, P, SQ, id, "on the page", via);
     },
     /** The Thinker's self-start call on `direction`. */
-    start: (direction = "q-dir", o2: { member?: string; id?: string; doc?: string } = {}) => approval(["--self-start", LINE, "--direction", direction], o2),
+    start: (direction = "q-dir", o2: { member?: string; id?: string; doc?: string; env?: Record<string, string> } = {}) => approval(["--self-start", LINE, "--direction", direction], o2),
     handoff: () => run([role("approve-handoff.sh"), state, plan, LEAD], "thinker"),
     sent: () => { try { return readFileSync(log, "utf8"); } catch { return ""; } },
     /** The Lead registers the plan. */

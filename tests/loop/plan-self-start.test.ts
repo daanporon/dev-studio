@@ -88,6 +88,13 @@ test("the setting is off as shipped, and off by name: the same call asks the ope
   }
 });
 
+test("the setting has no environment override: a Thinker's own shell cannot switch it on", () => {
+  const f = rig({ setting: "off" }), env = { DS_LIMIT_PLAN_SELF_START: "on" };
+  f.pick("q-dir");
+  expect(f.ds(["config", "get", "shop", "limits.conf", "plan_self_start"], "thinker", env).out).not.toMatch(/\bon\b/);
+  asked(f, f.start("q-dir", { env }), "plan_self_start is off for shop");
+});
+
 const FOUR = [1, 2, 3, 4].map((n) => `U${n} — Step ${n} — deps: none — Tier: standard`);
 test("a plan that is not small, plain and new is not started", () => {
   const plans: [PlanParts, string][] = [

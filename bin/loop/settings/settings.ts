@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { limitValueProblem, SHIP_MODES } from "../../lib/operator.ts";
 import { backendChangeProblem } from "../../backend/backend-change.ts";
 import { confRows, confText } from "../db/import-config.ts";
-import { limitEnv, SELF_START_SETTING } from "./limits.ts";
+import { limitEnv, limitFromEnv, SELF_START_SETTING } from "./limits.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { FOCUS_KEY, focusProblem, NO_FOCUS } from "../squad/focus.ts";
 import { retireLinearWatch } from "../squad/ticket-watch-config.ts";
@@ -92,7 +92,7 @@ export function get(store: Store | null, project: string, file: string, key: str
       const h = hostLine(store?.db ?? null, SELF, key, limitEnv(key), join(conv(o), "limits.conf"));
       return { project, file: f, key, value: h.value, source: h.source, ...(h.source === "env" ? { env: h.env } : {}) };
     }
-    const env = limitEnv(key), ev = process.env[env];
+    const env = limitEnv(key), ev = limitFromEnv(key);
     if (ev) return { project, file: f, key, value: ev, source: "env", env };
   }
   const row = rowOf(store, project, f, key);
