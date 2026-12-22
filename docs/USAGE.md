@@ -1638,6 +1638,24 @@ On the board, open the squad and use the ⋯ next to an approved plan in its **P
 pauses, asks a short why (the Lead is told it), and has a box to leave started Builders
 running (`--keep-started`). It files one request; the loop runs the command above.
 
+## Ask if everything is OK
+
+Ask the Studio in any words (in its terminal or chat, on the Questions page, or with the robot's **Is everything OK?**
+button). It answers with a verdict first, then only what applies:
+
+| Part | What is in it |
+| --- | --- |
+| Verdict | `yes`: nothing is stalled and work moves. `mostly`: something is stalled, or an agent waits at its prompt, while something else moves. `no`: something is stalled and nothing moves, or the loop or Orca is not answering. `nothing is moving`: all work is on hold or queued. `nothing is running`. |
+| Stalled | Since when, why and the next step |
+| Waits for you | Your open questions, plans to approve, squads to close |
+| On hold | What is paused or held, and why |
+| Moving, Waiting | One line per squad; queued units with what they wait for |
+
+Stalled is what the board marks stuck, a squad whose Lead does not respond, and two cases with no sign of work for 60
+minutes: a building or open-PR unit, and a squad with no unit in flight or queued that asks nothing. The machine is
+mentioned only when load, memory or disk is high, or units wait for the host. There is one report per project; nothing
+checks on a schedule. The facts come from `bin/ds status-input <label> [--json]`, which only reads.
+
 ## Ask an agent
 
 Ask a running squad member a question without opening its chat, and read the answer later. A question is a row in
