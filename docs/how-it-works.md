@@ -64,6 +64,23 @@ exists with no commits of its own moves up to that base; one with its own commit
 that already exists is reused as it is. A Builder retrying a unit whose branch it pushed starts from that
 branch. The `worktree_created` event records the base each new worktree used and why.
 
+**When main is red.** Every five minutes the loop reads the finished runs on the default branch of each repo
+your squads work in: runs from a push and from a schedule, not ones started by hand. A workflow that passed
+before and then fails twice in a row, or whose newest run failed and stayed the newest for 45 minutes, puts
+one card under **Needs you**, with the run and the first bad commit. A workflow the loop never saw pass gets
+no card. The card has three answers:
+
+- **Start a fix** starts one squad with the workflow, the run and the first bad commit in its brief.
+- **Someone else has it** (**Dismiss** does the same) drops the card. If that workflow is still red 24 hours
+  later, the card comes back once; answer it the same way and it stays away until main was green.
+- **Ignore until green** drops the card and brings no reminder until the workflow passes again.
+
+The card goes away by itself when the newest finished run passes, and a later break brings a new one. While
+main is red, each running Lead whose squad works in that repo, in any project, gets one message: do not ask
+the operator about it and do not start a fix. The squad that fixes it does not get that message. The loop
+never starts a fix without your answer and never reverts a commit on main. With several projects on one
+repo, the card is on the first of them by name.
+
 **A running Lead, Thinker or Studio stays on the current rules.** Its tick (`watch.sh`) fetches the default
 branch, at most once every ten minutes per repo, and fast-forwards the role's own worktree. When the repo's
 rules changed (an `AGENTS.md` or `CLAUDE.md`, or a file under `.claude/skills`, `.claude/rules` or
