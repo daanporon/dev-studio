@@ -5,14 +5,16 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildBoard } from "../../bin/board/board-data.ts";
+import { readyUnits } from "../../bin/commands/units.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { projection } from "../../bin/loop/pause/pause.ts";
 import dependencyWaits from "../../bin/loop/reconcilers/dependency-waits.ts";
 import { resumePrompt } from "../../bin/loop/reconcilers/pause-resume.ts";
-import { depsDone, extDepCards } from "../../bin/loop/reconcilers/ready.ts";
+import { depsDone, extDepCards, ready, readyLine } from "../../bin/loop/reconcilers/ready.ts";
 import { restUnits } from "../../bin/loop/squad/at-rest.ts";
 import { extProblem, parseExtRef } from "../../bin/loop/squad/ext-ref.ts";
+import { queuedWhy } from "../../bin/loop/squad/queued-builder.ts";
 import { HEALTH_KIND, mainInterval, mainState, READ_KIND } from "../../bin/loop/squad/main-wait.ts";
 import { MIN, mainRedFixture, run, T } from "./main-red-fixture.ts";
 import { fixture } from "./pause-fixture.ts";
@@ -23,10 +25,10 @@ const DAY = 24 * 60 * MIN;
 
 type Spell = { stage?: string };
 /** What the loop read of the repo's workflows at `at`: one row per workflow, `seen` false for one that was never green. */
-function reads(s: Store, at: number, workflows: Record<string, { ok: boolean; seen?: boolean; spell?: Spell }>) {
-  s.upsert("episodes", { project: "", subject: REPO, kind: READ_KIND }, { count: 0, source: "loop", observed_at: at });
+function reads(s: Store, at: number, workflows: Record<string, { ok: boolean; seen?: boolean; spell?: Spell }>, repo = REPO) {
+  s.upsert("episodes", { project: "", subject: repo, kind: READ_KIND }, { count: 0, source: "loop", observed_at: at });
   for (const [id, w] of Object.entries(workflows))
-    s.upsert("episodes", { project: "", subject: `${REPO}|${id}`, kind: HEALTH_KIND }, { count: 0, source: "loop", observed_at: at,
+    s.upsert("episodes", { project: "", subject: `${repo}|${id}`, kind: HEALTH_KIND }, { count: 0, source: "loop", observed_at: at,
       result: JSON.stringify({ name: id, branch: "main", seen: w.seen ?? true, last: { id: 1, sha: "c0ffee", at, ok: w.ok },
         spell: w.ok ? null : { run: 1, sha: "c0ffee", at, twice: false, project: null, ...w.spell } }) });
 }
@@ -140,6 +142,30 @@ test("a planned unit starts only on a green reading from after its wait began", 
   f.waits(); expect(f.deps()).toEqual([]);
 });
 
+test("a planned unit gets its Builder, and keeps a queued one, only on a green reading from after its wait began", () => {
+  const f = waiting(9), key = { project: "p", squad: "one", slug: "task" };
+  f.store.upsert("units", key, { status: "planned", builder_wt: null });
+  f.store.upsert("members", f.target, { status: "gone", want: null, wt: null });
+  const line = () => readyLine(f.store, "p", f.now()).map((u) => u.slug);
+  const wished = () => f.store.db.query("SELECT * FROM members WHERE role = 'builder' AND want = 'running' AND status = 'wanted'").all() as Row[];
+  green(f.store, 9); ready(f.ctx());
+  expect(line()).toEqual([]); expect(wished()).toHaveLength(0);
+  green(f.store, 10); ready(f.ctx());
+  expect(line()).toEqual(["task"]); expect(wished()).toHaveLength(1);
+  expect(queuedWhy(f.store, wished()[0], true, f.now())).toBeNull();
+  green(f.store, 9);
+  expect(queuedWhy(f.store, wished()[0], true, f.now())).toBe("not ready");
+});
+
+test("only the runs of the repo a unit waits on count", () => {
+  const f = waiting(5);
+  green(f.store, 10);
+  for (const other of ["acme/app2", "acme/lib"]) reads(f.store, 10, { tests: { ok: false } }, other);
+  expect(mainState(f.store, REPO, 5)).toBe("green");
+  expect(mainState(f.store, "acme/app2", 5)).toBe("red");
+  expect(mainState(f.store, "acme/lib", 5)).toBe("red");
+});
+
 test("a main the loop has not read for three intervals gets the cannot-read card, one it reads does not", () => {
   const f = waiting(T), old = T + 3 * mainInterval();
   red(f.store, T);
@@ -198,10 +224,33 @@ test("wait-on main is stored as the main of the squad's repo, with when the wait
   const f = stateFile(), from = Math.floor(Date.now() / 1000);
   expect(f.cmd("wait-on", "task", "main", "--why", "red checks")).toMatchObject({ code: 0 });
   expect(f.unit()).toMatchObject({ ext_deps: [MAIN], wait_on: { [MAIN]: "red checks" } });
-  expect((f.unit().main_since as Row)[MAIN]).toBeGreaterThanOrEqual(from);
+  expect(Number((f.unit().main_since as Row | undefined)?.[MAIN] ?? 0)).toBeGreaterThanOrEqual(from);
   expect(f.cmd("wait-off", "task", "main")).toMatchObject({ code: 0 });
   expect(f.unit().ext_deps ?? []).toEqual([]);
   expect(f.unit().main_since).toBeUndefined();
+});
+
+test("a later write or a repeated wait-on leaves when the wait began as it was", () => {
+  const f = stateFile({ units: [{ slug: "task", status: "dispatched", ext_deps: [MAIN], main_since: { [MAIN]: 5 } }] });
+  expect(f.cmd("set-unit-tier", "task", "hard")).toMatchObject({ code: 0 });
+  expect(f.cmd("wait-on", "task", "main", "--why", "red checks")).toMatchObject({ code: 0 });
+  expect(f.unit()).toMatchObject({ tier: "hard", main_since: { [MAIN]: 5 } });
+});
+
+test("ext-deps-status, ready-units and ds units hold a unit until a green reading from after its wait began", () => {
+  const f = stateFile({ units: [{ slug: "task", status: "planned", ext_deps: [MAIN], main_since: { [MAIN]: 100 } }] });
+  const says = () => [f.cmd("ext-deps-status", "task").out.trim(), f.cmd("ready-units").out.trim(), readyUnits(f.s, "p", [f.unit()], [], "one").join()];
+  red(f.s, 101); expect(says()).toEqual([`${MAIN}\tred`, "", ""]);
+  green(f.s, 100); expect(says()).toEqual([`${MAIN}\tnot read yet`, "", ""]);
+  green(f.s, 101); expect(says()).toEqual([`${MAIN}\tgreen`, "task", "task"]);
+});
+
+test("a plan with a unit that waits on main can be handed to the Lead", () => {
+  const f = stateFile({ units: [] }), plan = join(f.root, "p", "squads", "plan.md");
+  writeFileSync(plan, "U1 — Needs a green main — deps: none — ext-deps: main — Tier: standard\n");
+  const p = Bun.spawnSync([join(import.meta.dir, "../../bin/role/approve-handoff.sh"), f.file, plan, "local::/lead"], { env: { ...process.env, DS_STATE_ROOT: f.root, ORCH: "true" } });
+  expect(p.stderr.toString()).not.toContain("does not know this squad's GitHub repo");
+  expect(p.exitCode).toBe(0);
 });
 
 test("another repo's main is named in full, and a squad whose repo is not known is told to name it", () => {

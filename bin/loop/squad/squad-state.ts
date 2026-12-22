@@ -238,7 +238,7 @@ function cliPlanPath(p: string): string {
 // (ext-ref.ts); returns the ref as it is stored, so a PR's or ticket's URL and its short form are one. A bare ticket id is
 // the project's own service's, a bare `main` the squad's own repo's.
 function needExtRef(r: string, b: Backend, file: string): string {
-  const main = r.trim() === "main", x = main ? parseExtRef("main", "", squadRepo(b, b.load())) : parseExtRef(r, bareTicketService(b, file));
+  const main = r.trim() === "main", x = main ? parseExtRef("main", "", squadRepo(b, b.load(), file)) : parseExtRef(r, bareTicketService(b, file));
   if (!x && main) die(2, `squad-state: ${NO_REPO}`);
   return x ? x.text : die(2, `squad-state: invalid ext dep '${r}' (want ${EXT_REF_FORMS})`);
 }
@@ -362,9 +362,12 @@ const unitsOf = (doc: Doc): J[] => arr(doc.units);
 const firstUnit = (units: J[], slug: J) => units.find((u) => u?.slug === slug) ?? null;
 
 // The `<owner>/<repo>` of the squad's repo as the loop resolved it, or "" when it did not (or there is no loop).
-function squadRepo(b: Backend, doc: Doc): string {
-  if (!(b instanceof StoreBackend)) return "";
-  const { store, project, topic } = b;
+// `paths` name the project of a state file outside the state root, as bareTicketService takes them (approve-handoff's dry run).
+function squadRepo(b: Backend, doc: Doc, ...paths: string[]): string {
+  const project = b instanceof StoreBackend ? b.project : paths.filter(Boolean).map(projectOf).find((p) => p !== null);
+  const store = b instanceof StoreBackend ? b.store : project && existsSync(dbPath()) ? open() : null;
+  if (!store || !project) return "";
+  const topic = b instanceof StoreBackend ? b.topic : String(doc.topic ?? "");
   const repo = (store.get("squads", { project, topic })?.repo as string | undefined) || (typeof doc.repo === "string" ? doc.repo : "");
   return repo ? (store.get("config", { project, file: "github", key: `repo:${repo}` })?.value as string) || "" : "";
 }
@@ -909,7 +912,7 @@ function main(argv: string[]): void {
       try { if (!statSync(planPath).isFile()) throw new Error(); planText = readFileSync(planPath, "utf8"); } catch { return die(1, `squad-state: register-plan: cannot read plan '${a[0]}'`); }
       let reopened: Reopen = { kind: "none" };
       const ticketFor = ticketProject(b, file, planPath);
-      const res = set((d) => { const r = registerPlan(d, planText, planPath, ticketFor, bareTicketService(b, file, planPath), squadRepo(b, d)); reopened = reopenDone(d); return r; });
+      const res = set((d) => { const r = registerPlan(d, planText, planPath, ticketFor, bareTicketService(b, file, planPath), squadRepo(b, d, file, planPath)); reopened = reopenDone(d); return r; });
       for (const n of res.notes) warn(`squad-state: ${n}`);
       reopenNote(reopened);
       // U46: a ref to a squad or unit that does not exist is reported, not refused; the unit waits and the loop raises one card.
