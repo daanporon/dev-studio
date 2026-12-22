@@ -9,6 +9,7 @@ import { appendFileSync, closeSync, copyFileSync, mkdirSync, openSync, readdirSy
 import { basename, join, resolve } from "node:path";
 import { constants as osConstants } from "node:os";
 import { ROOT, dsLabel, writeErr, writeOut } from "../lib/shared";
+import { appendReview, reviewRecord } from "../lib/review-findings";
 import {
   alt, awkFields, chompAll, childEnv, each, exists, flat, get, git, gitOut, gitTry, globRe, isDir, isExec, isFile, isLink,
   jtype, limit, limitSrc, museResolve, newer, now, onPath, out, owned, parseStream, path, probeRead, rawOut, readSep,
@@ -699,6 +700,14 @@ export async function main(argv: string[]): Promise<number> {
         return each(alt(() => path(s.values, 0, "reviewers"), [])).map((x) => typeof x === "string" ? x : JSON.stringify(x)).join(",");
       } catch { return ""; }
     };
+    /** Keep what a proven report found (<git-dir>/ds-review-findings) before the pointer to its run folder goes.
+     *  A failed write costs the record, never the receipt. */
+    const keepFindings = (g: string): void => {
+      const t = readText(rev.out);
+      if (!g || !rev.sha || !rev.foundRunDir || t === null) return;
+      try { appendReview(g, reviewRecord(parseStream(t).values[0], basename(rev.foundRunDir), rev.sha, now())); }
+      catch (e) { writeErrLine(`review-unit: warning: could not keep the review's findings: ${(e as Error).message}`); }
+    };
     /** The receipt pair for a proven report (ds-review-base always, ds-review on a clean tree). */
     /** U250: a receipt whose proof worked a field out from the run folder says which, after proof=1. */
     const repTail = (): string => (rev.repaired?.length ? `\trepaired=${rev.repaired.join(",")}` : "");
@@ -750,6 +759,7 @@ export async function main(argv: string[]): Promise<number> {
             if (splitFindings()) {
               const count = findingsCount();
               const g = gitOut("rev-parse", "--git-dir");
+              keepFindings(g);
               stampBase(count, g);
               stamp(count, g);
               if (stamped) {
@@ -1337,6 +1347,7 @@ export async function main(argv: string[]): Promise<number> {
         // A usable report exists for this HEAD: remember it as the delta base, receipt or not.
         const count = findingsCount();
         const g = gitOut("rev-parse", "--git-dir");
+        keepFindings(g);
         stampBase(count, g);
         if (clean) stamp(count, g);
         else if (rev.sha) {
