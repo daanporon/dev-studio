@@ -787,6 +787,22 @@ const loginPopup = (state: "waiting_login" | "done"): Open => async (p) => {
   await reload(p);
   return (await openSection("Accounts")(p)) && (await click(p, "#settings .acct-relogin")) && (await shown(p, state === "done" ? ".login-dlg .login-close" : ".login-dlg .login-open"));
 };
+// The window of a `login ended` card, whose account can log in: Log in again in its foot, beside Dismiss and Send.
+const loginCardWindow: Open = async (p) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+    if (!j) return;
+    j.project ||= "fixture";
+    j.account_kinds = [{ agent: "claude", flow: "paste" }];
+    j.accounts = [{ agent: "claude", account: "work", label: "a-very-long-account-name@example.com", tag: "ds only", plan: "Max", disabled: false, session_pct: 20, weekly_pct: 2, users: [], hosts: ["main"], login: { since: 1 } }];
+    const title = "a-very-long-account-name@example.com: login ended";
+    j.needs_you.unshift({ squad: "_studio", label: j.project, kind: "studio", id: "login-1", card_squad: null, card: "login_ended", login: { agent: "claude", account: "work" }, title, titled: true, text: title,
+      choices: [{ label: "Logged in" }, { label: "Switch it off" }], options: ["Logged in", "Switch it off"], act: null, age_min: 3, about: null, from: null, why: null });
+    await r.fulfill({ response: res, json: j }).catch(() => {});
+  });
+  await reload(p);
+  return (await click(p, ".qnote")) && (await shown(p, ".modal .qfoot .acct-relogin"));
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -1231,6 +1247,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "add-account", strict: true, open: async (p) => (await openSection("Accounts")(p)) && (await click(p, "#settings .acct-add")) },
   { name: "login-link", strict: true, open: loginPopup("waiting_login") },
   { name: "login-done", strict: true, open: loginPopup("done") },
+  { name: "login-ended-card", strict: true, open: loginCardWindow },
   // The "While you were away" list: the fixture has no spell, so board.json gets one here.
   { name: "away", strict: true, open: async (p) => {
     await p.route("**/board.json*", async (route) => {
