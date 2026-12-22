@@ -1,8 +1,8 @@
 // board-account-relogin.test.ts — way-relogin-board U2: Log in again on the board's account rows. The board is built
 // from fixture state (a loop.db with one login-ended account, one healthy one and a disabled login-ended one) and
 // mounted: only the ended rows have the button, in the Accounts section and in Settings → Accounts; pressing it
-// posts the relogin and scrolls to its progress block, which says "logging in again" and ends "logged in again" or
-// with its failure. The real route refuses what cannot be logged in again and files the rest.
+// posts the relogin and opens the login popup, which walks through every state of it; a login the popup is not
+// showing is one line above the list, and Continue opens it again. The real route refuses what cannot be logged in again and files the rest.
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,20 +42,29 @@ const withButton = (rows: any[]) => rows.filter((r) => r.querySelector(".acct-re
 const openAdd = (over: Record<string, unknown> = {}) => ({ id: 9, agent: "claude", name: "ended", relogin: true, label: "ended@example.test", project: "fx", state: "waiting_login",
   queued: false, flow: "paste", host: null, url: "https://example.test/login", device_code: null, why: null, line: null, text: null, error: null, ...over });
 
-async function page(b: any, hash = "") {
-  const r = await mount(b, false, { "api/limits": { limits: [], groups: [] } });
-  const w = r.window, doc = w.document, posts: [string, any][] = [], scrolled: string[] = [];
-  w.HTMLElement.prototype.scrollIntoView = function () { scrolled.push((this as any).getAttribute("data-request") ?? ""); };
+async function page(b: any, hash = "", before?: (w: any) => void, reply: (path: string) => any = () => ({ status: 202, body: { ok: true, id: 9 } })) {
+  const r = await mount(b, false, { "api/limits": { limits: [], groups: [] } }, before);
+  const w = r.window, doc = w.document, posts: [string, any][] = [];
   w.fetch = async (url: string, init?: any) => {
     if (!init?.body) return { ok: true, status: 200, json: async () => (String(url).startsWith("board.json") ? JSON.parse(JSON.stringify(b)) : { limits: [], groups: [] }), text: async () => "{}" };
     posts.push([String(url), JSON.parse(init.body)]);
-    return { ok: true, status: 200, json: async () => ({ ok: true, id: 9 }), text: async () => "{}" };
+    const x = reply(String(url));
+    return { ok: x.status < 400, status: x.status, json: async () => x.body, text: async () => JSON.stringify(x.body) };
   };
   const refresh = async () => { for (const s of w.__streams) s.onmessage?.({ data: '{"kind":"zz"}' }); await wait(800); };
   const accounts = async () => { const d = doc.getElementById("accounts") as any; d.open = true; d.dispatchEvent(new w.Event("toggle")); await wait(); return d; };
   if (hash) { w.location.hash = hash; for (let k = 0; k < 80 && !doc.querySelector(".acct-pane"); k++) await wait(25); }
   const click = async (el: any) => { el.dispatchEvent(new w.MouseEvent("click", { bubbles: true })); await wait(); };
-  return { r, w, doc, posts, scrolled, refresh, accounts, click };
+  const $ = (sel: string) => doc.querySelector(sel) as any;
+  const all = (sel: string) => [...doc.querySelectorAll(sel)] as any[];
+  const body = () => $(".login-dlg .login-body")?.textContent ?? "";
+  const boxOff = () => $(".login-dlg .acct-paste input")?.disabled;
+  const send = async (code: string) => {
+    $(".login-dlg .acct-paste input").value = code;
+    $(".login-dlg .acct-paste").dispatchEvent(new w.Event("submit", { bubbles: true, cancelable: true })); await wait();
+  };
+  const esc = async () => { doc.body.dispatchEvent(new w.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await wait(); };
+  return { r, w, doc, posts, refresh, accounts, click, $, all, body, boxOff, send, esc };
 }
 
 test("only a login-ended row has Log in again, in the Accounts section and in Settings; it posts the relogin", async () => {
@@ -73,11 +82,20 @@ test("only a login-ended row has Log in again, in the Accounts section and in Se
     await d.click(btn);
     expect(d.posts).toEqual([["api/account-add", { project: "fx", agent: "claude", name: "ended", relogin: true }]]);
     expect(btn.closest(".arow").getAttribute("aria-expanded")).toBe("false");   // the press does not open the row
-    // The block of the filed request comes with a later board read, and is scrolled into view.
+    // The popup is there before a board read lists the request: both steps, the box waiting.
+    expect(d.$(".login-dlg .mbox").getAttribute("aria-label")).toBe("Log in again");
+    expect(d.body()).toContain("ended@example.test");
+    expect(d.body()).toContain("Getting the link…");
+    expect(d.boxOff()).toBe(true);
+    expect(btn.textContent).toBe("Continue login");
     b.account_adds = [openAdd()];
     await d.refresh();
-    expect(d.scrolled).toContain("9");
+    expect(d.$(".login-dlg a.login-open").getAttribute("href")).toBe("https://example.test/login");
+    expect(d.boxOff()).toBe(false);
+    expect(d.all(".acct-pending").length).toBe(0);   // not said twice
 
+    await d.esc();
+    expect(d.all(".login-dlg").length).toBe(0);
     d.w.location.hash = "#settings/accounts";
     for (let k = 0; k < 80 && !d.doc.querySelector(".acct-pane"); k++) await wait(25);
     const table = [...d.doc.querySelectorAll(".acct-pane .trow:not(.thead)")] as any[];
@@ -87,49 +105,176 @@ test("only a login-ended row has Log in again, in the Accounts section and in Se
   } finally { await d.w.happyDOM.close(); }
 });
 
-test("an open relogin shows its link and paste box; the button reads logging in… and only scrolls there", async () => {
+test("a login the popup is not showing is one line with Continue; Continue login and Continue open it without a post", async () => {
   const { s, root } = fixture();
   s.requestAny("account-add", { agent: "claude", name: "ended", project: "fx", relogin: true }, { project: "fx", by: "board" });
   s.db.run("UPDATE requests SET result = ? WHERE kind = 'account-add'", [JSON.stringify({ state: "waiting_login", flow: "paste", url: "https://example.test/login" })]);
   const b = buildBoard("fx", "", root) as any;
-  expect(b.account_adds).toEqual([expect.objectContaining({ name: "ended", relogin: true, label: "ended@example.test" })]);
-  const id = String(b.account_adds[0].id);
+  expect(b.account_adds).toEqual([expect.objectContaining({ name: "ended", relogin: true, folder: false, label: "ended@example.test" })]);
   const d = await page(b, "#settings/accounts");
   try {
-    for (const box of [d.doc.querySelector(".acct-pane"), await d.accounts()] as any[]) {
-      const block = box.querySelector(".acct-pending");
-      expect(block.querySelector(".al .t").textContent).toBe("ended@example.test");
-      expect(block.querySelector(".al .bdg").textContent).toBe("logging in again");
-      expect(block.querySelector("a").getAttribute("href")).toBe("https://example.test/login");
-      expect(block.querySelector(".acct-paste input")).not.toBeNull();
+    for (const box of [d.$(".acct-pane"), await d.accounts()] as any[]) {
+      const line = box.querySelector(".acct-pending");
+      expect(line.querySelector(".al .t").textContent).toBe("ended@example.test");
+      expect(line.querySelector(".al .bdg").textContent).toBe("logging in again");
+      expect(line.querySelectorAll("a, input, .dcode").length).toBe(0);
       const btn = box.querySelector(".acct-relogin");
-      expect(btn.textContent).toBe("logging in…");
-      d.scrolled.length = 0;
-      await d.click(btn);
-      expect(d.scrolled).toEqual([id]);
+      expect(btn.textContent).toBe("Continue login");
+      for (const opener of [() => btn, () => box.querySelector(".acct-continue")]) {
+        await d.click(opener());
+        expect(d.body()).toContain("Open login page");
+        expect(box.querySelectorAll(".acct-pending").length).toBe(0);
+        await d.click(d.$(".login-dlg .mclose"));
+        expect(d.all(".login-dlg").length).toBe(0);
+      }
     }
     expect(d.posts).toEqual([]);
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
 });
 
-test("a done relogin says logged in again; a failed one keeps its text and the button for a new try", async () => {
+test("the popup follows its login: every state, the same why twice, the end it keeps and Close", async () => {
   const { root } = fixture();
   const b = buildBoard("fx", "", root) as any;
-  b.account_adds = [
-    openAdd({ id: 11, state: "done", url: null, text: "logged in again: ended@example.test" }),
-    openAdd({ id: 10, state: "failed", url: null, error: "a different login, not ended@example.test's" }),
-  ];
+  let fire: (() => void) | null = null;
+  const d = await page(b, "#settings/accounts", (w) => {
+    const real = w.setTimeout.bind(w);
+    w.setTimeout = (f: any, ms: number, ...a: any[]) => { if (ms === 20000) fire = f; return real(f, ms, ...a); };
+  });
+  const show = async (over: Record<string, unknown>) => { b.account_adds = [openAdd(over)]; await d.refresh(); };
+  const copied: string[] = [];
+  Object.defineProperty(d.w, "isSecureContext", { configurable: true, value: true });
+  Object.defineProperty(d.w.navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => { copied.push(t); } } });
+  try {
+    await d.click(d.$(".acct-pane .acct-relogin"));
+    await show({ state: "terminal_open", url: null, text: "login terminal open: the Studio's terminal" });
+    expect(d.body()).toContain("Getting the link…");
+
+    await show({ state: "terminal_open", url: null, why: "no login link seen; log in in the terminal" });
+    expect(d.body()).toContain("no login link seen; log in in the terminal");
+    expect(d.body()).toContain("login terminal open: the Studio's terminal");
+    expect(d.all(".login-dlg input").length).toBe(0);
+
+    await show({ state: "terminal_open", url: null, line: "claude /login --zz", text: "no Studio terminal to open" });
+    expect(d.$(".login-dlg code").textContent).toBe("claude /login --zz");
+
+    await show({ state: "queued", queued: true, url: null });
+    expect(d.body()).toContain("Runs when project fx resumes");
+
+    await show({});
+    const [open, box] = [d.$(".login-dlg a.login-open"), d.$(".login-dlg .acct-paste input")];
+    expect([open.getAttribute("target"), open.getAttribute("rel")]).toEqual(["_blank", "noopener noreferrer"]);
+    await d.click([...d.all(".login-dlg button")].find((x) => x.textContent === "Copy link"));
+    expect(copied).toEqual(["https://example.test/login"]);
+
+    await d.send("SENTINEL-code");
+    expect(d.posts.at(-1)).toEqual(["api/account-login-code", { request: 9, code: "SENTINEL-code" }]);
+    expect([box.value, d.boxOff(), d.$(".login-dlg .login-say").textContent]).toEqual(["", true, "Checking the code…"]);
+    await show({ state: "code_typed" });
+    expect(d.$(".login-dlg .login-say").textContent).toBe("Checking the code…");
+    await show({ why: "the code was not accepted: copy the code again and paste it" });
+    expect([d.boxOff(), d.$(".login-dlg .login-say").textContent]).toEqual([false, "the code was not accepted: copy the code again and paste it"]);
+    expect(d.$(".login-dlg .acct-paste input") === box).toBe(true);   // a board read does not remount the box
+
+    // The loop can write the same why again: nothing changes, so the box comes back after a while.
+    await d.send("SENTINEL-two");
+    await show({ why: "the code was not accepted: copy the code again and paste it" });
+    expect(d.$(".login-dlg .login-say").textContent).toBe("Checking the code…");
+    fire!(); await wait();
+    expect([d.boxOff(), d.$(".login-dlg .login-say").textContent]).toEqual([false, "the code was not accepted: copy the code again and paste it"]);
+    expect(d.doc.body.innerHTML.includes("SENTINEL")).toBe(false);
+    expect(JSON.stringify({ ...d.w.sessionStorage, ...d.w.localStorage }).includes("SENTINEL")).toBe(false);
+
+    await show({ state: "logged_in", why: null });
+    expect(d.$(".login-dlg .login-say").textContent).toBe("Checking the code…");
+
+    await show({ state: "done", url: null, text: "logged in again: ended@example.test" });
+    expect(d.body()).toContain("logged in again: ended@example.test");
+    b.account_adds = [];   // an ended login leaves the board after a while
+    await d.refresh();
+    expect(d.body()).toContain("logged in again: ended@example.test");
+    b.account_adds = [openAdd({ state: "done", url: null, text: "logged in again: ended@example.test" })];
+    await d.click(d.$(".login-dlg .login-close"));
+    await d.refresh();
+    expect([d.all(".login-dlg").length, d.all(".acct-pending").length]).toEqual([0, 0]);
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+}, 30_000);
+
+test("a device login shows its code to copy first and no box", async () => {
+  const { root } = fixture();
+  const b = buildBoard("fx", "", root) as any;
+  b.account_adds = [openAdd({ agent: "codex", relogin: false, name: "two", label: "two", flow: "device", device_code: "WXYZ-1234" })];
   const d = await page(b, "#settings/accounts");
   try {
-    const blocks = [...d.doc.querySelectorAll(".acct-pane .acct-pending")] as any[];
-    expect(blocks.map((x) => x.querySelector(".al .bdg").textContent)).toEqual(["logged in again", "failed"]);
-    expect(blocks[1].textContent).toContain("a different login");
-    expect(blocks.map((x) => x.textContent).join()).not.toContain("added");
-    const btn = d.doc.querySelector(".acct-pane .acct-relogin") as any;
-    expect(btn.textContent).toBe("Log in again");
-    await d.click(btn);
-    expect(d.posts.length).toBe(1);
+    await d.click(d.$(".acct-pane .acct-continue"));
+    expect(d.all(".login-dlg .login-steps li").map((x) => x.textContent)).toEqual(["WXYZ-1234Copy", "Open login page"]);
+    expect(d.all(".login-dlg input").length).toBe(0);
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
+
+test("a refused request and a failed login say why, and Try again files the same request", async () => {
+  const { root } = fixture();
+  const b = buildBoard("fx", "", root) as any;
+  let status = 409;
+  const d = await page(b, "#settings/accounts", undefined, () => status === 409 ? { status, body: { error: "a login is already running" } } : { status, body: { ok: true, id: 9 } });
+  const again = { project: "fx", agent: "claude", name: "ended", relogin: true };
+  try {
+    await d.click(d.$(".acct-pane .acct-relogin"));
+    expect(d.body()).toContain("a login is already running");
+    expect(d.$(".acct-pane .acct-relogin").textContent).toBe("Log in again");
+    status = 202;
+    await d.click(d.$(".login-dlg .login-again"));
+    expect(d.body()).toContain("Getting the link…");
+    b.account_adds = [openAdd({ state: "failed", url: null, error: "a different login, not ended@example.test's" })];
+    await d.refresh();
+    expect(d.body()).toContain("a different login");
+    await d.click(d.$(".login-dlg .login-again"));
+    expect(d.posts).toEqual([["api/account-add", again], ["api/account-add", again], ["api/account-add", again]]);
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
+
+test("a failed add goes back to its form with agent kept and the name empty; a failed line keeps its reason", async () => {
+  const { root } = fixture();
+  const b = buildBoard("fx", "", root) as any;
+  b.account_adds = [openAdd({ id: 8, relogin: false, name: "two", label: "two", agent: "codex" })];
+  const d = await page(b, "#settings/accounts");
+  try {
+    await d.click(d.$(".acct-pane .acct-continue"));
+    b.account_adds = [openAdd({ id: 8, relogin: false, name: "two", label: "two", agent: "codex", state: "failed", url: null, error: "no credentials file" })];
+    await d.refresh();
+    await d.click(d.$(".login-dlg .login-again"));
+    expect([d.$(".add-agent").value, d.$(".add-name").value]).toEqual(["codex", ""]);
+    expect(d.all(".acct-pending").length).toBe(0);   // the popup already said it
+    expect(d.posts).toEqual([]);
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
+
+test("a reload opens the popup again while its login runs, not once it ended", async () => {
+  const { root } = fixture();
+  const b = buildBoard("fx", "", root) as any;
+  for (const [state, popups] of [["waiting_login", 1], ["done", 0]] as const) {
+    b.account_adds = [openAdd({ state })];
+    const d = await page(b, "", (w) => w.sessionStorage.setItem("b:login", "9"));
+    try {
+      await wait(200);
+      expect(d.all(".login-dlg").length).toBe(popups);
+      expect(d.w.sessionStorage.getItem("b:login")).toBe(popups ? "9" : null);
+      expect(d.r.errors).toEqual([]);
+    } finally { await d.w.happyDOM.close(); }
+  }
+});
+
+test("Escape over Settings closes the popup only", async () => {
+  const { root } = fixture();
+  const d = await page(buildBoard("fx", "", root) as any, "#settings/accounts");
+  try {
+    await d.click(d.$(".acct-pane .acct-relogin"));
+    await d.esc();
+    expect([d.all(".login-dlg").length, d.all("#settings").length]).toEqual([0, 1]);
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
 });

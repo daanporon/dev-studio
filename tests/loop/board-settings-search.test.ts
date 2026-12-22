@@ -140,8 +140,8 @@ run("under 900px the box is in the page header, not the drawer", async (p) => {
 run("with the Add account dialog open, Esc closes it", async (p) => {
   await p.tab("Accounts");
   await p.click(p.doc.querySelector("#settings button.acct-add"));
-  expect(p.doc.querySelector("#settings .acct-dlg")).not.toBeNull();
+  expect(p.doc.querySelector(".acct-dlg")).not.toBeNull();
   await p.key(p.doc.body, "Escape");
-  expect(p.doc.querySelector("#settings .acct-dlg")).toBeNull();
+  expect(p.doc.querySelector(".acct-dlg")).toBeNull();
   expect(p.doc.getElementById("settings")).not.toBeNull();
 }, { account_kinds: [{ agent: "claude", label: "Claude" }] });

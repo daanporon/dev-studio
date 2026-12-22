@@ -1308,7 +1308,7 @@ function resetsPending(db: Db): Map<string, ResetPending> {
 }
 
 // issue #125 U9: the kinds the Add dialog offers (a login command and more than one login), Claude first.
-const addKinds = () => KINDS.filter((k) => k.multi && k.login).map((k) => ({ agent: k.agent }));
+const addKinds = () => KINDS.filter((k) => k.multi && k.login).map((k) => ({ agent: k.agent, flow: k.login!.flow }));
 
 // side-loop-host U20: the side hosts the Add dialog offers besides main, each accepted one with whether its link is
 // up (an add there needs it; the server refuses otherwise). Empty with no side host, and the dialog shows no choice.
@@ -1342,7 +1342,7 @@ function accountAdds(db: Db, now = NOW()) {
       else if (account) label = accountLabel(db.s, String(p.agent), account);
     } catch { /* an older loop.db: the id */ }
     return [{
-      id: Number(q.id), agent: String(p.agent ?? ""), name: String(p.name ?? ""), account, relogin, label, project: text(q.project), state, queued,
+      id: Number(q.id), agent: String(p.agent ?? ""), name: String(p.name ?? ""), account, relogin, label, project: text(q.project), state, queued, folder: !!text(p.dir),
       flow: findKind(String(p.agent))?.login?.flow ?? null, host: text(p.host),
       url: open ? text(res.url) : null, device_code: open ? text(res.device_code) : null,
       why: open ? text(res.why) : null, line: open ? text(res.line) : null, text: text(res.text), error: text(res.error),
