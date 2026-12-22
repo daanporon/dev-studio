@@ -18,7 +18,7 @@ afterEach(() => {
 });
 function fresh(): Store { const d = mkdtempSync(join(tmpdir(), "zzhotq-")); temps.push(d); const s = open(d); stores.push(s); return s; }
 
-const GUARDED = ["events", "orca_calls", "episodes", "observed_prs", "requests", "deliveries"];
+const GUARDED = ["events", "orca_calls", "episodes", "observed_prs", "requests"];
 // Statements as the code runs them; `from` names the file that holds the text, checked below.
 const HOT: { from: string; sql: string; args: unknown[]; probe?: string }[] = [
   { from: "bin/loop/reconcilers/members.ts", sql: "SELECT payload FROM events WHERE kind = 'member_rebound' AND project = ? AND squad = ? AND member = ? ORDER BY id", args: ["p", "s", "w"] },
@@ -140,7 +140,7 @@ test("the indexes of migration 0084 do not change what those lookups return", ()
 // AUTOMATIC index, or a SCAN of a growing table that uses no index (a partial index shows as `SCAN … USING
 // INDEX` and passes), fails and names the file, line and plan. A string built at run time cannot be
 // EXPLAINed: it is skipped and counted.
-const GROWING = ["events", "episodes", "orca_calls", "requests", "messages", "observed_prs"];
+const GROWING = ["events", "episodes", "orca_calls", "requests", "messages", "observed_prs", "deliveries"];
 const norm = (q: string) => q.replace(/\s+/g, " ").trim();
 // Statements that may scan, by file and the start of their text (a line number drifts), each with its reason.
 const ALLOW: { file: string; sql: string; why: string }[] = [];
