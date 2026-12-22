@@ -17,6 +17,7 @@ import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFile
 import { basename, dirname, join, resolve } from "node:path";
 import { derive } from "./derive.ts";
 import { settle } from "./squad-finish.ts";
+import { depSlot, undash } from "./unit-dash.ts";
 import { exportJson, reimportSquad, render, squadDoc, writtenElsewhere } from "../db/export-json.ts";
 import { PROPOSAL_STATUSES, dropEntry, setProposal, writeSquadDoc, type Answer } from "./proposals.ts";
 import * as questions from "../messages/questions.ts";
@@ -262,7 +263,11 @@ function fileText(file: string): string | null {   // null: missing or empty -> 
   // units/assignments/queue and makes the loss invisible). Fail loud so the operator fixes it.
   return die(1, `squad-state: ${file} exists but is not valid JSON — refusing to reset it (would lose units/assignments). Inspect or restore it, then retry.`);
 }
-const fileDoc = (file: string): Doc => JSON.parse(fileText(file) ?? DEFAULT);
+const fileDoc = (file: string): Doc => {
+  const d = JSON.parse(fileText(file) ?? DEFAULT);
+  if (Array.isArray(d?.units)) d.units = d.units.map(undash);
+  return d;
+};
 function siblingDoc(file: string, squad: string): Doc | null {
   try { const d = JSON.parse(readFileSync(join(dirname(file), `${squad}.json`), "utf8")); return truthy(d) ? d : null; } catch { return null; }
 }
@@ -861,6 +866,7 @@ function main(argv: string[]): void {
       // A plan's units go through register-plan; these nudge an ad-hoc add-unit that drops a field.
       if (tier === "") warn(`squad-state: warning: no --tier, unit '${slug}' reads as hard`);
       const planArg = pos[1] === "-" ? "" : pos[1] ?? "";   // "-" says no plan, as in propose-squad
+      const wtArg = pos[0] === "-" ? "" : pos[0] ?? "";
       if (planArg === "" && !hold) warn(`squad-state: warning: no plan for '${slug}' — plan-approved will read it as ad-hoc`);
       // A unit's plan is stored canonical absolute (like register-plan and approve-plan), so a
       // relative plan still matches the approval whatever the caller typed.
@@ -870,8 +876,8 @@ function main(argv: string[]): void {
         const us = unitsOf(d), known = us.some((u) => u?.slug === slug);
         // A slug already registered stays as it is.
         if (!known && ticketFor !== null) die(2, `squad-state: add-unit: ticket_required is on for ${ticketFor}: '${slug}' has no ticket — pass --link <url> or put the [ID] in the slug (u3-abc-12-fix-the-toast)`);
-        d.units = known ? us : [...us, { slug, status: "planned", builder_wt: pos[0] ?? "", plan: planArg === "" ? "" : cliPlanPath(planArg),
-          deps: (pos[2] ?? "").split(",").filter((x) => x !== ""), hold, ...(tier === "" ? {} : { tier }), ...(about === "" ? {} : { about }), ...(links.length ? { links } : {}), ...(ext.length ? { ext_deps: ext } : {}) }];
+        d.units = known ? us : [...us, { slug, status: "planned", builder_wt: wtArg, plan: planArg === "" ? "" : cliPlanPath(planArg),
+          deps: depSlot(pos[2] ?? ""), hold, ...(tier === "" ? {} : { tier }), ...(about === "" ? {} : { about }), ...(links.length ? { links } : {}), ...(ext.length ? { ext_deps: ext } : {}) }];
         return reopenDone(d);
       });
       warnTicketKeys(ext.map((ref: string) => ({ slug, ref })));
