@@ -9,7 +9,7 @@
 // Knobs: `caps` (read on every call), `setState(id, s)` (what `agent.state` answers with state native),
 // `exit(id)` (the terminal is gone, as after a crash), `toShell(id)` (U32: its agent exited and the pane is
 // back at its shell: listed `at_shell`, an `agent_only` send fails), `lie` (answer that op outside its type, so a test
-// can see the checker catch it), `calls` (every request, in order), `now` (seconds; default the clock).
+// can see the checker catch it), `observe` (it answers `terminal.observe`; off by default, then `unsupported`), `calls` (every request, in order), `now` (seconds; default the clock).
 //
 // It also runs as a server on a unix socket, so the conformance suite can kill the process that started
 // it and see the server and its terminals survive (bin/backend/server-unit.ts):
@@ -36,13 +36,14 @@ export type FakeContract = Backend & {
   trees: Map<string, string>;   // worktree folder -> its parent folder (parents native)
   calls: { op: Op; req: unknown }[];
   lie: Op | null;
+  observe: boolean;
   now: () => number;
   setState(id: string, s: AgentState): void;
   exit(id: string): void;
   toShell(id: string): void;
 };
 
-export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: string; now?: () => number } = {}): FakeContract {
+export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: string; now?: () => number; observe?: boolean } = {}): FakeContract {
   let seq = 0;
   const b: FakeContract = {
     caps: { ...DEFAULT_CAPS, ...caps },
@@ -50,6 +51,7 @@ export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: st
     trees: new Map(),
     calls: [],
     lie: null,
+    observe: opts.observe ?? false,
     now: opts.now ?? (() => Math.floor(Date.now() / 1000)),
     setState(id, s) { const x = b.terms.get(id); if (x) x.state = s; },
     exit(id) { b.terms.delete(id); },
@@ -71,6 +73,10 @@ export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: st
     else if (cmd.startsWith("echo ")) print(x, cmd.slice(5));
   };
 
+  const listed = (x: Term): Terminal => ({ ...x.t, ...(x.shell ? { at_shell: true } : {}) });
+  const visible = (x: Term): string => screen(x).slice(-ROWS).join("\n");
+  const stateOf = (x: Term): AgentState => (b.caps.state === "native" ? x.state : "unknown");
+
   function answer(op: Op, req: Request<Op>): Answer<Op> {
     const r = req as Record<string, any>;
     if (op === "backend.info") return okAnswer("backend.info", { name: opts.name ?? "fake", version: "1", capabilities: { ...b.caps } });
@@ -87,7 +93,11 @@ export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: st
       b.terms.set(id, { t, env, lines: [], input: "", state: "idle", last: null });
       return okAnswer("terminal.create", { terminal: { ...t } });
     }
-    if (op === "terminal.list") return okAnswer("terminal.list", { terminals: [...b.terms.values()].map((x) => ({ ...x.t, ...(x.shell ? { at_shell: true } : {}) })) });
+    if (op === "terminal.list") return okAnswer("terminal.list", { terminals: [...b.terms.values()].map(listed) });
+    if (op === "terminal.observe") {
+      if (!b.observe) return fail("unsupported", "this backend answers its terminals op by op");
+      return okAnswer("terminal.observe", { terminals: [...b.terms.values()].map((x) => ({ ...listed(x), at: x.last, text: visible(x), state: stateOf(x) })) });
+    }
     if (op === "terminal.close") return okAnswer("terminal.close", { closed: b.terms.delete(r.id) });
     if (op === "worktree.parent" || op === "worktree.set_parent") {
       if (b.caps.parents !== "native") return fail("unsupported", "this backend nests no worktrees");
@@ -118,12 +128,10 @@ export function fakeContract(caps: Partial<Capabilities> = {}, opts: { name?: st
       return okAnswer("terminal.send", { delivery: started ? "turn_started" : "accepted" });
     }
     if (op === "terminal.read") {
-      const all = screen(x);
-      const keep = r.screen ? ROWS : Math.max(1, Math.floor(r.lines ?? 2000));
-      return okAnswer("terminal.read", { text: all.slice(-keep).join("\n") });
+      return okAnswer("terminal.read", { text: r.screen ? visible(x) : screen(x).slice(-Math.max(1, Math.floor(r.lines ?? 2000))).join("\n") });
     }
     if (op === "terminal.last_output") return okAnswer("terminal.last_output", { at: x.last });
-    if (op === "agent.state") return okAnswer("agent.state", { state: b.caps.state === "native" ? x.state : "unknown" });
+    if (op === "agent.state") return okAnswer("agent.state", { state: stateOf(x) });
     return fail("bad_request", `unknown op ${op}`);
   }
   return b;

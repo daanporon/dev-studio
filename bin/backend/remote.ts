@@ -43,7 +43,7 @@ function answerUp(host: string, op: Op, a: unknown): unknown {
   if (!a || typeof a !== "object" || (a as { ok?: unknown }).ok !== true) return a;
   const r = a as Record<string, unknown>;
   if (op === "terminal.create" && r.terminal && typeof (r.terminal as Terminal).id === "string") return { ...r, terminal: termUp(host, r.terminal as Terminal) };
-  if (op === "terminal.list" && Array.isArray(r.terminals)) {
+  if ((op === "terminal.list" || op === "terminal.observe") && Array.isArray(r.terminals)) {
     return { ...r, terminals: r.terminals.map((t) => (t && typeof (t as Terminal).id === "string" ? termUp(host, t as Terminal) : t)) };
   }
   return a;
