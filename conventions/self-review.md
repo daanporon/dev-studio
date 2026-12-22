@@ -26,7 +26,7 @@ with "showing" is capped; say what you did not read.
 ### 2. Dig only where the facts point
 
 Open transcripts, `git log` or loop.db only for: an outlier unit (dearest, runaway or far above
-the median), a theme with 3 or more notes, a repeated poke, a file under "Fixes in the window"
+the median), a theme with 3 or more notes, a theme of review findings, a repeated poke, a file under "Fixes in the window"
 that several fixes touched, or an item from the last round whose
 outcome the facts do not show. Never crawl every transcript.
 
@@ -41,6 +41,9 @@ spec names as `state=`. The next round looks for exactly that name. Sections:
 - **Notes by theme:** the feedback notes grouped, with how many notes and squads each theme has.
 - **Last round:** each item it planned or proposed, with its status now (landed with the PR, in
   progress, or not started), and how many rounds an unpicked item has stayed unpicked.
+- **Review findings:** group what "What reviews found" lists by kind of mistake, not by file or
+  title. A kind seen in three or more PRs is a theme: rank it and name what would end it, an
+  automatic check before any new text. It holds only this project's findings.
 - **Ranked improvements:** most valuable first. Each item gives the **problem**, its **evidence**,
   its **size** and the **shape of the fix**. A problem that repeats gets an end, not another fix:
   name **what would end it**, trying the strongest first: one shared way to do it, then a type,
