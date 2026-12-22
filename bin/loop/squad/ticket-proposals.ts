@@ -16,7 +16,8 @@
 // project that names it gets its own proposal); and
 // when nothing covers it for that project. Covered: it is the ticketOf of a unit of any project; a squad of that name
 // exists; a squad's framing names it; a squad doc's proposed_squads entry (any status) has the slug as topic or names it
-// in its framing; a project proposal of any project (any status but withdrawn) has the slug or names it. Two kinds of
+// in its framing; a project proposal of any project (any status but withdrawn; never one by
+// "Watched folders", which reviews what others merged for a ticket) has the slug or names it. Two kinds of
 // proposal do not count: the open `linear` proposal for this same ticket in this project, and another project's `linear`
 // proposal for it while that one is proposed or dismissed. So Dismiss is per board (it covers the ticket in its own
 // project for good), and a Start (`spawned`, or its squad) covers the ticket everywhere. "Names it" is a whole token,
@@ -30,7 +31,7 @@ import type { Row, Store } from "../core/store.ts";
 import { ticketOf } from "../../tracker/tracker.ts";
 import { watching as watchingFor } from "./ticket-watch-config.ts";
 import {
-  LINEAR_FROM, PROJECT_PROPOSALS_OPEN_MAX, fileProjectProposal, projectProposal, proposalPending, withdrawProjectProposal, type ProjectProposal,
+  LINEAR_FROM, WATCH_FROM, PROJECT_PROPOSALS_OPEN_MAX, fileProjectProposal, projectProposal, proposalPending, withdrawProjectProposal, type ProjectProposal,
 } from "./project-proposals.ts";
 
 export const FRESH_DAYS = 14;
@@ -85,7 +86,7 @@ export function coverage(store: Store): Coverage {
     if (typeof e.topic === "string") topics.add(e.topic);
     if (typeof e.framing === "string") texts.push(e.framing);
   }
-  const proposals = store.db.query(`SELECT project, id, "from", slug, framing, status FROM project_proposals WHERE status != 'withdrawn'`).all() as ProjectProposal[];
+  const proposals = store.db.query(`SELECT project, id, "from", slug, framing, status FROM project_proposals WHERE status != 'withdrawn' AND "from" != '${WATCH_FROM}'`).all() as ProjectProposal[];
   return { units, squads, topics, texts, proposals };
 }
 
