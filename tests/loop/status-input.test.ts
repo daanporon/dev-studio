@@ -1,0 +1,240 @@
+// status-input.test.ts — `ds status-input`, the read-only facts behind the Studio's "is everything OK?"
+// answer, on a seeded store with a pinned clock (DS_NOW) under a temp state root.
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { importConfig } from "../../bin/loop/db/import-config.ts";
+import { open, type Row } from "../../bin/loop/core/store.ts";
+import { collect, MAX_LINES, render } from "../../bin/commands/status-input.ts";
+
+const REPO = join(import.meta.dir, "..", "..");
+const NOW = Date.UTC(2027, 0, 15, 12) / 1000;
+const MIN = 60;
+let was: string | undefined;
+beforeAll(() => { was = process.env.DS_NOW; process.env.DS_NOW = String(NOW); });
+afterAll(() => { if (was === undefined) delete process.env.DS_NOW; else process.env.DS_NOW = was; });
+const roots: string[] = [];
+afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
+
+function setup(backend = "orca") {
+  const root = mkdtempSync(join(tmpdir(), "statusin-")); roots.push(root);
+  const conv = mkdtempSync(join(tmpdir(), "statusin-conv-")); roots.push(conv);
+  cpSync(join(REPO, "conventions"), conv, { recursive: true });
+  mkdirSync(join(root, "p", "squads"), { recursive: true });
+  const s = open(root);
+  importConfig(s, root, conv);
+  s.upsert("projects", { label: "p" }, { doc: JSON.stringify({ studio_backend: backend }), observed_at: NOW });
+  s.db.run("INSERT OR REPLACE INTO health (id, tick_at, started_at, progress_at, tick_no) VALUES (1, ?, ?, ?, 1)", [NOW, NOW, NOW]);
+  const worker = (wt: string, state: string, quietMin: number) => {
+    // A tmux project's rows come from the contract observer, never from Orca's.
+    s.upsert("observed_workers", { project: "p", wt }, { state, presence: "running", started_at: NOW - 600 * MIN, last_output_at: NOW - quietMin * MIN, observed_at: NOW,
+      ...(backend === "orca" ? {} : { doc: JSON.stringify({ backend: "contract" }) }) });
+  };
+  // A squad and its Lead, last heard from `leadQuiet` minutes ago.
+  const squad = (topic: string, set: Row = {}, leadQuiet = 1) => {
+    s.upsert("squads", { project: "p", topic }, { status: "running", repo: "path:/r/p", lead_wt: `wt_lead_${topic}`, backend, observed_at: NOW, updated_at: NOW,
+      doc: JSON.stringify({ task_id: topic, repo: "path:/r/p", status: "running", approved_plans: [] }), ...set });
+    s.upsert("members", { project: "p", squad: topic, role: "lead", suffix: "" }, { wt: `wt_lead_${topic}`, agent: "claude", model: "sonnet", status: "running", observed_at: NOW, updated_at: NOW });
+    worker(`wt_lead_${topic}`, "idle", leadQuiet);
+  };
+  const unit = (sq: string, slug: string, status: string, set: Row = {}, doc: Row = {}) =>
+    s.upsert("units", { project: "p", squad: sq, slug }, { status, builder_wt: "", tier: "standard", deps: "[]", observed_at: NOW, updated_at: NOW, doc: JSON.stringify({ slug, status, title: `Title ${slug}`, ...doc }), ...set });
+  // A started unit with its Builder: working, or idle for `quiet` minutes.
+  const built = (sq: string, slug: string, state = "working", quiet = 1, set: Row = {}, doc: Row = {}) => {
+    unit(sq, slug, "dispatched", { builder_wt: `wt_${slug}`, ...set }, doc);
+    s.upsert("members", { project: "p", squad: sq, role: "builder", suffix: slug }, { wt: `wt_${slug}`, agent: "claude", model: "opus", status: "running", observed_at: NOW, updated_at: NOW });
+    worker(`wt_${slug}`, state, quiet);
+    s.db.run("INSERT INTO events (at, project, squad, unit, kind, payload) VALUES (?, 'p', ?, ?, 'unit_dispatched', '{}')", [NOW - 180 * MIN, sq, slug]);
+  };
+  const redPr = (sq: string, slug: string, pr: number) =>
+    s.upsert("observed_prs", { project: "p", ref: `${sq}/${slug}` }, { pr, repo: "o/r", state: "OPEN", verdict: "blocked", reasons: JSON.stringify(["checks-failing"]), unit: `${sq}/${slug}`, title: "x", observed_at: NOW });
+  const ask = (sq: string, id: string, title: string) =>
+    s.upsert("questions", { project: "p", squad: sq, id }, { title, asked_at: NOW - 30 * MIN, status: "open", blocking: 1, doc: JSON.stringify({ id, title, question: title, blocking: true, since: new Date((NOW - 30 * MIN) * 1000).toISOString() }) });
+  const facts = () => collect("p", root);
+  const text = () => render(facts()).join("\n");
+  return { root, s, squad, unit, built, redPr, ask, worker, facts, text };
+}
+
+describe("verdict", () => {
+  test("all moving is yes, one line per squad, no machine line", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1"); f.built("a", "u2");
+    const x = f.facts();
+    expect(x.verdict).toBe("yes");
+    expect(x.moving.map((m) => m.units.length)).toEqual([2]);
+    expect(x.stalled_units.length + x.stalled_squads.length).toBe(0);
+    expect(f.text()).not.toContain("Machine:");
+    expect(f.text()).not.toContain("## Stalled");
+  });
+
+  const red = (moving: boolean) => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1", "idle", 150, { pr: "7" }); f.redPr("a", "u1", 7);
+    f.unit("a", "u2", "planned", { deps: JSON.stringify(["u1"]) });
+    if (moving) f.built("a", "u3");
+    mkdirSync(join(f.root, "p", "journals"), { recursive: true });
+    writeFileSync(join(f.root, "p", "journals", "a-builder-u1.md"), "- 2027-01-15T08:00:00Z [keep] old note — x\n- 2027-01-15T09:00:00Z [decision] waiting on CI for me@example.com — y\n");
+    return f;
+  };
+
+  test("a red PR with an idle Builder is stalled; mostly while something else moves", () => {
+    const x = red(true).facts();
+    expect(x.verdict).toBe("mostly");
+    expect(x.stalled_units.map((u) => [u.unit, u.minutes, u.behind, u.pr?.num, u.pr?.blockers])).toEqual([["u1", 150, 1, "7", "failed checks"]]);
+    expect(x.stalled_units[0].why).toContain("Builder idle");
+  });
+
+  test("the same with nothing else moving is no, with the Builder's newest note, email masked", () => {
+    const f = red(false);
+    expect(f.facts().verdict).toBe("no");
+    const t = f.text();
+    expect(t).toContain("Title u1 — 150 min");
+    expect(t).toContain("1 unit waits behind it");
+    expect(t).toContain("Builder's last note: [decision] waiting on CI for <email>");
+    expect(t).not.toContain("old note");
+  });
+
+  test("a building unit idle for 2.5 hours in a project with no typical times is stalled", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1", "idle", 150);
+    const x = f.facts();
+    expect(x.stalled_units.map((u) => [u.unit, u.minutes, u.why])).toEqual([["u1", 150, "no sign of work for 150 min"]]);
+    expect(x.verdict).toBe("no");
+  });
+
+  test("the hour is a limit: 59 minutes of quiet still moves", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1", "idle", 59);
+    expect(f.facts().stalled_units.length).toBe(0);
+    expect(f.facts().verdict).toBe("yes");
+  });
+
+  test("a held unit is on hold with its reason, and all on hold is nothing is moving", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1", "idle", 150, { hold: 1 }, { hold: true, hold_reason: "frozen until the release" });
+    const x = f.facts();
+    expect(x.on_hold.length).toBe(1);
+    expect(x.on_hold[0].note).toContain("frozen until the release");
+    expect(x.stalled_units.length).toBe(0);
+    expect(x.verdict).toBe("nothing is moving");
+    expect(x.reason).toBe("work is on hold");
+  });
+
+  test("queued units are summed per squad with why they wait", () => {
+    const f = setup();
+    f.squad("a"); for (const u of ["u1", "u2"]) f.unit("a", u, "planned", { hold: 1 }, { hold: true, hold_reason: "later" });
+    const x = f.facts();
+    expect(x.waiting).toEqual([{ squad: "a", units: 2, why: "held: later" }]);
+    expect(x.verdict).toBe("nothing is moving");
+  });
+
+  test("a squad with no unit in flight, quiet for over an hour, is stalled", () => {
+    const f = setup();
+    f.squad("a", {}, 90);
+    const x = f.facts();
+    expect(x.stalled_squads.map((q) => [q.squad, q.minutes])).toEqual([["a", 90]]);
+    expect(x.verdict).toBe("no");
+  });
+
+  test("the same with an open question waits for you and is not stalled", () => {
+    const f = setup();
+    f.squad("a", {}, 90); f.ask("a", "q1", "Which API shape?");
+    const x = f.facts();
+    expect(x.stalled_squads.length).toBe(0);
+    expect(x.waits_for_you.map((w) => [w.who, w.title])).toEqual([["a", "Which API shape?"]]);
+    expect(x.verdict).toBe("nothing is running");
+    expect(f.text()).toContain("Verdict: nothing is running · 1 thing waits for you");
+  });
+
+  test("a unit's question is listed once", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1", "idle", 150, { pr: "7" }); f.redPr("a", "u1", 7);
+    f.s.upsert("questions", { project: "p", squad: "a", id: "q1" }, { title: "Merge it?", asked_at: NOW - MIN, status: "open", blocking: 1, doc: JSON.stringify({ id: "q1", title: "Merge it?", question: "?", blocking: true, pr: 7 }) });
+    const x = f.facts();
+    expect(x.waits_for_you.length).toBe(1);
+    expect(x.stalled_units.length).toBe(0);
+  });
+
+  test("a squad the board marks stuck is stalled", () => {
+    const f = setup();
+    f.squad("a", { want: "gone", want_at: NOW - 300 * MIN }); f.built("a", "u1");
+    const x = f.facts();
+    expect(x.stalled_squads.map((q) => q.squad)).toEqual(["a"]);
+    expect(x.verdict).toBe("mostly");
+  });
+
+  test("a squad whose Lead does not respond is stalled", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1");
+    f.s.db.run("INSERT INTO relayed (project, squad, msg_id, run_id, seen_at, error) VALUES ('p', 'a', 'm1', 'r1', 1, 'NOT delivered')");
+    const x = f.facts();
+    expect(x.stalled_squads.map((q) => q.why)).toEqual(["its Lead does not respond"]);
+    expect(x.verdict).toBe("mostly");
+  });
+
+  test("suspended squads are left out", () => {
+    const f = setup();
+    f.squad("a", { status: "suspended", doc: JSON.stringify({ task_id: "a", repo: "path:/r/p", status: "suspended" }) }, 500); f.unit("a", "u1", "dispatched");
+    const x = f.facts();
+    expect(x.verdict).toBe("nothing is running");
+    expect(x.stalled_squads.length + x.on_hold.length).toBe(0);
+  });
+
+  test("a down loop is no, said right after the verdict", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1");
+    f.s.db.run("UPDATE health SET tick_at = ?, started_at = ?, progress_at = ?", [NOW - 3600, NOW - 3600, NOW - 3600]);
+    expect(f.facts().verdict).toBe("no");
+    expect(render(f.facts())[2]).toContain("Loop: down");
+  });
+
+  test("a tmux project with work moving and no Orca rows is yes", () => {
+    const f = setup("tmux");
+    f.squad("a"); f.built("a", "u1");
+    const x = f.facts();
+    expect(x.orca_silent).toBe(false);
+    expect(x.verdict).toBe("yes");
+  });
+
+  test("nothing running", () => {
+    const f = setup();
+    f.worker("wt_x", "idle", 1);
+    expect(f.facts().verdict).toBe("nothing is running");
+  });
+});
+
+describe("output", () => {
+  const machine = (f: ReturnType<typeof setup>, set: Row) => f.s.upsert("observed_machine", { host: "local" }, { cores: 24, load1: 6, load5: 6, load15: 6, mem_total_kb: 64_000_000, mem_avail_kb: 32_000_000,
+    swap_total_kb: 8_000_000, swap_free_kb: 8_000_000, psi_cpu_some: 1, psi_mem_some: 0, psi_mem_full: 0, psi_io_some: 0, psi_io_full: 0, disks: "[]", groups: "[]", observed_at: NOW, ...set });
+
+  test("swap full with load fine prints no machine line; high load prints one", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1");
+    machine(f, { swap_free_kb: 0 });
+    expect(f.facts().machine).toBe(null);
+    machine(f, { load1: 48 });
+    expect(f.facts().machine).toContain("load 200%");
+  });
+
+  test("long lists end in 'and N more' and the whole stays under the cap", () => {
+    const f = setup();
+    for (let i = 0; i < 20; i++) { f.squad(`s${i}`); f.built(`s${i}`, `u${i}`, "idle", 100 + i); f.ask(`s${i}`, `q${i}`, `Question ${i}?`); }
+    for (let i = 20; i < 40; i++) { f.squad(`s${i}`); f.built(`s${i}`, `u${i}`); }
+    const lines = render(f.facts());
+    expect(lines.length <= MAX_LINES).toBe(true);
+    expect(lines.join("\n")).toContain("- and 12 more");
+    expect(lines.join("\n")).toContain("## Waits for you (20)");
+  });
+
+  test("the command prints the bundle, takes --json, and refuses an unknown project", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1");
+    const run = (...args: string[]) => spawnSync(join(REPO, "bin", "ds"), ["status-input", ...args], { encoding: "utf8", env: { ...process.env, DS_STATE_ROOT: f.root, DS_NOW: String(NOW) } });
+    expect(run("p").stdout.split("\n")[1]).toBe("Verdict: yes");
+    expect(JSON.parse(run("p", "--json").stdout).verdict).toBe("yes");
+    expect(run("nope").status).toBe(1);
+    expect(run().status).toBe(2);
+  });
+});

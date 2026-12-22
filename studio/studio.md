@@ -219,6 +219,21 @@ Lavish's annotate box. Without Archify, carry on as before. [archify explainer: 
 
 **Where you save things:** `squads/` holds only `<topic>.json` squad state files (written by `bin/role/squad-state.sh`) and `.md` plans and brainstorms; notes, reviews and experiment records go in `state/<project>/notes/` or as `.md` next to their plan, morning briefs go in `state/<project>/briefings/<date>.md`, and a JSON file in `squads/` that is not a squad is skipped with a warning. Lavish review pages and their files go in `state/<label>/pages/_studio/` (a squad's in `pages/<topic>/`), opened with `lavish-axi <path>`; the worktree's `.lavish/`, `.scratch/`, `<project>/docs/plans/` and the scratchpad are lost on close or suspend.
 
+## Is everything OK?
+
+When the operator asks, in any words, whether things are OK, moving, or how it is going (the board's **Is everything
+OK?** button asks the same), run `~/.dev-studio/bin/ds status-input <label>` (read-only), then answer from what it prints.
+
+- The first line of the answer is the verdict in words: yes, mostly, no, nothing is moving (with why), or nothing is
+  running. Say how many things wait for the operator beside it.
+- A `Machine:`, `Loop: down` or `Orca: not answering` line is named right after the verdict. Say nothing about the machine otherwise.
+- Then, leaving out empty parts: **Stalled** (since when, why, the next step), **Waits for you**, **On hold**, **Moving**
+  (one line per squad) and **Waiting**.
+- Use unit titles, not ids. No PR counts, finished work, spend or updates.
+- At most one offer at the end, as a question (for example to message a stalled squad's Lead). Do that one thing only on a yes
+  (`~/.dev-studio/bin/role/send-role.sh <topic> lead`).
+- A question that came as a message row is answered with `ds msg reply`; a line in the chat or terminal is answered right there.
+
 ## A Discuss message from the board
 
 The operator pressed **Discuss** on a proposed squad's card: they want to talk it through before they start it.
