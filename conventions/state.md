@@ -129,8 +129,8 @@ Carries only the gaps Orca leaves:
   unlock room (its seats − 1 − its live seats whose unit has open dependents), so the last seat of
   each lane still goes oldest first. `off` gives the oldest-first order back.
 
-- `units[].wait_on` — a started unit that waits on another unit, a GitHub PR or a ticket: `squad-state.sh <file> wait-on
-  <slug> <dep-slug> [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>|<ticket id>] --why "<text>"` adds the dep to `deps` (or
+- `units[].wait_on` — a started unit that waits on another unit, a GitHub PR, a ticket or a red main: `squad-state.sh <file> wait-on
+  <slug> <dep-slug> [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>|<ticket id>|main] --why "<text>"` adds the dep to `deps` (or
   `ext_deps`) and records dep -> why here; refused for a done/cancelled/unknown unit, a dep on
   itself, a cycle or a PR or ticket that was read as not found; running it again changes nothing. A plan line ending `— blocks: U109[, U105]`
   runs it for each named unit at `register-plan` (all-or-nothing; a re-run keeps those deps).
@@ -140,6 +140,13 @@ Carries only the gaps Orca leaves:
   <dep-slug>`). A wait on a PR pauses the Builder once the loop has read that PR and it is not merged. A
   planned unit's dep places no pause. The same pause takes a held Builder off its seat (`running_hold` without
   `pr`) while a ready unit waits for one, and clears when the hold is lifted. The resumed Builder is told what it waited on.
+- `units[].main_since` — `wait-on <file> <slug> main` waits on a red main of the squad's own repo; the ref is stored in
+  `ext_deps` as `main:<owner>/<repo>` (type that form for another repo). This map holds ref -> epoch seconds the wait
+  began, stamped by the CLI: only a reading the loop made after it can end the wait. The Builder is paused once the loop
+  read main as red, card or no card, and resumes when the newest finished run of every counted workflow passed (an
+  ignored or never-green workflow does not count). The loop then removes the ref, its `wait_on` and its `main_since` in the
+  transaction that releases the pause (event `main_wait_met`), so a later break needs a new `wait-on`. A main the loop has
+  not read for three intervals (`DS_LOOP_MAIN_S`) raises the same card as an ext dep it cannot read.
 
 - `members[].account` / `members[].fallback` — the account the member runs on (missing = its
   agent's default login) and whether it is on a fallback model (`add-member --account <id>

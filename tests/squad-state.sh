@@ -912,7 +912,7 @@ check "ext-deps-status: a PR nobody read"     "$NRY" "$("$SS" "$A" ext-deps-stat
 check "a unit behind a PR nobody read is not ready" "0" "$("$SS" "$A" ready-units | grep -c '^pr1$')"
 "$SS" "$A" add-ext-dep pr1 "$PRR" >/dev/null
 check "add-ext-dep of the same PR adds nothing" '["acme/app#12"]' "$(ext pr1)"
-check "add-ext-dep: a bad ref names both forms" "1" "$("$SS" "$A" add-ext-dep pr1 'app#12' 2>&1 | grep -c "invalid ext dep 'app#12' (want <squad>/<slug>, a GitHub PR as <owner>/<repo>#<n> or its URL, or a ticket as <ID> (like ABC-12) or its URL)")"
+check "add-ext-dep: a bad ref names both forms" "1" "$("$SS" "$A" add-ext-dep pr1 'app#12' 2>&1 | grep -c "invalid ext dep 'app#12' (want <squad>/<slug>, a GitHub PR as <owner>/<repo>#<n> or its URL, a ticket as <ID> (like ABC-12) or its URL, or main (this squad's repo while its default branch is red) or main:<owner>/<repo>)")"
 "$SS" "$A" drop-ext-dep pr1 "$PRU" >/dev/null
 check "drop-ext-dep by URL drops the short form" "null" "$(ext pr1)"
 check "dropped -> ready"                       "1" "$("$SS" "$A" ready-units | grep -c '^pr1$')"

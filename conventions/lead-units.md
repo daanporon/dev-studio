@@ -27,15 +27,15 @@ keeps running. Release the hold and the loop queues a fresh Builder.
 
 For example a fix-first ruling, or a red PR blocked by another bug. Run
 `bin/role/squad-state.sh <state> wait-on <slug> <dep-slug> --why "<reason>"`
-(`--ext-dep <squad>/<slug>` for another squad's unit, `--ext-dep <owner>/<repo>#<n>` for a GitHub PR, `--ext-dep ABC-12` for a ticket). Do **not** tell its Builder to hold in chat: it
+(`--ext-dep <squad>/<slug>` for another squad's unit, `--ext-dep <owner>/<repo>#<n>` for a GitHub PR, `--ext-dep ABC-12` for a ticket, `main` in place of `<dep-slug>` for a red main of this squad's repo). Do **not** tell its Builder to hold in chat: it
 would sit idle on a Builder slot. The loop pauses that Builder (its slot frees, `waiting on <dep>`) and
-restarts it from its journal when the dep merges. `wait-off` undoes it. A fix-first unit's plan line may
+restarts it from its journal when the dep merges or main is green again. `wait-off` undoes it. A fix-first unit's plan line may
 say `— blocks: <units>`, and then `register-plan` runs `wait-on` for you.
 
 ## A started unit that waits on something outside the squad
 
 An operator who said hold it. For a GitHub PR or a Linear ticket use `wait-on --ext-dep` (above): it frees the
-slot and restarts the Builder on the merge or the completed ticket. For anything else, such as a broken main, hold it here. Use `--pr` here
+slot and restarts the Builder on the merge or the completed ticket. For anything else, such as a tool that is down, hold it here. Use `--pr` here
 only when the Builder has to stay up until that PR merges. Run
 `bin/role/squad-state.sh <state> set-unit-hold <slug> on --why "<reason>" [--pr <owner/repo#n>]`
 and tell its Builder to wait. Without `--pr` the Builder gives up its seat once it is idle and a ready unit of the
