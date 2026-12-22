@@ -365,7 +365,7 @@ function card(m: Row, why: "unknown" | "rebroke", f: Omit<Facts, "room">, store:
 
 function stopCard(m: Row, tries: number, store: Store): Action {
   return { project: String(m.project), squad: String(m.squad), member: (m.wt as string | null) ?? null, subject: `member:${m.id}`, kind: "alert",
-    episode: `stopfail:${Number(m.want_at ?? 0)}`, payload: { title: "Agent did not stop",
+    episode: `stopfail:${Number(m.want_at ?? 0)}`, payload: { title: "Agent did not stop", card: "stop_ignored",
       text: `The ${who(m)} (${m.wt}) still runs after ${tries} stops that reported done. The loop stops asking.`,
       option: "look at the worktree's terminals and processes, stop it by hand (orca.sh worker-stop)",
       why: "its squad cannot close while the agent runs" } };

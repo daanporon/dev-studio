@@ -36,7 +36,7 @@ function wordsCard(ctx: TickCtx, project: string, missing: boolean): Action[] {
   const started = open ? Number(ep?.started_at ?? now) : now;
   if (!open) store.upsert("episodes", spell, { squad: null, started_at: started, ended_at: null, state: "missing", episode_key: String(started), source: "loop", observed_at: now });
   const title = "Feedback drafter needs the leak word list";
-  return alertAction(store, { project, squad: null, key: WORDS_KEY, episode: `words|${started}`, idEpisode: `words|${started}`, title,
+  return alertAction(store, { project, squad: null, key: WORDS_KEY, episode: `words|${started}`, idEpisode: `words|${started}`, title, card: "feedback_words",
     text: `${title}: ds-feedback notes are waiting, but ${wordsPath()} is missing or empty, so the drafter makes no drafts (a draft is checked against it before it can be posted). Add the words that must never reach GitHub, one per line; the card clears once the list holds a word.`,
     option: "Seen", why: "Feedback is on and notes are due, but the leak word list is missing or empty" });
 }

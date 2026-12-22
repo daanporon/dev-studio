@@ -55,7 +55,7 @@ export function tickAlarm(ctx: TickCtx): Action[] {
   const steps = [...sums].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([s, ms]) => `${s} ${secs(ms / w.length)} s`);
   const avg = w.reduce((a, x) => a + x.avg_ms, 0) / w.length;
   const title = `Loop ticks slow: ${secs(avg)} s`;
-  return alertAction(store, { project, squad: null, key: KEY, episode: `tick|${started}`, idEpisode: `tick|${started}`, title,
+  return alertAction(store, { project, squad: null, key: KEY, episode: `tick|${started}`, idEpisode: `tick|${started}`, title, card: "ticks_slow",
     text: `${title} a tick over the last ${w.length} windows (limit ${secs(limit)} s), slow for ${ago(now - started)}. ${steps.length ? `Slowest steps a tick: ${steps.join("; ")}.` : "No step times were recorded."} The card clears once ticks average ${secs(limit)} s or less, or no slow tick is reported for ${ago(2 * every)}.`,
     option: "Seen", why: `tick_slow avg_ms over ${limit} ms (tick_alarm_ms) for ${need} windows in a row` });
 }
