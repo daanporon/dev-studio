@@ -2468,6 +2468,8 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       const expected = expectedRow(db, label, topic, String(status), m, unit, lim);
       const broken = agentBroken(db, expected, state);
       const down = downOf(db, expected, broken);
+      // Only a member at work: a pause's last step counts (its `state` says pausing).
+      const doing = state === "working" || (state === "pausing" && wst(m.wt) === "working") ? doingNow(db, label, String(m.wt)) : null;
       return {
       role: m.role ?? null, suffix: m.suffix ?? "", label: (m.role ?? "") + (m.suffix ? "-" + m.suffix : ""), wt: m.wt ?? null,
       pause: inactive ? { state: "active", sources: [] } : m.pause ?? { state: "active", sources: [] },
@@ -2489,6 +2491,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       // A pause replaces `state`, so the robot needs to be told when the agent is still on its last step.
       ...(state === "pausing" && wst(m.wt) === "working" ? { working: true } : {}),
       ...(down ? { down } : {}),
+      ...(doing ? { doing: { ...doing, unit: unit?.title ? String(unit.title) : null } } : {}),
       terminals: terms[m.wt] ?? 0,
       at_prompt: m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null,
       // The worker's 7-day cache_write (the money column), joined by mangled worktree path.
@@ -4249,6 +4252,25 @@ function chatSend(db: Db, r: Row, topic: string, root: string, now = Math.floor(
   const d = res.delivery == null ? null : db.one("SELECT state FROM deliveries WHERE id = ?", Number(res.delivery));
   const state = d?.state === "verified" ? "turn started" : d?.state === "escalated" ? "not taken" : "sent";
   return { ...base, state, why: state === "not taken" ? "typed, but no turn started" : null, ...batched };
+}
+
+// The Crew row's "doing now" line: the first sentence, at most 120 characters, of the member's newest plain message
+// (an assistant text turn; a tool call and a screen tail are none) with its time. null: no such message.
+const DOING_MAX = 120;
+function firstSentence(text: string): string {
+  const line = text.split("\n").map((l) => l.replace(/^\s*(?:#{1,6}|>|[-*+]|\d+[.)])\s+/, "").replace(/\*\*|`/g, "").trim()).find((l) => /[\p{L}\p{N}]/u.test(l)) ?? "";
+  const s = /^.*?[.!?](?=\s|$)/.exec(line)?.[0] ?? line;
+  const chars = Array.from(s);
+  return chars.length > DOING_MAX ? chars.slice(0, DOING_MAX - 1).join("").trimEnd() + "…" : s;
+}
+function doingNow(db: Db, project: string, wt: string): { text: string; at: number | null } | null {
+  const c = db.memo(`observed_chat:${project}`, () => {
+    try { return new Map(db.all("SELECT wt, source, turns, gone_at FROM observed_chat WHERE project = ?", project).map((r) => [String(r.wt), r])); }
+    catch { return new Map<string, Row>(); }  // loop.db before migration 0044
+  }).get(wt);
+  if (!c || c.gone_at != null || c.source === "screen") return null;
+  const t = arr(parse(String(c.turns ?? "[]"))).findLast((x) => x?.role === "assistant" && !x.tool && firstSentence(String(x.text ?? "")));
+  return t ? { text: firstSentence(String(t.text)), at: t.at != null && Number.isFinite(Number(t.at)) ? Number(t.at) : null } : null;
 }
 
 // The chat panel's member switcher (chat-role-switcher U1): the squad's live members `chatMember` accepts, in the
