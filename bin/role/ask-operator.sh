@@ -37,6 +37,9 @@
 # continues that one (open or answered; the new entry carries `follows` and `thread`, an open
 # predecessor closes with "continued in <new id>: …"), re-asking an id replaces it, --separate keeps
 # both. --follows with --separate or without --because, or an unknown --follows id, exits 2.
+# --self-start "<line>" --direction <id>: a plan approval only. With the project's plan_self_start on, a small plan that does what the
+# operator picked in question <id> starts without asking, when the store finds every condition holds (bin/loop/squad/self-start.ts):
+# prints STARTED BY ITSELF. Else prints "Not started by itself: <why>" and asks as always. <line> is shown to the operator word for word.
 # --doc <path>: link one .md directly in state/<label>/squads/ or archive/ (stored as doc_path, relative to the state root);
 # A plan approval is a plan-<short> question whose --doc is a plan file (<topic>-<short>-plan.md): it is refused unless the
 # plan carries `## In plain words` with its five labels (bin/lib/plan-plain.ts); a passing plan ask prints the five lines.

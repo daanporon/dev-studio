@@ -12,9 +12,9 @@ import { LABEL_FORM, PLAIN_HEADING, PLAIN_LABELS, REVISION_LABELS, approvedCopyP
 import { dbPath, now, openReadOnly } from "../loop/core/store.ts";
 import { AFK_RULES, RISKS, afkLine } from "../loop/squad/afk.ts";
 
-export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--blocked-by "<what stops it now>"] [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; a plan-* id with a *-plan.md doc asks for plan approval] [--follows <id> --because "<one line>" | --separate] — raise a question to the operator (ask-operator.sh)`;
+export const help = `<state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" … --recommend <n|label> --why "<why>" [--blocked-by "<what stops it now>"] [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; a plan-* id with a *-plan.md doc asks for plan approval] [--self-start "<line>" --direction <question-id>: a small plan that may start without asking] [--follows <id> --because "<one line>" | --separate] — raise a question to the operator (ask-operator.sh)`;
 
-const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<why>" [--blocked-by "<what stops it now>"] [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; plan approval: id plan-<short> and --doc <…-plan.md>] [--follows <id> --because "<one line>" | --separate] [--picker <tool_use_id> <transcript_path> <true|false> [--permission <tool> <helper-agent|""> <shown-text> <cwd>]]';
+const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --title "<~8 words>" --question "<markdown>" --option "<label>" "<what happens>" --option … --recommend <n|label> --why "<why>" [--blocked-by "<what stops it now>"] [--unit <slug>] [--pr <n> | --no-pr] [--doc <path>; plan approval: id plan-<short> and --doc <…-plan.md>] [--self-start "<one line: it does exactly what was picked, adds nothing new, touches nothing never decided alone>" --direction <id of the question the operator answered>] [--follows <id> --because "<one line>" | --separate] [--picker <tool_use_id> <transcript_path> <true|false> [--permission <tool> <helper-agent|""> <shown-text> <cwd>]]';
 
 // advise-now (conventions/escalation.md, "Advise now, unless something blocks it"): does the recommended
 // label wait, park or file the work? "don't wait" and "lift the hold" say the opposite, so they go first.
@@ -71,6 +71,7 @@ async function main(argv: string[]): Promise<number> {
   let BLOCKED_BY = ""; // advise-now: what stops the work now, the card's "Why not now"
   let ASKED = ""; // afk-quieter: the operator's request a plan decided while they are away was written for
   let AFK_RISK = "", RISK_WHY = ""; // afk-decide (conventions/afk.md): the asker's rating while the operator is away
+  let SELF_START = "", DIRECTION = ""; // small-plans-start-themselves: the Thinker's line and the operator's answer it builds on
   // --follows/--because/--separate, in either form: consumes the flag at the head of `rest`.
   const threadFlag = (): void => {
     const a = rest[0];
@@ -126,6 +127,8 @@ async function main(argv: string[]): Promise<number> {
       else if (a === "--afk-risk") { if (rest.length < 2) bad("--afk-risk needs low, medium or high"); AFK_RISK = rest[1]; rest = rest.slice(2); }
       else if (a === "--asked") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--asked needs the operator's request in one line"); ASKED = rest[1].replace(/\s+/g, " ").trim(); rest = rest.slice(2); }
       else if (a === "--risk-why") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--risk-why needs one line"); RISK_WHY = rest[1].replace(/\s+/g, " ").trim(); rest = rest.slice(2); }
+      else if (a === "--self-start") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--self-start needs your line: why this plan needs no approval"); SELF_START = rest[1].replace(/\s+/g, " ").trim(); rest = rest.slice(2); }
+      else if (a === "--direction") { if (!(rest.length >= 2 && rest[1].trim() !== "")) bad("--direction needs the id of the question the operator answered"); DIRECTION = rest[1].trim(); rest = rest.slice(2); }
       else bad(`unknown argument '${a}'`);
     }
     if (!(TITLE !== "" && codepoints(TITLE) <= 80)) bad("--title is required, 80 characters at most (it is the board's one-line row)");
@@ -165,6 +168,7 @@ async function main(argv: string[]): Promise<number> {
   if (RISK_WHY && !AFK_RISK) bad("--risk-why goes with --afk-risk");
   if (AFK_RISK && !(RISKS as readonly string[]).includes(AFK_RISK)) bad(`--afk-risk is low, medium or high, got '${AFK_RISK}'`);
   if (AFK_RISK && (PR_EXPLICIT || PICKER_TID)) bad(`--afk-risk and ${PICKER_TID ? "--picker" : "--pr"} together: a ${PICKER_TID ? "picker" : "PR question"} is asked as it always is, AFK or not`);
+  if (!SELF_START !== !DIRECTION) bad("--self-start and --direction go together");
   const DECIDE = AFK_RISK === "low" || AFK_RISK === "medium";
 
   // A bad --unit is checked first (before any PR check or gh read): its own line, exit 2, no usage, and the
@@ -373,7 +377,16 @@ async function main(argv: string[]): Promise<number> {
   // Advice to wait names what blocks the work. PR questions, plan approvals, mirrored pickers and the loop's own cards are left alone.
   if (!BLOCKED_BY && !PR && !planApproval && !PICKER_TID && ASKER !== "loop" && ASKER !== "sweep" && waits(SUG))
     refuse(`NOT on the board — you recommend "${SUG}", which waits, parks or files the work: recommend doing it now, or name what stops it now with --blocked-by "<another unit, PR, person or date it needs, or a size that needs its own plan>" ("not urgent" or "outside the first plan" is no blocker; conventions/escalation.md, "Advise now"). --blocked-by goes with the --title/--option form`);
+  if (SELF_START && !(planApproval && SUG === "approved")) bad("--self-start goes with a plan approval (a plan-* id, --doc <…-plan.md>) that recommends the option `approved`");
   if (DECIDE) return decide();
+  // small-plans-start-themselves: the store decides (squad-state.sh self-start-plan); a refusal is asked the normal way.
+  let selfStartRefused = "";
+  if (SELF_START) {
+    const why = await selfStart();
+    if (!why) return 0;
+    selfStartRefused = why;
+    writeOut(`Not started by itself: ${why}. Asking the operator instead.\n`);
+  }
 
   // side-loop-host u8b: a side member's picker hook runs this on main (picker-hook-ts, a split call), where the
   // backend's `current` would name main's view of the side path: the card is the member row's `<host>::<path>` id.
@@ -388,6 +401,7 @@ async function main(argv: string[]): Promise<number> {
   if (planApproval) picker = { ...picker, plan_approval: true };
   if (AFK_RISK) picker = { ...picker, afk_risk: AFK_RISK, risk_why: RISK_WHY };
   if (BLOCKED_BY) picker = { ...picker, why_not_now: BLOCKED_BY };
+  if (selfStartRefused) picker = { ...picker, self_start_refused: selfStartRefused };
   {
     const rc = await ss([STATE, "enqueue-question", ID, ASKER, BLOCKING, Q, wt, SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(picker), PR, DOC_PATH]);
     if (rc !== 0) return rc; // wt: resolve clears its note
@@ -431,6 +445,25 @@ async function main(argv: string[]): Promise<number> {
   writeOut(`\nPut this in your reply, then stop:\n  NEEDS YOU: ${HEAD}\n  Suggested: ${SUG} — ${WHY}\n  Answer here, or run /ds-q for the picker.\n${revLines.length ? `  Revision (Rev ${revNum}):\n${revLines.map((l) => `    ${l.label}: ${l.text}\n`).join("")}` : ""}${plainLines.map((l) => `  ${l.label}: ${l.text}\n`).join("")}`);
   return rc;
 
+  // "" when the plan started, else why not.
+  async function selfStart(): Promise<string> {
+    const extras = { ...threaded, plan_approval: true, ...(UNIT ? { unit: UNIT } : {}) };
+    const r = await runCmd([SS, STATE, "self-start-plan", ID, ASKER, BLOCKING, Q, "", SUG, WHY, OPTS, TITLE, JSON.stringify(CHOICES), JSON.stringify(extras), "", DOC_PATH,
+      JSON.stringify({ line: SELF_START, direction: DIRECTION, plan: realpathSync(resolve(DOC)) })]);
+    if (r.rc !== 0) return chomp(r.err).split("\n").at(-1)!.replace(/^squad-state: (self-start-plan: )?/, "") || `squad-state.sh failed (exit ${r.rc})`;
+    if (r.err) writeErr(r.err);
+    await closeFollowed("started");
+    writeOut(`STARTED BY ITSELF: ${ID} — ${HEAD}\n  On the operator's answer to ${DIRECTION}. The board shows them what started, with OK and Stop it; nothing waits for it.\n`);
+    writeOut(`Hand it over now (~/.dev-studio/bin/role/approve-handoff.sh <state> ${DOC} <lead_wt>), and say in your reply that it started by itself, not that the operator approved it.\n`);
+    return "";
+  }
+
+  // The question this one continues, still open, closes with it.
+  async function closeFollowed(done: string): Promise<void> {
+    if (closes && (await ss([STATE, "resolve-question", closes, "--answer", `continued in ${ID}: ${BECAUSE}`, "--via", "reality"])) !== 0)
+      writeErr(`ask-operator: ${ID} is ${done}, but ${closes} could not be closed — close it: ${SS} ${STATE} resolve-question ${closes} --answer "continued in ${ID}"\n`);
+  }
+
   // afk-decide: the question answered at once with the recommendation via afk, never on the board (squad-state.sh
   // decide-question); a re-asked open card closes with it.
   async function decide(): Promise<number> {
@@ -444,8 +477,7 @@ async function main(argv: string[]): Promise<number> {
     const r = await runCmd([SS, STATE, "question", ID]);
     const got = r.rc === 0 ? JSON.parse(r.out) : null;
     if (got?.status !== "answered") refuse(`NOT decided — '${ID}' is not answered in the loop's store after decide-question`);
-    if (closes && (await ss([STATE, "resolve-question", closes, "--answer", `continued in ${ID}: ${BECAUSE}`, "--via", "reality"])) !== 0)
-      writeErr(`ask-operator: ${ID} is decided, but ${closes} could not be closed — close it: ${SS} ${STATE} resolve-question ${closes} --answer "continued in ${ID}"\n`);
+    await closeFollowed("decided");
     writeOut(`DECIDED: ${ID} (afk, ${AFK_RISK}) — ${HEAD}\n  Taken: ${SUG} — ${WHY}\n`);
     writeOut("Carry on as if the operator had answered it; the PR merges as usual.\n");
     if (planApproval) writeOut(`The plan counts as approved: hand it over as for the operator's nod (~/.dev-studio/bin/role/approve-handoff.sh <state> ${DOC} <lead_wt>).\n`);

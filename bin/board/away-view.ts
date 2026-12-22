@@ -1,10 +1,10 @@
 // away-view.ts — board.json `away`: the "While you were away" list of each project, read when the board is built.
 // The decisions are `afk_decisions` joined to their question rows (the newest per question, as the merge hold
-// counts them); what merged and what went wrong come from what the loop recorded during the same spells. It
+// counts them), without the plans that started by themselves (they have their own cards); what merged and what went wrong come from what the loop recorded during the same spells. It
 // keeps no list of its own. A project is listed while AFK is on, while a decision is not marked Seen, or while a
 // merge is held.
 import type { Row, Store } from "../loop/core/store.ts";
-import { afkSpell, mergeHolds, type Decision } from "../loop/squad/afk.ts";
+import { afkSpell, isSelfStart, mergeHolds, type Decision } from "../loop/squad/afk.ts";
 
 /** A spell this long groups the list by squad. */
 const LONG_S = 24 * 3600;
@@ -69,8 +69,8 @@ function wrongOf(s: Store, project: string, from: number, during: (t: number) =>
 }
 
 function awayOf(s: Store, project: string, at: number): Away | null {
-  const all = s.db.query(`SELECT * FROM afk_decisions WHERE project = ?
-    AND id IN (SELECT MAX(id) FROM afk_decisions WHERE project = ? GROUP BY squad, question)`).all(project, project) as Decision[];
+  const all = (s.db.query(`SELECT * FROM afk_decisions WHERE project = ?
+    AND id IN (SELECT MAX(id) FROM afk_decisions WHERE project = ? GROUP BY squad, question)`).all(project, project) as Decision[]).filter((d) => !isSelfStart(d));
   const now = afkSpell(s, project, at);
   const unseen = all.filter((d) => d.seen_at == null);
 
@@ -78,7 +78,7 @@ function awayOf(s: Store, project: string, at: number): Away | null {
   for (const squad of new Set(all.map((d) => d.squad))) {
     const units = s.db.query("SELECT slug FROM units WHERE project = ? AND squad = ? AND COALESCE(status, '') NOT IN ('done', 'cancelled') ORDER BY slug")
       .all(project, squad) as Row[];
-    for (const { slug } of units) for (const d of mergeHolds(s, project, squad, String(slug))) {
+    for (const { slug } of units) for (const d of mergeHolds(s, project, squad, String(slug)).filter((x) => !isSelfStart(x))) {
       holds.set(d.id, [...(holds.get(d.id) ?? []), String(slug)]);
       heldUnits.add(squad + "/" + slug);
     }

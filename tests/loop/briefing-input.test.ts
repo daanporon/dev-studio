@@ -59,6 +59,8 @@ function seed(s: Store) {
   ins("events", { at: MON + 6 * H, project: L, squad: "stuck", kind: "squad_run", payload: { id: 1 } });
   ins("events", { at: MON + 7 * H, project: L, squad: "alpha", kind: "question_answered", payload: { id: "qa", title: "Approve plan: x?", answer: "approved", via: "board" } });
   ins("events", { at: MON - H, project: L, squad: "alpha", kind: "question_answered", payload: { id: "qb", title: "Earlier?", answer: "yes", via: "board" } });
+  // Plans that started by themselves, one in each window: the operator decided neither (asserted by the counts below).
+  for (const at of [MON + 7 * H, MON - H]) ins("events", { at, project: L, squad: "alpha", kind: "question_answered", payload: { id: "qs", title: "Approve plan: self?", answer: "approved", via: "self" } });
   // Squad "stuck": waiting on the operator, no unit progress, restarted three times in the window.
   ins("squads", { project: L, topic: "stuck", status: "waiting-on-you", doc: { topic: "stuck" }, ...at });
   ins("units", { project: L, squad: "stuck", slug: "s1", ord: 0, status: "planned", plan, ...at });

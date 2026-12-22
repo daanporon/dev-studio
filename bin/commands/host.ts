@@ -15,7 +15,7 @@ import { liveOn } from "../loop/squad/host-requeue.ts";
 import { accept, ensureMainKey, hostLine, listHosts, reject, remove, setDrain, linkListenHint } from "../link/host-keys.ts";
 import { HostSettingsError, hostShow, knownHost, rmHostKey, setHostKey } from "../loop/settings/host-settings.ts";
 import { HOURS_KEY } from "../loop/squad/afk-hours.ts";
-import { squadRoleHere } from "./afk.ts";
+import { squadRoleHere } from "../loop/messages/messages.ts";
 
 export const help = "list [--all] [--json] | key | accept <name> [--seats N] | reject <name> | remove <name> | drain <name> | undrain <name> | set <host> <key> <value> | rm <host> <key> | show <host> [--json] — side hosts that run worker seats (hosts rows) and each host's machine keys";
 

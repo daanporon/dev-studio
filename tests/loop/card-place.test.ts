@@ -135,7 +135,7 @@ const PLACES: Record<"needs" | "squad" | "quiet" | "note", string[]> = {
     "agent_unknown", "agent_rebroke", "studio_limited", "studio_context", "studio_adopt", "studio_start", "studio_move_up",
     "studio_move_backend", "restart_failed", "lifecycle_failed", "cancel_failed", "account_skills", "questions_dropped", "debrief",
     "archive_slow", "permission_prompt", "dialog_held", "self-review", "reset_expiring", "runaway_unit", "runaway_pause",
-    "ext_dep_missing", "main_red", "disk_low", "ticks_slow", "feedback_words", "review_stopped", "loop_refusal"],
+    "ext_dep_missing", "main_red", "plan_self_started", "plan_stopped", "disk_low", "ticks_slow", "feedback_words", "review_stopped", "loop_refusal"],
   squad: ["pr_stale", "msg_unanswered", "merge_waits_lead", "work_left", "plan_unapproved", "old_pr_open", "stop_ignored", "rebind_failed",
     "rebind_settle_failed", "run_mail_stuck", "stray_terminal", "duplicate_agent", "poke_not_taken", "poke_unanswered", "nest_drift", "tracker"],
   quiet: ["credits_moved", "login_moved", "gh_cache_cleared"],

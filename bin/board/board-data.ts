@@ -50,7 +50,7 @@ import { planUnitFacts } from "../loop/squad/plan-lines.ts";
 import { blockingForUnit, discussedAt, entryOf, list, pressing, pressRefused, questionUnit, waiting as waitingQuestions } from "../loop/messages/questions.ts";
 import { promptTitle } from "../lib/permission-prompt.ts";
 import { DEFAULTS as BRIEFING_DEFAULTS, gaveUp as briefingGaveUp, localDate, nextSlot, parseDays, parseTime, scheduleSince } from "../loop/reconcilers/briefing.ts";
-import { limit, limitEnv, limitLine, sideAllowed } from "../loop/settings/limits.ts";
+import { limit, limitEnv, limitLine, SELF_START_SETTING, sideAllowed } from "../loop/settings/limits.ts";
 import { ANSWERED, ANSWERED_BY, ENDED, HELD, RECEIVER_PAUSED, RECEIVER_RUNNING, UNREAD, WAITING } from "../loop/messages/messages.ts";
 import { autoUseAt, autoUseH, skipped } from "../loop/capacity/reset-expiry.ts";
 import { askedList, newAnswerCount, type AskState } from "../loop/messages/asked.ts";
@@ -3580,12 +3580,12 @@ export const LIMIT_GROUPS: (LimitMatch & { slug: string; subs?: LimitMatch[] })[
     { name: "Picking an account", keys: ["pick_session_max", "pick_weekly_max", "pick_room_pct", "pick_ttl_s", "pick_floor_builder"] },
     { name: "Expected load per member", prefixes: ["pick_load_"] },
   ] },
-  { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "empty_turn_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "afk_hours", "afk_working_hours", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "agent_mem_max_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "thinker_spend", "stale_min", "prompt_wait_min", "rest_min", "gone_min", "stale_lead_min", "stale_alert_min", "stale_rearm_h", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"], subs: [
+  { name: "Agents & nudges", slug: "agents", keys: ["quiet_nudge_min", "empty_turn_min", "long_step_min", "max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "afk_hours", "afk_working_hours", "plan_self_start", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "restart_rss_gb", "agent_mem_max_gb", "crash_window_min", "unit_token_x", "unit_spend_max", "unit_spend_stop_x", "thinker_spend", "stale_min", "prompt_wait_min", "rest_min", "gone_min", "stale_lead_min", "stale_alert_min", "stale_rearm_h", "chat_quiet_s", "chat_queue_min", "chat_files_keep_d", "msg_chase_min", "msg_reply_alert_min", "debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"], subs: [
     { name: "Seats & working hours", keys: ["max_builders", "max_light_builders", "light_lane_cpu_h", "focus_squad", "unblock_first", "seats", "builder_host_brake", "worktree_provider", "afk_hours", "afk_working_hours"] },
     { name: "Idle & stuck agents", keys: ["quiet_nudge_min", "long_step_min", "empty_turn_min", "prompt_wait_min", "stale_min", "stale_lead_min", "stale_alert_min", "stale_rearm_h", "rest_min", "gone_min", "crash_window_min", "restart_rss_gb", "agent_mem_max_gb"] },
     { name: "Unit spend", keys: ["thinker_spend"], prefixes: ["unit_"] },
     { name: "Messages & chat", prefixes: ["msg_", "chat_"] },
-    { name: "Squad wrap-up & notes", keys: ["debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"] },
+    { name: "Plans, wrap-up & notes", keys: ["plan_self_start", "debrief", "archive_debrief_min", "reopen_idle_min", "notes_cap"] },
   ] },
   { name: "PRs & merging", slug: "prs", keys: ["expected_checks", "auto_merge", "base_update", "github_budget_share", "pr_stale_min", "stale_repoke_min", "required_wait_min", "red_repoke_min", "merge_ready_repoke_min", "thinker_threads", "thinker_rule_min"] },
   { name: "Review", slug: "review", prefixes: ["review_"] },
@@ -3650,7 +3650,7 @@ function multiChoice(key: string, value: string) {
 // through `ds config import` (docs/settings.md), never from a web form. `reset` of an override stays allowed.
 export const FILE_ONLY_LIMITS = new Set(["cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"]);
 // The values a key's picker offers; null = free text.
-const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key === "board_https" || key === "web_terminal" ? ["off", "tailscale"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" || key === "self_review" || key === "ticket_required" ? ["off", "on"] : key === "unblock_first" || key === "debrief" || key === "thinker_threads" || key === "thinker_spend" || key === "herdr_sound" || key === "side_hosts" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : key === "tracker" ? ["none", "linear"] : null;
+const allowedValues = (key: string): string[] | null => key === "review_block_severity" || key === "review_block_severity_risky" ? ["P0", "P1", "P2", "P3"] : key === "compact_mode_studio" ? ["compact", "off"] : key === "studio_move" ? ["auto", "ask", "off"] : key === "link_listen" ? ["auto", "on", "off"] : key === "board_https" || key === "web_terminal" ? ["off", "tailscale"] : key.startsWith("compact_mode_") ? ["compact", "clear", "off"] : key === "host_tidy" ? ["report", "apply"] : key === "builder_host_brake" || key === "feedback" || key === "self_review" || key === "ticket_required" || key === "plan_self_start" ? ["off", "on"] : key === "unblock_first" || key === "debrief" || key === "thinker_threads" || key === "thinker_spend" || key === "herdr_sound" || key === "side_hosts" ? ["on", "off"] : key === "worktree_provider" ? [...PROVIDER_SETTINGS] : key === "tracker" ? ["none", "linear"] : null;
 export function limitsJson(project: string, root = stateRoot()) {
   return withDb((db) => {
     const limits = db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf' ORDER BY rowid").map((d) => {
@@ -3663,7 +3663,7 @@ export function limitsJson(project: string, root = stateRoot()) {
       // U25, KTD16: a `[host]` key is main's own (env, main's override, the default); a project row of it stays, unread.
       const host = isHostKey(key), hl = host ? hostLine(db.s.db, SELF, key, env) : null;
       const [value, source] = hl ? [first(hl.value), hl.value === null ? "unset" : hl.source === "host" ? "host" : hl.source!]
-        : process.env[env] ? [process.env[env]!, "env"]
+        : process.env[env] && key !== SELF_START_SETTING ? [process.env[env]!, "env"]
         : first(own?.value) ? [first(own?.value), "override"] : first(d.value) ? [first(d.value), "default"] : ["", "unset"];
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
       const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "watch_folders" ? WATCH_FOLDERS_HINT : key === "dev_studio_review" ? "auto, off or a project label" : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null;
