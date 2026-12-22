@@ -61,6 +61,7 @@ has conventions/self-review.md "direction-review"
 has conventions/self-review.md "Fixes in the window"
 has conventions/self-review.md "**what would end it**"
 has conventions/self-review.md "must fail on a real past case"
+has conventions/self-review.md "A kind seen in three or more PRs is a theme"
 # The dev-studio round's wider scope.
 has conventions/self-review.md "end with work worth building"
 has conventions/self-review.md "**the program**, **how it is used**, **this repo**"
@@ -84,9 +85,9 @@ has conventions/self-review.md "Never plan or propose a dev-studio fix"
 has docs/USAGE.md "reads the board chats"
 has docs/USAGE.md "Let only one machine propose the fixes"
 # The facts' headings the recipe sends the Thinker to.
-for h in "Where the operator steered" "Merged into dev-studio" "Feedback posted from this host"; do
+for h in "What reviews found" "Where the operator steered" "Merged into dev-studio" "Feedback posted from this host"; do
   has conventions/self-review.md "\"$h\""
-  if grep -qF -- "$h" "$ROOT/bin/commands/review-input.ts" "$ROOT/bin/loop/squad/review-steering.ts"; then ok "review-input prints $h"; else bad "review-input prints no $h"; fi
+  if grep -qF -- "$h" "$ROOT/bin/commands/review-input.ts" "$ROOT/bin/loop/squad/review-steering.ts" "$ROOT/bin/loop/squad/review-found.ts"; then ok "review-input prints $h"; else bad "review-input prints no $h"; fi
 done
 has roles/thinker.md "A framing that names \`conventions/self-review.md\` is an **investigate** start"
 has AGENTS.md "bin/ds review-input <label>"
