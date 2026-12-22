@@ -1,13 +1,13 @@
 // review-input.test.ts — self-review U1: `ds review-input`, the read-only facts behind a self-review
 // round, on a seeded store with a pinned clock (DS_NOW). Project "tool" holds conventions/self-review.md
 // (a dev-studio round), project "shop" does not (a project round).
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, openReadOnly, type Store } from "../../bin/loop/core/store.ts";
 import { collect, debriefParts, fixesOf, render, windowOf, type Facts } from "../../bin/commands/review-input.ts";
-import { roundKind } from "../../bin/loop/squad/review-window.ts";
+import { devStudioReviewer, roundKind } from "../../bin/loop/squad/review-window.ts";
 import { auditFacts, auditLines, recordAudit, recordPath, roleModels, type AuditDeps } from "../../bin/loop/squad/audit-record.ts";
 
 const DS = join(import.meta.dir, "..", "..", "bin", "ds");
@@ -129,6 +129,72 @@ function ds(...args: string[]) {
   const p = Bun.spawnSync([DS, "review-input", ...args], { env: { ...process.env, DS_STATE_ROOT: dir, DS_NOW: String(T) } });
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
 }
+
+describe("which project is dev-studio, and which one checks it", () => {
+  const ORIGIN = "Example-Org/dev-studio";
+  let savedOrigin: string | undefined, root = "", s: Store;
+  const add = (label: string, row: Record<string, unknown> = {}, recipe = false) => {
+    const repo = join(root, "repos", label);
+    mkdirSync(repo, { recursive: true });
+    if (recipe) file(join(repo, "conventions/self-review.md"), "recipe\n");
+    insert(s, "projects", { label, home_repo: `path:${repo}`, observed_at: T, ...row });
+    return repo;
+  };
+  const config = (project: string, key: string, value: string) => s.upsert("config", { project, file: "limits.conf", key }, { value, observed_at: T });
+  beforeEach(() => {
+    savedOrigin = process.env.DS_FEEDBACK_ORIGIN;
+    process.env.DS_FEEDBACK_ORIGIN = `https://github.com/${ORIGIN}.git`;
+    root = mkdtempSync(join(tmpdir(), "review-kind-"));
+    s = open(root);
+  });
+  afterEach(() => {
+    s.close();
+    rmSync(root, { recursive: true, force: true });
+    if (savedOrigin === undefined) delete process.env.DS_FEEDBACK_ORIGIN; else process.env.DS_FEEDBACK_ORIGIN = savedOrigin;
+  });
+
+  test("the repo that is this host's dev-studio origin is dev-studio, also without the recipe in its checkout", () => {
+    add("behind", { owner: "example-org", name: "Dev-Studio" });
+    const repo = add("no-owner");
+    Bun.spawnSync(["git", "init", "-q", repo]);
+    Bun.spawnSync(["git", "-C", repo, "remote", "add", "origin", `git@github.com:${ORIGIN}.git`]);
+    add("other", { owner: "example-org", name: "shop" });
+    add("fork", { owner: "someone", name: "dev-studio" }, true);
+    expect(["behind", "no-owner", "other", "fork"].map((p) => roundKind(s, p))).toEqual(["dev-studio", "dev-studio", "project", "dev-studio"]);
+  });
+
+  test("with no known host origin only the recipe file counts", () => {
+    delete process.env.DS_FEEDBACK_ORIGIN;       // a temp state root: the checkout's origin is not read
+    add("behind", { owner: "example-org", name: "dev-studio" });
+    expect(roundKind(s, "behind")).toBe("project");
+  });
+
+  test("auto picks the dev-studio project with Self-review on, the repo before a fork", () => {
+    add("a-fork", {}, true);
+    add("studio", { owner: "example-org", name: "dev-studio" });
+    add("shop", { owner: "example-org", name: "shop" });
+    expect(devStudioReviewer(s)).toEqual({ project: null, line: "Nobody checks dev-studio: Self-review is off for studio" });
+    config("a-fork", "self_review", "on");
+    expect(devStudioReviewer(s).project).toBe("a-fork");
+    config("studio", "self_review", "on");
+    expect(devStudioReviewer(s)).toEqual({ project: "studio", line: "studio checks dev-studio on this machine and proposes fixes" });
+  });
+
+  test("a chosen label, off, and a label that no longer exists", () => {
+    add("shop", { owner: "example-org", name: "shop" });
+    expect(devStudioReviewer(s).line).toBe("Nobody checks dev-studio: no project here is dev-studio");
+    config("", "dev_studio_review", "shop");
+    expect(devStudioReviewer(s).line).toBe("Nobody checks dev-studio: Self-review is off for shop");
+    config("shop", "self_review", "on");
+    expect(devStudioReviewer(s)).toEqual({ project: "shop", line: "shop checks dev-studio on this machine and writes to feedback" });
+    expect(render(collect(s, windowOf(s, "shop", {}, T)))).toContain("This project checks how dev-studio worked on this machine.");
+    config("", "dev_studio_review", "off");
+    expect(devStudioReviewer(s)).toEqual({ project: null, line: "Nobody checks dev-studio on this machine" });
+    expect(render(collect(s, windowOf(s, "shop", {}, T)))).not.toContain("This project checks how dev-studio worked on this machine.");
+    config("", "dev_studio_review", "gone");
+    expect(devStudioReviewer(s).line).toBe("Nobody checks dev-studio: there is no project gone");
+  });
+});
 
 describe("scope and window", () => {
   test("the project's repo gives the kind of round", () => {

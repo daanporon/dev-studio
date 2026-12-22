@@ -174,3 +174,15 @@ run("an unsaved project edit marks the Project tab while on Host, and is still t
   expect(control(p.doc, "max_builders").value).toBe("7");
   expect(p.$("#settings .set-bar-n").textContent).toBe("1 unsaved change");
 });
+
+test("dev_studio_review on the Host tab: Automatic, Nobody or a project, with the line saying who checks", async () => {
+  const limits = { limits: [lim("Self-review", "self_review"), lim("Self-review", "dev_studio_review", true)], groups: ["Self-review"], group_slugs: { "Self-review": "self-review" } };
+  const k = { ...key("dev_studio_review", "auto"), allowed: ["auto", "off", "shop"], labels: { auto: "Automatic", off: "Nobody" }, hint: "shop checks dev-studio on this machine and writes to feedback" };
+  const p = await settingsPage({ hash: "#settings/host-self-review", limits, fixtures: { "api/hosts": { ...HOSTS(false), hosts: [{ name: "local", main: true, keys: [k] }] } } });
+  try {
+    await until(() => row(p.doc, "dev_studio_review"));
+    expect([...control(p.doc, "dev_studio_review").querySelectorAll("option")].map((o: any) => o.textContent)).toEqual(["Automatic", "Nobody", "shop"]);
+    expect(p.$("#settings .host-hint").textContent).toBe(k.hint);
+    expect(p.r.errors).toEqual([]);
+  } finally { await p.w.happyDOM.close(); }
+});

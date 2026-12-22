@@ -81,11 +81,12 @@ import { CAT_SQL, NOISE, catList, catWhere, sqlList as kindList } from "./event-
 import { CHAT_FILE_NAME, chatFileKind, chatFilePath, chatFileUrl } from "../loop/chat/files.ts";
 import { feedbackOn, feedbackRepo } from "../loop/feedback/post.ts";
 import { FEEDBACK_OPEN_STATES } from "../loop/core/kinds.ts";
-import { reviewOn, reviewState } from "../loop/squad/self-review.ts";
+import { reviewState } from "../loop/squad/self-review.ts";
+import { devStudioReviewer, reviewOn } from "../loop/squad/review-window.ts";
 import { SCHEDULE_EVENT as REVIEW_SCHEDULE_EVENT, settings as reviewSettings } from "../loop/reconcilers/self-review.ts";
 import { DEFAULT_BACKEND, PROVIDER_SETTINGS, defaultProvider, isBackend } from "../backend/registry.ts";
 import { restartClaimed, restartWish, studioBackend, studioLive, studioUnlisted } from "../loop/squad/studio.ts";
-import { hostKeys, hostLine, hostOverride, hostWord, isHostKey, SELF } from "../lib/host-settings.ts";
+import { hostKeys, hostLine, hostOverride, hostWord, isHostKey, MAIN_ONLY, SELF } from "../lib/host-settings.ts";
 import { hostSample as placeSample, hostSeats, seatMemberIds, seatsUsed, sideBrake, sideValue } from "../loop/capacity/place.ts";
 import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
 import { hostLink, hostUnreachable } from "../loop/squad/host-reach.ts";
@@ -3565,7 +3566,7 @@ export const LIMIT_GROUPS: (LimitMatch & { slug: string; subs?: LimitMatch[] })[
   { name: "Host tidy", slug: "tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
   { name: "Notifications", slug: "notifications", keys: ["herdr_sound"] },
   { name: "Feedback", slug: "feedback", keys: ["feedback"], prefixes: ["feedback_"] },
-  { name: "Self-review", slug: "self-review", keys: ["self_review", "review_time", "review_days"] },
+  { name: "Self-review", slug: "self-review", keys: ["self_review", "review_time", "review_days", "dev_studio_review"] },
 ];
 export function limitGroup(key: string): string {
   if (key === "side_hosts") return "Hosts";   // edited per project in Settings → Hosts only, so no category page lists it
@@ -3631,7 +3632,7 @@ export function limitsJson(project: string, root = stateRoot()) {
         : process.env[env] ? [process.env[env]!, "env"]
         : first(own?.value) ? [first(own?.value), "override"] : first(d.value) ? [first(d.value), "default"] : ["", "unset"];
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
-      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null;
+      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "dev_studio_review" ? "auto, off or a project label" : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null;
       const changed = source === "override" ? lastChange(db, project, "limits.conf", key) : source === "host" ? hostLastChange(db, SELF, key) : null;
       return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), ...multiChoice(key, value), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key), sub: limitSubs(key)[subIndex(key)]?.name };
     }).sort((a, b) => subIndex(a.key) - subIndex(b.key));   // the page draws sub-headings in this order
@@ -3642,6 +3643,12 @@ export function limitsJson(project: string, root = stateRoot()) {
   }, root);
 }
 
+// dev_studio_review's picker (every project by name), and under it what the value in use does.
+const reviewerPicker = (db: Db) => ({
+  allowed: ["auto", "off", ...db.all("SELECT label FROM projects ORDER BY label").map((r) => String(r.label))],
+  labels: { auto: "Automatic", off: "Nobody" }, hint: devStudioReviewer(db.s).line,
+});
+
 // GET /api/hosts (side-loop-host U17, issue #127): Settings → Hosts. A row for main (`local`) and one per accepted
 // side host, with every [host] key and where its value comes from on that host (env | override | default | unset),
 // and the command a new side host joins with. Pending joins are Needs-you cards, listed here by name only.
@@ -3649,7 +3656,7 @@ export function limitsJson(project: string, root = stateRoot()) {
 function hostKeyRows(db: Db, host: string, reported: Record<string, string>) {
   const comments = new Map(db.all("SELECT key, value, comment FROM config WHERE project = '' AND file = 'limits.conf'").map((r) => [String(r.key), String(r.comment ?? "")]));
   // Main's seats are its projects' max_builders (Settings → Agents & nudges), so main has no `seats` to edit here.
-  return hostKeys().filter((key) => !(host === SELF && key === "seats")).map((key) => {
+  return hostKeys().filter((key) => host === SELF ? key !== "seats" : !MAIN_ONLY.has(key)).map((key) => {
     const env = limitEnv(key), fileOnly = FILE_ONLY_LIMITS.has(key), line = hostLine(db.s.db, host, key, env);
     const sideDefault = host !== SELF && line.source !== "host" ? SIDE_DEFAULTS[key] : undefined;
     const first = (v: string | null | undefined) => v == null ? "" : fileOnly ? v.trim() : v.trim().split(/\s+/)[0] ?? "";
@@ -3657,7 +3664,7 @@ function hostKeyRows(db: Db, host: string, reported: Record<string, string>) {
     const value = own === undefined ? here : first(own);
     const source = own !== undefined ? "env" : !value ? "unset" : line.source === "host" ? "override" : line.source ?? "default";
     return { key, value, source, env, override: hostOverride(db.s.db, host, key), main_reads: own !== undefined && here !== value ? here || "-" : null,
-      comment: comments.get(key) ?? "", allowed: allowedValues(key), fileOnly, hint: key === "web_terminal" ? `on only from a shell (the board can turn it off): ds host set ${host} web_terminal tailscale` : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null };
+      comment: comments.get(key) ?? "", allowed: allowedValues(key), fileOnly, hint: key === "web_terminal" ? `on only from a shell (the board can turn it off): ds host set ${host} web_terminal tailscale` : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null, ...(key === "dev_studio_review" ? reviewerPicker(db) : {}) };
   });
 }
 
