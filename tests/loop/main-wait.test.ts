@@ -208,9 +208,23 @@ test("another repo's main is named in full, and a squad whose repo is not known 
   const f = stateFile({ repo: null });
   const no = f.cmd("wait-on", "task", "main", "--why", "red checks");
   expect(no.code).not.toBe(0);
-  expect(no.err).toContain("main:<owner>/<repo>");
+  expect(no.err).toContain("does not know this squad's GitHub repo yet");
   expect(f.cmd("wait-on", "task", "--ext-dep", "main:acme/lib", "--why", "red checks")).toMatchObject({ code: 0 });
   expect(f.unit().ext_deps).toEqual(["main:acme/lib"]);
+});
+
+test("a plan line can wait on main, and a re-run gives a met wait back to a planned unit only", () => {
+  const f = stateFile({ units: [] }), plan = join(f.root, "p", "squads", "plan.md");
+  writeFileSync(plan, "U1 — Needs a green main — deps: none — ext-deps: main — Tier: standard\n");
+  expect(f.cmd("register-plan", plan)).toMatchObject({ code: 0 });
+  const slug = String((JSON.parse(readFileSync(f.file, "utf8")).units as Row[])[0].slug);
+  expect(f.unit(slug).ext_deps).toEqual([MAIN]);
+  f.cmd("drop-ext-dep", slug, "main");
+  f.cmd("register-plan", plan);
+  expect(f.unit(slug).ext_deps).toEqual([MAIN]);
+  f.cmd("drop-ext-dep", slug, "main"); f.cmd("set-unit-status", slug, "dispatched");
+  f.cmd("register-plan", plan);
+  expect(f.unit(slug).ext_deps ?? []).toEqual([]);
 });
 
 test("a squad's own unit named main is still that unit", () => {
