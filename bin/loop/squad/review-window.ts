@@ -5,6 +5,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Row, Store } from "../core/store.ts";
+import { checkoutOrigin, testRootReason } from "../feedback/post.ts";
+import { hostWord } from "../../lib/host-settings.ts";
+import { limit } from "../settings/limits.ts";
+import { repoOf } from "../settings/projects.ts";
 
 export const KINDS = ["dev-studio", "project"] as const;
 export type RoundKind = (typeof KINDS)[number];
@@ -15,10 +19,46 @@ export const HOST = "~/.dev-studio";
 export const RECIPE_HOST = `${HOST}/${RECIPE}`;
 export const FIRST_WINDOW_S = 7 * 86_400;
 
-// A dev-studio round when the project's repo holds the recipe, else a project round.
+const recipeIn = (row: Row | null): boolean => {
+  const repo = String(row?.home_repo ?? "").replace(/^path:/, "");
+  return !!repo && existsSync(join(repo, RECIPE));
+};
+
+// Whether the project's GitHub repo is the origin of this host's dev-studio checkout.
+function isOrigin(store: Store, row: Row | null): boolean {
+  const origin = row && !testRootReason(store) ? checkoutOrigin() : null;
+  if (!row || !origin) return false;
+  const repo = row.owner && row.name ? { owner: row.owner, name: row.name } : repoOf(String(row.home_repo ?? ""));
+  return !!repo && `${repo.owner}/${repo.name}`.toLowerCase() === origin.toLowerCase();
+}
+
+// A dev-studio round when the project is dev-studio by its repo, or holds the recipe (a fork); else a project round.
 export function roundKind(store: Store, project: string): RoundKind {
-  const repo = String(store.get("projects", { label: project })?.home_repo ?? "").replace(/^path:/, "");
-  return repo && existsSync(join(repo, RECIPE)) ? "dev-studio" : "project";
+  const row = store.get("projects", { label: project });
+  return isOrigin(store, row) || recipeIn(row) ? "dev-studio" : "project";
+}
+
+export const reviewOn = (store: Store, project: string): boolean => String(limit(store, project, "self_review") ?? "").trim().split(/\s+/)[0] === "on";
+
+export type Reviewer = { project: string | null; line: string };
+
+/** The project that checks how dev-studio worked on this machine (the host key `dev_studio_review`), and a line saying so. */
+export function devStudioReviewer(store: Store): Reviewer {
+  const set = hostWord(store.db, "dev_studio_review") ?? "auto";
+  const nobody = (why: string): Reviewer => ({ project: null, line: `Nobody checks dev-studio${why}` });
+  if (set === "off") return nobody(" on this machine");
+  let label = set;
+  if (set === "auto") {
+    const rows = store.db.query("SELECT * FROM projects ORDER BY label").all() as Row[];
+    const own = rows.filter((r) => isOrigin(store, r));
+    // The repo itself comes before a fork that only holds the recipe.
+    const found = [...own, ...rows.filter((r) => !own.includes(r) && recipeIn(r))].map((r) => String(r.label));
+    if (!found.length) return nobody(": no project here is dev-studio");
+    label = found.find((l) => reviewOn(store, l)) ?? found[0];
+  } else if (!store.get("projects", { label })) return nobody(`: there is no project ${label}`);
+  if (!reviewOn(store, label)) return nobody(`: Self-review is off for ${label}`);
+  return { project: label, line: roundKind(store, label) === "dev-studio" ? `${label} checks dev-studio on this machine and proposes fixes`
+    : `${label} checks dev-studio on this machine and writes to feedback` };
 }
 
 // The kind a round's framing names (`--scope <kind>`), else null.

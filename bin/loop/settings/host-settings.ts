@@ -5,7 +5,7 @@
 // `ds host accept` (a new side host gets seats and its brake on). A side host reads its own rows from the settings
 // copy (bin/link/replica.ts), never writes them.
 import { limitValueProblem } from "../../lib/operator.ts";
-import { hostKeys, hostLine, isHostKey, SELF, type HostLine } from "../../lib/host-settings.ts";
+import { hostKeys, hostLine, isHostKey, MAIN_ONLY, SELF, type HostLine } from "../../lib/host-settings.ts";
 import { limitEnv } from "./limits.ts";
 import { SHELL_ONLY_LIMITS } from "./settings.ts";
 import { now as clock, type Store } from "../core/store.ts";
@@ -59,6 +59,7 @@ function write(store: Store, host: string, key: string, value: string | null, ac
 export function setHostKey(store: Store, host: string, key: string, value: string, actor: string, at = clock()): HostChange[] {
   if (!knownHost(store, host)) fail(`no host '${host}' (main is local; side hosts: ds host list)`);
   checkKey(key);
+  if (host !== SELF && MAIN_ONLY.has(key)) fail(`${key} is main's setting: ds host set local ${key} <value>`);
   const v = checkValue(key, value.trim().split(/\s+/).join(" "));
   return store.tx(() => { const c = write(store, host, key, v, actor, at); return c ? [c] : []; });
 }
@@ -77,7 +78,7 @@ export function acceptDefaults(store: Store, host: string, seats: number, actor:
 
 /** Every host key for `host` with its value and source (env only for this host: main cannot see a side host's env). */
 export function hostShow(store: Store, host: string): HostLine[] {
-  return hostKeys().map((k) => hostLine(store.db, host, k, limitEnv(k)));
+  return hostKeys().filter((k) => host === SELF || !MAIN_ONLY.has(k)).map((k) => hostLine(store.db, host, k, limitEnv(k)));
 }
 
 /** A host's rows go with the host (`ds host remove`): the history keeps them. */
