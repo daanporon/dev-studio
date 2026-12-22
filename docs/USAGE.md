@@ -1349,7 +1349,8 @@ A plan starts by itself only when all of this holds; the loop's store checks it,
   started on that same answer. An answer given in a terminal, or decided while you were away, does not count;
 - the squad is not in `lfg` and AFK is off: those have their own rules.
 
-If one of these fails or is unclear, the same call asks you to approve the plan as always and keeps the reason with the question.
+If one of these fails or is unclear, the same call asks you to approve the plan as always and keeps the reason with the question. The card shows it as **Not started by
+itself:** <reason>.
 
 **The card.** Under **Needs you**, *Started by itself: <plan>* shows what you get, the steps, the direction you picked
 and the Thinker's line on why it is exactly that. Nothing waits for your answer: Builders start and PRs merge by the
@@ -1362,7 +1363,8 @@ project's normal rule. The card stays until you answer it, also after the work m
 
 Only those words count as an answer, on the board and through an MCP client: any other text is refused and the card stays.
 
-**After Stop it** a card *Stopped: <plan>* names the merged PRs, the held PRs and the paused units. Only two things release them: you approve the
+**After Stop it** a card *Stopped: <plan>* names the merged PRs, the held PRs, the paused units and the units that had not
+started. Each unit of the plan that is not cancelled is in one of these lists only. Only two things release them: you approve the
 plan again when the Thinker asks, or its units are cancelled. Switching the squad to `lfg` or `ds afk settled` does not. The card stays while a
 PR is held; after that **OK** takes it away.
 

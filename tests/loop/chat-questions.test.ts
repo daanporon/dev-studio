@@ -121,7 +121,7 @@ test("chatJson shows the text left at the prompt while a send waits or the newes
 
 test("a card that advises waiting carries why not now to the chat, the board and the text board", () => {
   const d = seed([
-    { id: "q-wait", asker: "thinker", question: "When?", blocking: true, since: "2026-11-25T10:00:00Z", why_not_now: "u2 rewrites the same file" },
+    { id: "q-wait", asker: "thinker", question: "When?", blocking: true, since: "2026-11-25T10:00:00Z", why_not_now: "u2 rewrites the same file", self_start_refused: "a unit is hard" },
     { id: "q-plain", asker: "thinker", question: "Which?", blocking: false, since: "2026-11-25T11:00:00Z" },
   ]);
   expect((chatJson({ project: "demo", topic: "sq", wt: LEAD }, d) as any).questions.map((q: any) => q.why_not_now)).toEqual(["u2 rewrites the same file", null]);
@@ -129,4 +129,8 @@ test("a card that advises waiting carries why not now to the chat, the board and
   expect(b.needs_you.find((n: any) => n.id === "q-wait")?.why_not_now).toBe("u2 rewrites the same file");
   expect(b.squads[0].questions[0].why_not_now).toBe("u2 rewrites the same file");
   expect(renderText(b)).toContain("why not now: u2 rewrites the same file");
+  expect((chatJson({ project: "demo", topic: "sq", wt: LEAD }, d) as any).questions.map((q: any) => q.self_start_refused)).toEqual(["a unit is hard", null]);
+  expect(b.needs_you.find((n: any) => n.id === "q-wait")?.self_start_refused).toBe("a unit is hard");
+  expect(b.squads[0].questions[0].self_start_refused).toBe("a unit is hard");
+  expect(renderText(b)).toContain("not started by itself: a unit is hard");
 });
