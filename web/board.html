@@ -3195,7 +3195,7 @@ function BrakeBanner({ br }) {
   const text = !br.on ? "Host over crit: " + brakeLine(br) + " · the brake is off here" + (others.length ? ", on for " + others.join(", ") : "")
     : br.holding ? "Host brake holding " + br.held + " start" + (br.held === 1 ? "" : "s") + ": " + brakeLine(br) + " · " + br.setting
     : "Host brake armed: " + brakeLine(br) + " · " + (br.free <= 0 ? "no free seat now" : !br.waiting ? "no unit waits for a seat"
-      : br.waiting + " wait" + (br.waiting === 1 ? "s" : "") + " for a seat" + (br.light_only ? ", the free one takes light units only" : ""));
+      : br.waiting + " wait" + (br.waiting === 1 ? "s" : "") + " for a seat" + (br.light_only ? (br.free > 1 ? ", the free seats take light units only" : ", the free one takes light units only") : ""));
   return html`<div class=${"fbrake" + (br.holding ? " holding" : br.on ? " armed" : " off")} id="flow-brake" role="status"><span>${br.holding && html`${icon("brake")} `}${text}</span>
     <button class="btn sm" onClick=${() => { location.hash = "#settings/host-agents"; }} title=${"Open Settings: " + br.setting}>Settings</button></div>`;
 }

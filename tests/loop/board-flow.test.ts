@@ -447,5 +447,18 @@ test("standing line: several waits name the one that frees the most units and co
 
 test("standing line: no line while a Builder's start is in flight or nothing is waited for", () => {
   expect(line([waiting("u1", { pick: picked("ok", { slot: 1 }) }), waiting("u2", { hold: true })])).toBeNull();
-  expect(line([unit("u1")])).toBeNull();
+  expect(line([])).toBeNull();
+});
+
+test("standing line: a started unit with no PR names its idle or missing Builder, a running review shows none", () => {
+  expect(line([unit("u1")])).toBe("u1's Builder is idle with no PR. The Lead has to act.");
+  expect(line([unit("u1", { no_builder: true })])).toBe("u1 has no Builder. The Lead has to act.");
+  const u = unit("u1"), f = flow([u], [], 10, [{ project: P, squad: S, slug: "u1", state: "reviewing", since: N, kind: null, round: null, findings: null }]);
+  expect(standingLine([u], new Map(f.cards.map((c) => [c.key, c])), new Map(), N)).toBeNull();
+});
+
+test("standing line: a ready PR waiting for finish-unit, and the operator's pause over a Lead hold", () => {
+  expect(line([unit("u1", { pr: pr("12"), verdict: "ready" })])).toBe("Waits for its Builder to finish PR #12. Goes on by itself.");
+  expect(line([unit("u1", { paused: true, paused_why: "paused by you", lead_hold: { why: "main is broken", pr: "o/r#9" } })]))
+    .toBe("Paused by you. Goes on when you resume it.");
 });

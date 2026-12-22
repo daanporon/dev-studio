@@ -3330,7 +3330,7 @@ export function brakeText(br: any): string | null {
   const h = br.hit, line = `${h.metric} ${h.value}${h.unit} ≥ crit ${h.crit}${h.unit} (${h.key})`;
   if (!br.on) return `BRAKE  host over crit: ${line} · the brake is off here${br.projects.length ? `, on for ${br.projects.join(", ")}` : ""}`;
   if (br.holding) return `BRAKE  holding ${br.held} start${br.held === 1 ? "" : "s"}: ${line} · set ${br.setting} off to start anyway`;
-  return `BRAKE  armed: ${line} · ${br.free <= 0 ? "no free seat now" : !br.waiting ? "no unit waits for a seat" : `${br.waiting} wait${br.waiting === 1 ? "s" : ""} for a seat${br.light_only ? ", the free one takes light units only" : ""}`}`;
+  return `BRAKE  armed: ${line} · ${br.free <= 0 ? "no free seat now" : !br.waiting ? "no unit waits for a seat" : `${br.waiting} wait${br.waiting === 1 ? "s" : ""} for a seat${br.light_only ? (br.free > 1 ? ", the free seats take light units only" : ", the free one takes light units only") : ""}`}`;
 }
 
 // The Feedback panel's header facts (ds-feedback-github-issues U4): the repo drafts go to (null: posting off),
