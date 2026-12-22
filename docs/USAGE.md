@@ -2241,10 +2241,11 @@ A self-review round is a squad in investigate mode that reads the past week's fa
 and asks you which fixes to do. A dev-studio project's round reviews dev-studio, across every project on the
 host; any other project reviews itself, and sends dev-studio findings to ds-feedback.
 
-The dev-studio round, when it is also the one that checks dev-studio (below), asks where you had to steer, what the tokens bought and whether the last work helped. It
-covers the program, how you use it and the dev-studio repo, and ranks what saves steering or tokens first. To
-do that it reads the board chats of every project on the host, your dismissed cards and the answers that
-differ from the suggestion, and the open GitHub issues, those posted by other machines apart. No quote from a
+The dev-studio round asks whether the last work helped, and covers the program, how you use it and the
+dev-studio repo, with the open GitHub issues, those posted by other machines apart. When it is also the one
+that checks dev-studio (below), it asks where you had to steer and what the tokens bought, and ranks what
+saves steering or tokens first: it reads the board chats of every project on the host, your dismissed cards
+and the answers that differ from the suggestion. No quote from a
 chat goes into an issue, a PR or the repo. When another project checks dev-studio (below), its round reads the
 same facts and writes at most five feedback notes, with no dev-studio fix.
 
