@@ -219,6 +219,18 @@ describe("the loop dispatches a ready Builder (no poke)", () => {
     expect(t.pokes()).toEqual([]);
   });
 
+  test("a unit stored with - as its worktree and dep starts, and its row is repaired", async () => {
+    const t = setup();
+    t.s.db.run("INSERT INTO units (project, squad, slug, status, builder_wt, deps, ext_deps, observed_at, updated_at) VALUES ('fx', 'demo', 'u12-dash', 'planned', '-', ?, '[]', ?, ?)", [JSON.stringify(["-"]), T, T]);
+    t.s.db.run("INSERT INTO units (project, squad, slug, status, builder_wt, deps, ext_deps, observed_at, updated_at) VALUES ('fx', 'demo', 'u13-dash', 'planned', 'wt', ?, '[]', ?, ?)", [JSON.stringify(["-", U2]), T, T]);
+    await t.tick(T);
+    expect(t.wish("u12-dash")?.want).toBe("running");
+    expect(t.wish("u13-dash")).toBeNull();   // its real dep still counts
+    const row = (slug: string) => t.s.db.query("SELECT builder_wt, deps FROM units WHERE slug = ?").get(slug);
+    expect(row("u12-dash")).toEqual({ builder_wt: "", deps: "[]" });
+    expect(row("u13-dash")).toEqual({ builder_wt: "wt", deps: JSON.stringify([U2]) });
+  });
+
   test("an ext dep not done or a blocking question: no wish; answered and done: wished", async () => {
     const t = setup();
     for (const h of ["u6-takes-u5", "u8-waits", "u9-ext-archived"]) t.unit(h, "hold", 1);
