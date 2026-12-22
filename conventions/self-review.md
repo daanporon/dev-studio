@@ -90,6 +90,10 @@ and each ranked item says which part it comes from. Items that save steering or 
 above a tidy-up of this repo's tests. Each item says how many chats, overruled answers or tokens stand
 behind it, and which count the next round should see go down.
 
+**No steering or token facts:** the facts hold "Where the operator steered" and "Tokens" only when
+`dev_studio_review` names this project. Without them, another project checks how dev-studio worked, or
+nobody does: say so in the findings' line for **how it is used**, and judge tokens from the dearest units and runaways alone.
+
 ### Did the last work help
 
 **What was done since:** for each item the last round planned and each larger theme among the merged
@@ -104,7 +108,7 @@ window before. Name work that merged without helping. "Landed" alone is not an a
 **Tokens:** say what each project got for its tokens, why the dearest squads and roles were dear, and
 name any rise of a quarter or more against the window before. Open a transcript only for those.
 
-**Feedback from outside:** list the open issues with `gh issue list --state open` in the round's
+**Feedback from outside:** list the open issues with `gh issue list --state open --limit 200` in the round's
 worktree. An issue under "Feedback posted from this host" is already covered by its note, unless it is
 marked comment only. Any other issue is new input, also when its body has a `ds-key` line: that one came
 from another machine's dev-studio. Read its comments too, because a note can be posted as a comment on

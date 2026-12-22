@@ -2241,7 +2241,7 @@ A self-review round is a squad in investigate mode that reads the past week's fa
 and asks you which fixes to do. A dev-studio project's round reviews dev-studio, across every project on the
 host; any other project reviews itself, and sends dev-studio findings to ds-feedback.
 
-The dev-studio round asks where you had to steer, what the tokens bought and whether the last work helped. It
+The dev-studio round, when it is also the one that checks dev-studio (below), asks where you had to steer, what the tokens bought and whether the last work helped. It
 covers the program, how you use it and the dev-studio repo, and ranks what saves steering or tokens first. To
 do that it reads the board chats of every project on the host, your dismissed cards and the answers that
 differ from the suggestion, and the open GitHub issues, those posted by other machines apart. No quote from a
@@ -2297,8 +2297,8 @@ One project checks how dev-studio worked on this machine. Settings → Self-revi
 bin/ds host set local dev_studio_review <auto|off|label>
 ```
 
-Another machine's dev-studio takes part by sending notes, not chats. There, pick a project under
-Self-review → **Host**, switch `self_review` on for it and `feedback` on, set up the leak word list, and
+Another machine's dev-studio takes part by sending notes, not chats. There, pick a project that is
+not dev-studio under Self-review → **Host**, switch `self_review` on for it and `feedback` on, set up the leak word list, and
 press **Post** on each draft: the note arrives here as a GitHub issue. Let only one machine propose the fixes.
 
 ### The weekly card
