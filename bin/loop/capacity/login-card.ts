@@ -3,8 +3,8 @@
 // Run by the limits reconciler each tick, per project, with the workers it built (any role, the Studio
 // too), next to credits-card.ts. For every live login hold (login.ts) with a member of this project on it:
 // one `alert`, subject `login.card|<agent>/<account>`, card kind login_ended (card-place.ts: Needs-you at
-// once), titled `<label>: login ended`, pointing at the account row's Log in again and `ds account login`
-// (way-relogin-board U1), and saying who is on the account (the ones the picker cannot move first, marked). Unlike the credits card, a member that moved does not take it away:
+// once), titled `<label>: login ended`, pointing at its own Log in again button (the board shows it where
+// the account's row would) and `ds account login` (way-relogin-board U1), and saying who is on the account (the ones the picker cannot move first, marked). Unlike the credits card, a member that moved does not take it away:
 // the login still needs the operator. It is raised while anyone is on the account, the Studio included.
 // The card carries `login: {agent, account}`; fulfil/studio.ts's dismiss acts on the answers:
 //   Logged in      ends the hold (login.ts clearLogin, by board; a relogin ends it by itself, by relogin); a reading after it that still says
@@ -39,7 +39,7 @@ export function loginCommand(agent: string, account: string, label: string | nul
 }
 
 export function cardText(label: string, cmd: string, who: string[]): string {
-  return `${label}: login ended — run \`${cmd}\` (or press Log in again on its Accounts row). Stuck on it: ${who.join(", ")}. A login made there ends this by itself; after a /login in a terminal press ${LOGGED_IN}, or ${SWITCH_OFF} to disable the account and restart them.`;
+  return `${label}: login ended — press Log in again here if it shows, or run \`${cmd}\`. Stuck on it: ${who.join(", ")}. A login made there ends this by itself; after a /login in a terminal press ${LOGGED_IN}, or ${SWITCH_OFF} to disable the account and restart them.`;
 }
 
 // One tick's cards. `workers` are the project's running members the limits reconciler looked at.

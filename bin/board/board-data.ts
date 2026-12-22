@@ -2984,6 +2984,8 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       project: l, id: x.id ?? null, from: typeof x.asker === "string" && x.asker !== "sweep" ? x.asker : null, text, title: x.title ?? shortTitle(text, x),
       card: typeof x.kind === "string" ? x.kind : typeof x.card === "string" ? x.card : null, reason: typeof x.reason === "string" ? x.reason : null,
       squad: typeof x.squad === "string" ? x.squad : null, unit: typeof x.unit === "string" ? x.unit : null,
+      // The account of a `login ended` card (capacity/login-card.ts): its Log in again button. Other kinds carry none.
+      login: x.kind === "login_ended" && typeof x.login?.agent === "string" && typeof x.login?.account === "string" ? { agent: x.login.agent, account: x.login.account } : null,
       // A card about one member (a permission prompt) names whose chat it opens.
       chat_wt: typeof x.chat_wt === "string" ? x.chat_wt : null, chat_label: typeof x.chat_label === "string" ? x.chat_label : null,
       // A notice's one option is an acknowledgement, so it is no answer: `choices` are the options only when
@@ -3079,7 +3081,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     // The inbox: every question from squads that aren't suspended or on hold, and every proposed squad of a
     // listed squad: blocking first, then approvals, then questions, oldest first; each carries the command to copy.
     needs_you: [...studioAlerts.map((a) => ({
-      squad: "_studio", label: a.project, kind: "studio", card_squad: a.squad, ...((a as any).had_min ? { lead_had_min: (a as any).had_min } : {}), repo_slug: a.repo_slug, pr: a.pr, act: a.act, card: a.card, reason: a.reason, debrief: a.debrief ?? null, about: a.squad ? [a.squad, a.unit].filter(Boolean).join(" ") : null, ...(a.card === "host-join" || a.card === "host-update" ? { host: (a as any).host, fingerprint: (a as any).fingerprint, ...(a.card === "host-join" ? { main_fingerprint: (a as any).main_fingerprint } : {}) } : {}), id: a.id, from: a.from, text: a.text, title: a.title, titled: true, chat_wt: a.chat_wt, chat_label: a.chat_label,
+      squad: "_studio", label: a.project, kind: "studio", card_squad: a.squad, ...((a as any).had_min ? { lead_had_min: (a as any).had_min } : {}), repo_slug: a.repo_slug, pr: a.pr, act: a.act, card: a.card, reason: a.reason, debrief: a.debrief ?? null, about: a.squad ? [a.squad, a.unit].filter(Boolean).join(" ") : null, ...(a.login ? { login: a.login } : {}), ...(a.card === "host-join" || a.card === "host-update" ? { host: (a as any).host, fingerprint: (a as any).fingerprint, ...(a.card === "host-join" ? { main_fingerprint: (a as any).main_fingerprint } : {}) } : {}), id: a.id, from: a.from, text: a.text, title: a.title, titled: true, chat_wt: a.chat_wt, chat_label: a.chat_label,
       choices: a.choices, when: a.when, acts_on_answer: a.acts_on_answer, suggestion: a.suggestion, why: a.why, options: a.options, age_min: a.age_min, command: null, alert: alertView(a.text, a.title),
     })), ...[...active.flatMap((s) =>
       s.questions.map((q: any) => ({
