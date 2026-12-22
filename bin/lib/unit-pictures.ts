@@ -64,7 +64,10 @@ export function savePictures(root: string, label: string, topic: string, unit: s
   try {
     for (const p of set) writeFileSync(join(next, p.name), p.bytes);
     try { renameSync(dir, old); } catch (e: any) { if (e?.code !== "ENOENT") throw e; }
-    renameSync(next, dir);
+    try { renameSync(next, dir); } catch (e) {
+      try { renameSync(old, dir); } catch { /* there was no earlier set */ }
+      throw e;
+    }
   } finally {
     rmSync(next, { recursive: true, force: true });
     rmSync(old, { recursive: true, force: true });
