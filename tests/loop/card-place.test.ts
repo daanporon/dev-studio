@@ -24,6 +24,7 @@ describe("cardPlace", () => {
     ["a kept card with no since", { kind: "agent_broken", id: "x", title: "t" }],
     ["Unit spending a lot", { kind: "runaway_unit", id: "x", title: "Unit spending a lot" }],
     ["Builder paused for spend", { kind: "runaway_pause", id: "x", title: "Builder paused for spend" }],
+    ["Main is red", { kind: "main_red", id: "x", title: "Main is red: tests" }],
   ])("needs: %s", (_n, a) => expect(cardPlace(a, NOW)).toBe("needs"));
 
   test.each([

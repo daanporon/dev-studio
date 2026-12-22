@@ -166,14 +166,14 @@ const blocking = (r: string) => r !== "checks-running" && r !== "mergeable-unkno
 //   runs-unread        the runs list could not be read: waiting (no merge on a read that saw nothing)
 // The newest run of another event that failed on the head is named like a not-required lane (failedLanes),
 // never a reason. A cancelled run is ignored; a re-run keeps its id, so its latest attempt is what is read.
-export type BranchRun = { id: number; name: string; event: string; status: string; conclusion: string | null; head: string; workflow: number | null; attempt: number };
+export type BranchRun = { id: number; name: string; event: string; status: string; conclusion: string | null; head: string; workflow: number | null; attempt: number; at?: number };   // at: its last update, so for a completed run when it finished
 export type Runs = (nwo: string, branch: string) => Promise<BranchRun[] | null>;
 export const RUNS_UNREAD = "runs-unread";
 // A reason that waits on a run on the branch (a run going, or the list unread), as checks-running waits.
 export const runWaits = (r: string): boolean => r.startsWith("run:") || r === RUNS_UNREAD;
 export const RUN_HOLD = "run hold";                   // fulfil/merge.ts exec(): a run on the branch went on after the emit
 const RUN_GOING = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
-const RUN_FAILED = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
+export const RUN_FAILED = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
 const reasonName = (s: string) => s.replace(/,/g, ";").replace(/[\t\n\r]/g, " ");
 
 // The REST runs list as BranchRun rows; null when it could not be read. DS_GH as in ghCli.
@@ -184,13 +184,13 @@ export function parseRuns(text: string): BranchRun[] | null {
   return body.workflow_runs.filter((r: any) => r && Number.isInteger(r.id)).map((r: any) => ({
     id: Number(r.id), name: String(r.name ?? r.display_title ?? `run ${r.id}`), event: String(r.event ?? ""), status: String(r.status ?? ""),
     conclusion: r.conclusion == null ? null : String(r.conclusion), head: String(r.head_sha ?? ""), workflow: r.workflow_id == null ? null : Number(r.workflow_id),
-    attempt: Number(r.run_attempt) || 1,
+    attempt: Number(r.run_attempt) || 1, at: epoch(r.updated_at) ?? undefined,
   }));
 }
-export const ghRuns = (timeoutMs = 30_000): Runs => async (nwo, branch) => {
+export const ghRuns = (timeoutMs = 30_000, query = "per_page=50"): Runs => async (nwo, branch) => {
   const cmd = (process.env.DS_GH || "gh").split(/\s+/).filter(Boolean);
   try {
-    const p = Bun.spawn([...cmd, "api", `repos/${nwo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=50`], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawn([...cmd, "api", `repos/${nwo}/actions/runs?branch=${encodeURIComponent(branch)}&${query}`], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
     const kill = setTimeout(() => p.kill(), timeoutMs);
     try {
       const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);

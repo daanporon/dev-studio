@@ -188,6 +188,10 @@ The board's loop-down banner means the watchdog must restore the loop before coo
   merged. To mark a unit already started (its rules turned out to want a person), run `squad-state.sh <state>
   set-unit-approval <slug> --why "<text>"`; nothing takes the mark off. The loop's PR question (`pr-<n>`) is the
   operator's: `resolve-question pr-<n>` is refused for every role.
+- **Main is red.** When a workflow on your repo's default branch keeps failing, the loop puts one card on the
+  operator's board and sends you one `Main is red: <workflow>` message. Do not ask the operator about it and do
+  not start a fix: the operator picks who fixes it. Tell a Builder whose PR fails on the same thing to leave it.
+  A squad started to fix main gets no such message; its start brief names the workflow, the run and the first bad commit.
 - **Between `worker_done` and the merge the Builder stays**: it fixes failing checks, conflicts and review
   threads the loop pokes it about. After the merge the loop marks the unit done, closes the Builder (its
   terminal tab and dispatch; its worktree goes, the branch is kept) and tells you what unblocked. Close a
