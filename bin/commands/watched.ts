@@ -31,7 +31,9 @@ type Change = {
 
 const epoch = (v: unknown) => Math.floor(Date.parse(String(v ?? "")) / 1000);
 const isoZ = (e: number) => new Date(e * 1000).toISOString().replace(/\.\d+Z$/, "Z");
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g;
+// Control, format and invisible characters (bidi, zero-width, tag characters): a reader would not see
+// what they say, the model would.
+const CONTROL = /(?!\t)[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2028\u2029]/gu;
 const clean = (s: unknown) => { const t = String(s ?? "").replace(CONTROL, ""); return t.length > LINE_MAX ? t.slice(0, LINE_MAX - 1) + "…" : t; };
 const oneLine = (s: unknown) => clean(String(s ?? "").replace(/\s+/g, " ").trim());
 const linesOf = (s: unknown) => String(s ?? "").split(/\r\n|\r|\n/).map(clean);
