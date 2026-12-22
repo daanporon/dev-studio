@@ -89,6 +89,22 @@ describe("the store backend", () => {
     expect(doc(file).units.find((u: { slug: string }) => u.slug === "u-dash").plan).toBe("");
   });
 
+  for (const marked of [true, false]) test(`- is an empty worktree and dep slot, and a stored one is repaired on read (${marked ? "store" : "plain file"})`, () => {
+    const { root: r, file } = root(marked);
+    const unit = (slug: string) => doc(file).units.find((u: { slug: string }) => u.slug === slug);
+    ss(r, file, "add-unit", "u-dash", "-", "-", "-", "--tier", "standard");
+    expect([unit("u-dash").builder_wt, unit("u-dash").deps]).toEqual(["", []]);
+    if (marked) expect(rows(store(r), "SELECT builder_wt, deps FROM units WHERE slug = 'u-dash'")).toEqual([{ builder_wt: "", deps: "[]" }]);
+    ss(r, file, "add-unit", "u-dep", "-", "-", "-,u-dash", "--tier", "standard");
+    expect(unit("u-dep").deps).toEqual(["u-dash"]);
+    // One an older add-unit stored.
+    if (marked) store(r).db.run("UPDATE units SET builder_wt = '-', deps = ?, doc = json_set(doc, '$.builder_wt', '-', '$.deps', json(?)) WHERE slug = 'u-dep'", [JSON.stringify(["-", "u-dash"]), JSON.stringify(["-", "u-dash"])]);
+    else writeFileSync(file, JSON.stringify({ ...doc(file), units: doc(file).units.map((u: Record<string, unknown>) => (u.slug === "u-dep" ? { ...u, builder_wt: "-", deps: ["-", "u-dash"] } : u)) }));
+    expect(ss(r, file, "set-task", "t").code).toBe(0);
+    expect([unit("u-dep").builder_wt, unit("u-dep").deps]).toEqual(["", ["u-dash"]]);
+    if (marked) expect(rows(store(r), "SELECT builder_wt, deps FROM units WHERE slug = 'u-dep'")).toEqual([{ builder_wt: "", deps: JSON.stringify(["u-dash"]) }]);
+  });
+
   test("done refuses a planned or held unit, once per hold kind, and names its command (squad-done-definition U2)", () => {
     const { root: r, file } = root(true);
     expect(ss(r, file, "set-task", "t").code).toBe(0);

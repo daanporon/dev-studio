@@ -59,6 +59,7 @@ export function pokeAsk(reason: string): string {
   const ask: Record<string, string> = {
     "all-done": "The poke was the loop asking the Lead to wrap up, because every unit looked done.",
     "at-rest": "The poke was the loop asking the Lead to move, hold or cancel the open units of a squad that stopped with work left.",
+    "idle-seat": "The poke was the loop telling the Lead that an idle Builder holds a seat a ready unit waits for.",
     parked: "The poke was the loop asking the Lead to ask the operator once what to do with the squad's held units.",
     "retest-due": "The poke was the loop asking the Lead to request the retest, because the fixes since the last test pass are merged.",
     compact: "The poke asked it to compact its context.",

@@ -14,9 +14,12 @@ export type PauseTarget = { scope: "project" | "squad" | "member"; project: stri
 export type Target = { project: string; squad?: string | null; role?: string | null; suffix?: string | null; member?: string | null };
 // A `plan` prerequisite (hold-cancels-queue-undo-approval U2) is placed only by squad-state's revoke-plan:
 // unresolved while the plan is not in its squad's approved_plans, so approving it again releases the wait.
+// A `hold` prerequisite is placed only by the loop (reconcilers/dependency-waits.ts): unresolved while the Lead's
+// hold on the started unit stands and names no `--pr`. `why` is the hold's, for the line the Builder resumes with.
 export type Prerequisite = { kind: "unit"; project: string; squad: string; slug: string } | { kind: "pr"; project: string; ref: string }
   | { kind: "ticket"; project: string; ref: string }
-  | { kind: "plan"; project: string; squad: string; plan: string };
+  | { kind: "plan"; project: string; squad: string; plan: string }
+  | { kind: "hold"; project: string; squad: string; slug: string; why: string };
 export type PauseOptions = { source?: "manual" | "dependency"; prerequisites?: Prerequisite[]; by?: string };
 const keys = ["scope", "project", "squad", "role", "suffix"] as const;
 export const memberKey = (t: Target | Row) => ({ project: t.project, squad: t.squad ?? "", role: t.role ?? "", suffix: t.suffix ?? "" });
@@ -110,7 +113,7 @@ export function pause(store: Store, t: PauseTarget, opts: PauseOptions, at: numb
     if (source === "dependency") {
       if (t.scope !== "member" || !opts.prerequisites?.length) throw new Error("pause: dependency wait needs a member and tracked prerequisites");
       for (const p of opts.prerequisites) {
-        const hit = p.kind === "unit" ? store.get("units", { project: p.project, squad: p.squad, slug: p.slug })
+        const hit = p.kind === "unit" || p.kind === "hold" ? store.get("units", { project: p.project, squad: p.squad, slug: p.slug })
           : p.kind === "pr" ? store.get("observed_prs", { project: p.project, ref: p.ref })
           : p.kind === "ticket" ? ticketRow(store, p.ref)
           : p.kind === "plan" ? store.get("squads", { project: p.project, topic: p.squad }) : null;

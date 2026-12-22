@@ -82,7 +82,7 @@ eq "rule 1: blocking entry on this card suppresses the picker" "$(jq '.waiting_o
 
 S5="$(mkstate r1nb)"
 "$ROOT/bin/role/ask-operator.sh" "$S5" fu thinker false --title "File the follow-up?" --question "Small fix." \
-  --option "file it" "later" --option "drop it" "never" --recommend 1 --why "small" >/dev/null 2>&1
+  --option "file it" "later" --option "drop it" "never" --recommend 2 --why "small" >/dev/null 2>&1
 "$HOOK" pre "$S5" thinker wtB < "$FIX/picker-pre.json" >/dev/null 2>&1
 if wait_q "$S5" '.waiting_on_you | length == 2' 10; then
   eq "rule 1: an unrelated non-blocking entry does not suppress" "$(jq -r '.waiting_on_you[1].id' "$S5")" "picker-34567890"

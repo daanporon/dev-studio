@@ -29,6 +29,7 @@ import { paused, intents } from "../pause/pause.ts";
 import { queue, slot } from "../capacity/slot.ts";
 import { liveSquads } from "./liveness.ts";
 import { blockingForUnit, entryOf, waiting } from "../messages/questions.ts";
+import { repairDashes } from "../squad/unit-dash.ts";
 import { settleWithdrawn, withdrawRefused } from "../squad/queued-builder.ts";
 import { extDone, extProblem, parseExtRef, ticketInfo, ticketRow } from "../squad/ext-ref.ts";
 import { approvedPlans, canonPath, planQuestionId, planQuestions } from "../squad/plan-approved.ts";
@@ -247,6 +248,7 @@ function unapprovedCards(store: Store, project: string, held: Held[], now: numbe
 export function ready(ctx: TickCtx): Action[] {
   const { store, project, now } = ctx;
   const held = new Map<string, Held>();
+  repairDashes(store, project);
   for (const sq of liveSquads(store, project)) {
     const topic = String(sq.topic);
     if ((sq.type ?? "feature") !== "feature") continue;
