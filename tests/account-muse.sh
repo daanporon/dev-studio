@@ -5,6 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 # shellcheck source=tests/lib/state-root.sh
 . "$ROOT/tests/lib/state-root.sh"
 S="$DS_STATE_ROOT"
@@ -13,7 +14,7 @@ pass=0; fail=0
 ck() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "  FAIL: $1 — want [$3] got [$2]" >&2; fi; }
 has() { if grep -qF -- "$3" <<<"$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "  FAIL: $1 — [$2] missing [$3]" >&2; fi; }
 bun="$(command -v bun 2>/dev/null || true)"; [ -n "$bun" ] || bun="$HOME/.bun/bin/bun"
-sql() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]);
+sql() { "$bun" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]);
   const r = d.query(process.argv[2]).all(); if (r.length) console.log(r.map((x) => Object.values(x).join("|")).join("\n"))' "$S/loop.db" "$1"; }
 add() { rc=0; out="$(HOME="$home" PATH="$bin:$PATH" "$ROOT/bin/ds" account add "$@" 2>&1)" || rc=$?; }
 

@@ -12,6 +12,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 BASE="${PARITY_BASE:-e153edd}"
 # Under $XDG_RUNTIME_DIR, as tests/lib/review-unit-prelude.sh: bun starts slowly in a crowded /tmp.
 TMP="$(mktemp -d -p "$( [ -d "${XDG_RUNTIME_DIR:-}" ] && [ -w "$XDG_RUNTIME_DIR" ] && echo "$XDG_RUNTIME_DIR" || echo "${TMPDIR:-/tmp}")")"
@@ -71,7 +72,7 @@ norm() {
 # withdb wrapper and only read by the hook, by its query result), normalised.
 snap() {
   (cd "$1" && find . -type f ! -path './wt*/.git/*' ! -path './home/*' | LC_ALL=C sort | while IFS= read -r f; do
-    printf '== %s\n' "$f"; case "$f" in *.pid) echo '<pid>' ;; *.db) bun -e 'import { Database } from "bun:sqlite"; console.log(JSON.stringify(new Database(process.argv.at(-1), { readonly: true }).query("SELECT * FROM coordinators").all()))' "$f" </dev/null ;; *) cat "$f" ;; esac; echo
+    printf '== %s\n' "$f"; case "$f" in *.pid) echo '<pid>' ;; *.db) bun -e 'const { openDb } = require(process.env.OPEN_DB); console.log(JSON.stringify(openDb(process.argv.at(-1), { readonly: true }).query("SELECT * FROM coordinators").all()))' "$f" </dev/null ;; *) cat "$f" ;; esac; echo
   done) | norm
 }
 

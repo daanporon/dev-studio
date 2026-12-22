@@ -8,6 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/state"
@@ -19,10 +20,10 @@ export DS_ORCA_CLI_BIN_DIR="$TMP/nobin" DS_ORCA_DATA="$TMP/orca"; mkdir -p "$TMP
 # seed <state> <agent:account:source:folder[:default]>...: loop.db migrated, with these accounts rows; a
 # folder is made on disk ("-": no config_dir).
 cat > "$TMP/seed.ts" <<'TS'
-import { Database } from "bun:sqlite";
+const { openDb } = require(process.env.OPEN_DB);
 import { mkdirSync } from "node:fs";
 const [db, ...specs] = process.argv.slice(2);
-const d = new Database(db);
+const d = openDb(db);
 d.run("DELETE FROM accounts");
 for (const s of specs) {
   const [agent, account, source, dir, dflt] = s.split(":");

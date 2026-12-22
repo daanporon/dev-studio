@@ -8,6 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 . "$ROOT/tests/lib/state-root.sh"  # temp DS_STATE_ROOT: no write to the live state (U253)
 LBL="zznoorca_$$"; SD="$DS_STATE_ROOT/$LBL"
 TMP="$(mktemp -d)"
@@ -22,7 +23,7 @@ has()   { case "$2" in *"$3"*) ok ;; *) bad "$1" "$2" ;; esac; }
 hasnt() { case "$2" in *"$3"*) bad "$1" "$2" ;; *) ok ;; esac; }
 
 # The project: Studio on tmux (dispatcher.json), one squad on tmux whose members are local:: worktrees.
-q() { bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1]!);
+q() { bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]!);
   const r = d.query(process.argv[2]!).get() as Record<string, unknown> | null; if (r) console.log(Object.values(r)[0]);' "$DS_STATE_ROOT/loop.db" "$1"; }
 mkdir -p "$SD/squads"
 echo '{"home_repo":"zznoorca","studio_backend":"tmux"}' > "$SD/dispatcher.json"

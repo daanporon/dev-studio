@@ -5,6 +5,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 PASS=0
 FAIL=0
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3" >&2; fi; }
@@ -107,7 +108,7 @@ printf '{"home_repo":"path:/snap/here"}' > "$DS_STATE_ROOT/dummy/dispatcher.json
 printf '{"lead_wt":"wt_lead","status":"running","units":[{"slug":"u2","status":"planned","tier":"hard"}]}' > "$DS_STATE_ROOT/dummy/squads/_arttopic.json"
 bun="$(command -v bun 2>/dev/null || true)"
 [ -n "$bun" ] || [ ! -x "$HOME/.bun/bin/bun" ] || bun="$HOME/.bun/bin/bun"
-adb() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+adb() { "$bun" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
   for (const r of d.query(process.argv[2]).values()) console.log(r.map((v) => v ?? "").join("\t"))' "$DS_STATE_ROOT/loop.db" "$1"; }
 arlog="$tmp/ar.log"; : > "$arlog"
 STUB_LOG="$arlog" BACKEND="$stub" ar dummy _arttopic builder u2 --spec "unit 2" >/dev/null 2>&1
@@ -378,7 +379,7 @@ printf '{"status":"closed","members":[{"role":"lead","suffix":"","wt":"wt_c"}]}'
 printf '{"status":"suspended","members":[{"role":"lead","suffix":"","wt":"wt_d"}]}' > "$DS_STATE_ROOT/dummy/squads/_n5.json"
 imp >/dev/null 2>&1
 # _n3 is a tmux squad with no state file at all: the selection reads loop.db.
-"$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]); d.run("PRAGMA busy_timeout = 5000");
+"$bun" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]);
   d.run("INSERT INTO squads (project, topic, status, backend, observed_at, updated_at) VALUES (?, ?, ?, ?, 0, 0)", ["dummy", "_n3", "running", "tmux"]);
   d.run("INSERT INTO members (project, squad, role, suffix, status, observed_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0)", ["dummy", "_n3", "lead", "", "running"]);
   d.run("UPDATE members SET status = ? WHERE squad = ? AND role = ?", ["gone", "_n1", "builder"])' "$DS_STATE_ROOT/loop.db"

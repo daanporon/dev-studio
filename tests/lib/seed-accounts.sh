@@ -9,10 +9,10 @@ seed_claude_accounts() {
   local st="$1" lib; shift
   lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
   mkdir -p "$st"; "$lib/bin/ds" --state "$st" migrate >/dev/null
-  bun -e '
-    const { Database } = require("bun:sqlite");
+  OPEN_DB="$lib/tests/lib/open-db.ts" bun -e '
+    const { openDb } = require(process.env.OPEN_DB);
     const [db, ...specs] = process.argv.slice(1);
-    const d = new Database(db);
+    const d = openDb(db);
     d.run("DELETE FROM accounts");
     for (const s of specs) {
       const [account, folder] = s.split(":");

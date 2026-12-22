@@ -20,8 +20,8 @@ EV="http://127.0.0.1:$PORT/api/events"
 
 # Squad sq: a Builder's add-member, two requests naming a dispatch, and the dispatch its worktree holds.
 WTX="0a1b2c3d-0000-4000-8000-00000000d3a0::/x/ds-$LBL-builder-u8-x-sq"
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path, project, wt] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
+printf '%s\n' 'const { openDb } = require(process.env.OPEN_DB);' \
+  'const [, , path, project, wt] = process.argv, d = openDb(path), at = Math.floor(Date.now() / 1000);' \
   'const ev = (kind, payload) => d.run("INSERT INTO events (at, project, squad, member, kind, payload) VALUES (?, ?, ?, ?, ?, ?)", [at, project, "sq", null, kind, JSON.stringify(payload)]);' \
   'ev("squad_state", { cmd: "add-member", args: ["builder", "u8-x", wt, "--owns", "U8"] });' \
   'ev("request_done", { id: 90, kind: "send-role", result: { ok: false, error: "send-worker: no answer from dispatch:ctx_aaaaaaaaaaaa" } });' \
@@ -40,22 +40,22 @@ eq "web board: a dispatch it cannot place reads as an earlier dispatch" "$(print
 eq "web board: no row shows a dispatch id" "$(printf '%s\n' "$named" | grep -c 'ctx_' || true)" "0"
 
 # U2: a dispatch the worktree no longer holds still names its member, from the dispatches history.
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path, project, wt] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
+printf '%s\n' 'const { openDb } = require(process.env.OPEN_DB);' \
+  'const [, , path, project, wt] = process.argv, d = openDb(path), at = Math.floor(Date.now() / 1000);' \
   'd.run("INSERT INTO dispatches (dispatch_id, project, wt, first_seen) VALUES (?, ?, ?, ?)", ["ctx_bbbbbbbbbbbb", project, wt, at]);' > "$TMP/evseed2.ts"
 bun "$TMP/evseed2.ts" "$DBR/loop.db" "$LBL" "$WTX"
 curl -s "$EV?limit=8&squad=sq" > "$TMP/evn2.json"
 jt "events: a dispatch in the history names its member after a re-dispatch (U2)" "$TMP/evn2.json" \
   '.names.ctx_bbbbbbbbbbbb == "builder-u8-x" and .names.ctx_aaaaaaaaaaaa == "builder-u8-x"'
 # U2: the history is read before the current holder, and a db without the table reads as before.
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path, project] = process.argv, d = new Database(path), at = Math.floor(Date.now() / 1000);' \
+printf '%s\n' 'const { openDb } = require(process.env.OPEN_DB);' \
+  'const [, , path, project] = process.argv, d = openDb(path), at = Math.floor(Date.now() / 1000);' \
   'd.run("INSERT OR REPLACE INTO dispatches (dispatch_id, project, wt, first_seen) VALUES (?, ?, ?, ?)", ["ctx_aaaaaaaaaaaa", project, "0a1b2c3d-0000-4000-8000-00000000d3a0::/x/ds-" + project + "-thinker-u9-y-sq", at]);' > "$TMP/evseed3.ts"
 bun "$TMP/evseed3.ts" "$DBR/loop.db" "$LBL"
 curl -s "$EV?limit=8&squad=sq" > "$TMP/evn3.json"
 jt "events: the dispatches history wins over the current holder (U2)" "$TMP/evn3.json" '.names.ctx_aaaaaaaaaaaa == "thinker-u9-y-sq"'
-printf '%s\n' 'import { Database } from "bun:sqlite";' \
-  'const [, , path] = process.argv, d = new Database(path);' \
+printf '%s\n' 'const { openDb } = require(process.env.OPEN_DB);' \
+  'const [, , path] = process.argv, d = openDb(path);' \
   'd.run("DROP TABLE dispatches");' > "$TMP/evseed4.ts"
 bun "$TMP/evseed4.ts" "$DBR/loop.db"
 curl -s "$EV?limit=8&squad=sq" > "$TMP/evn4.json"
