@@ -314,7 +314,7 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const when = (at: number, now: number) => `${now - at < 6 * DAY ? WEEKDAYS[new Date(at * 1000).getDay()] : localDay(at)} ${hhmm(at)}`;
 const BLOCKER: Record<string, string> = { "checks-failing": "failed checks", conflicting: "merge conflicts", "changes-requested": "requested changes", "mergeable-unknown": "GitHub to say whether it can merge" };
 // A PR's health reasons in words; running checks are not a blocker.
-const blockers = (reasons: string | null) => (reasons ?? "").split(",").filter((r) => r && r !== "checks-running").map((r) => {
+export const blockers = (reasons: string | null) => (reasons ?? "").split(",").filter((r) => r && r !== "checks-running").map((r) => {
   const threads = r.match(/^threads:(\d+)$/);
   return threads ? `${threads[1]} open review comment${threads[1] === "1" ? "" : "s"}` : r.startsWith("required:") ? `the required check ${r.slice(9)}` : BLOCKER[r] ?? r.replace(/-/g, " ");
 }).join(", ");

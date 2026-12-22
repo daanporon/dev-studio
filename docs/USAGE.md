@@ -1649,6 +1649,24 @@ On the board, open the squad and use the ⋯ next to an approved plan in its **P
 pauses, asks a short why (the Lead is told it), and has a box to leave started Builders
 running (`--keep-started`). It files one request; the loop runs the command above.
 
+## Ask if everything is OK
+
+Ask the Studio in any words (in its terminal or chat, on the Questions page, or with the robot's **Is everything OK?**
+button). It answers with a verdict first, then only what applies:
+
+| Part | What is in it |
+| --- | --- |
+| Verdict | `yes`: nothing is stalled and work moves. `mostly`: something is stalled, or an agent waits at its prompt, while something else moves. `no`: something is stalled and nothing moves, or the loop or Orca is not answering. `nothing is moving`: all work is on hold or queued. `nothing is running`. |
+| Stalled | Since when, why and the next step |
+| Waits for you | Your open questions, plans to approve, squads to close |
+| On hold | What is paused or held, and why |
+| Moving, Waiting | One line per squad; queued units with what they wait for |
+
+Stalled is what the board marks stuck, a squad whose Lead does not respond, and two cases with no sign of work for 60
+minutes: a building or open-PR unit, and a squad with no unit in flight or queued that asks nothing. The machine is
+mentioned only when load, memory or disk is high, or units wait for the host. There is one report per project; nothing
+checks on a schedule. The facts come from `bin/ds status-input <label> [--json]`, which only reads.
+
 ## Ask an agent
 
 Ask a running squad member a question without opening its chat, and read the answer later. A question is a row in
@@ -1932,10 +1950,20 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
 
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
 
+**The login popup.** Every login started on the board (**Add account**, **Log in again**, **Log in on…**) runs in one
+popup over what you were doing, and it opens as soon as you press. For Claude it has two steps: **Open login page**
+(a new tab, with **Copy link**) and the box with **Send code**; for Codex the device code with **Copy**, then **Open
+login page**. After you send a code it reads **Checking the code…**; a refused code or another problem says why in
+the same place. It ends with the result and **Close**, or with the reason and **Try again** (a failed add goes back
+to the form). Closing it early leaves the login running: the row's button reads **Continue login**, and a line above
+the accounts list has **Continue**. That line also shows a login started with `ds account add` or `ds account login`.
+If the phone reloads the board while you are on the login page, the popup opens again.
+
 **Log an account in on a side host.** With an accepted [side host](#join-a-side-host), a Claude account that has no
 login there shows **Log in on <host>** in the **Hosts** column of **Settings → Accounts** (several such hosts:
 **Log in on…**, which lists them). Press it, open the link, sign in as that account and paste the code: there is no
-name to type. The button reads **logging in…** until it ends, then **logged in, updating…** until the host's folders
+name to type. The login runs in the login popup (above); until it ends the button reads **Continue login** and opens
+it again, then **logged in, updating…** until the host's folders
 are read again, and the row then lists the host. A host whose link is down has its button disabled and says
 `<host> is offline`. Signing in as another account ends the login as failed and names that account when main lists
 it; the login stays on the side host and links to that account's row by itself. Logins are per host and never
@@ -1943,9 +1971,9 @@ copied, so each host takes its own login. A login of an account main does not kn
 
 **Log an account in again.** When an account's login ends, its **login ended** card points here.
 On the board, press **Log in again** on its row: in the Accounts section (the full-screen chat's account panel
-too) or in the **State** column of **Settings → Accounts**. The steps show where Add account's do: open the
-link, paste the code, and the block ends `logged in again`. While it runs the button reads **logging in…** and
-jumps to those steps; after a failure it can be pressed again. The button shows for a login on main of an agent
+too) or in the **State** column of **Settings → Accounts**. The login popup opens: open the login page, paste the
+code, and it ends with `logged in again`. Closed early, the button reads **Continue login** and opens it again;
+after a failure, **Try again** (or the button) starts a new one. The button shows for a login on main of an agent
 with a login command, on a project's board; elsewhere the row says to log in in a terminal.
 From a terminal, `ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
 add and follows it the same way, but logs in in a scratch folder: the account's own folder changes only when the
