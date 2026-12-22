@@ -66,7 +66,7 @@ import { defaultTicketService } from "../tracker/source.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
 import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts";
 import { crashCapped, lastStart, startInFlight } from "../loop/squad/member-state.ts";
-import { laneNow, placeOf, queue, seatable, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
+import { laneNow, placeOf, queue, seatable, seatWaiting, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
 import { afkOthers, afkSpell, SCHEDULE } from "../loop/squad/afk.ts";
@@ -74,7 +74,7 @@ import { nextOn, workingHours } from "../loop/squad/afk-hours.ts";
 import { awayViews } from "./away-view.ts";
 import { threadCard } from "../loop/squad/pr-ready.ts";
 import { spendCard, spendFacts, spendLine, spendPaused, type SpendCard, type SpendFacts } from "./spend-facts.ts";
-import { flowLine, flowOf, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
+import { flowLine, flowOf, ordinal, standingLine, type FlowEvent, type FlowPick, type FlowReview, type FlowUnit } from "./flow.ts";
 import { retestDue, openPrUnits, type Retest } from "../loop/squad/retest.ts";
 import { reopened } from "../loop/squad/chat-reopen.ts";
 import { settle, type Finish } from "../loop/squad/squad-finish.ts";
@@ -2035,9 +2035,12 @@ function brakeOf(db: Db | null, label: string, seat: ReturnType<typeof seats> | 
     const now = NOW(), v = brakeView(db.s, now, label);
     if (!v.hit) return null;
     const on = v.projects.some((p) => p.project === label && p.on);
-    const held = on && seat ? seatable(db.s, label, now, readyLine(db.s, label, now).map((c) => ({ squad: c.topic, suffix: c.slug }))).length : 0;
+    const planned = () => readyLine(db.s, label, now).map((c) => ({ squad: c.topic, suffix: c.slug }));
+    const held = on && seat ? seatable(db.s, label, now, planned()).length : 0;
     const free = seat && seat.limit != null ? Math.max(0, seat.limit + seat.light - seat.used.normal - seat.used.light) : 0;
-    return { setting: v.setting, sample: v.sample, hit: v.hit, on, projects: v.projects.filter((p) => p.on).map((p) => p.project), holding: on && held > 0, held, free };
+    const waiting = on && !held && free ? seatWaiting(db.s, label, now, planned()).length : 0;
+    const light_only = !!seat && seat.limit != null && seat.used.normal >= seat.limit;   // what is free takes light units only
+    return { setting: v.setting, sample: v.sample, hit: v.hit, on, projects: v.projects.filter((p) => p.on).map((p) => p.project), holding: on && held > 0, held, free, waiting, light_only };
   } catch { return null; }   // an older loop.db
 }
 
@@ -2557,7 +2560,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
           // `resuming` is a member waiting for a seat, not a pause (it queues like any unit)
           resuming: !inactive && bm?.pause?.state === "resuming",
           paused: (!inactive && !!bm?.pause && bm.pause.state !== "active" && bm.pause.state !== "resuming") || leadHold,
-          ...pausedFacts(db, label, topic, bm, !inactive ? bm?.pause : null, leadHold && holdTitle),
+          ...pausedFacts(db, label, topic, bm, !inactive ? bm?.pause : null, leadHold && holdTitle), lead_hold: rhold,
           blocked_by: [...deps.filter((d) => !satisfied(d, slug)).map(blockedNote), ...extOpen.map(extNote)],
           deps, pick: picks.get(`${topic}/${slug}`) ?? null,
           question: ask ? { id: ask.id == null ? null : String(ask.id), since: Number.isFinite(askAt) ? Math.floor(askAt / 1000) : null } : null,
@@ -2644,10 +2647,10 @@ const flowUnitsOf = new WeakMap<object, FlowUnit[]>();
 
 // Each planned Builder's picks row, by "<topic>/<slug>" (members.suffix = units.slug, KTD6).
 const builderPicks = (db: Db, label: string): Map<string, FlowPick> => db.memo(`picks:${label}`, () => new Map(
-  db.all(`SELECT m.squad, m.suffix, p.reason, p.wait_until, p.wait_known, p.slot, p.account FROM picks p JOIN members m ON m.id = p.member
+  db.all(`SELECT m.squad, m.suffix, p.reason, p.wait_until, p.wait_known, p.slot, p.account, m.want_at FROM picks p JOIN members m ON m.id = p.member
     WHERE m.project = ? AND m.role = 'builder' AND COALESCE(m.status, '') != 'gone' ORDER BY m.id`, label)
     .map((r) => [`${r.squad}/${r.suffix}`, { reason: (r.reason as string | null) ?? null, wait_until: (r.wait_until as number | null) ?? null,
-      wait_known: (r.wait_known as number | null) ?? null, slot: (r.slot as number | null) ?? null, account: (r.account as string | null) ?? null }])));
+      wait_known: (r.wait_known as number | null) ?? null, slot: (r.slot as number | null) ?? null, account: (r.account as string | null) ?? null, wished_at: (r.want_at as number | null) ?? null }])));
 
 const FLOW_KINDS = ["unit_dispatched", "unit_pr", "auto_merge_armed", "unit_done"];
 const FLOW_WINDOW_S = 30 * 86400;
@@ -2692,6 +2695,25 @@ function activeAt(db: Db, label: string, squad: string, slug: string, wt: unknow
     if (r && Number(r.cpu) >= WORK_CPU_PCT) cpuAt = Number(r.observed_at) || null;
   }
   return out == null && cpuAt == null ? null : Math.max(out ?? 0, cpuAt ?? 0);
+}
+
+// Each running squad that stands still gets `why`, its one line (flow.ts standingLine), and each ready unit in
+// the queue `queue_note`, its reason and place for the text board. Both read the Flow's cards.
+function sayWhy(squads: any[], flow: ReturnType<typeof flowOf>): void {
+  const cards = new Map(flow.cards.map((c) => [c.key, c]));
+  for (const s of activeSquads(squads)) {
+    for (const u of s.units) {
+      const c = u.state === "ready" ? cards.get(`${s.label}/${s.topic}/${u.slug}`) : undefined;
+      if (c?.stage !== "queued" || !c.group?.startsWith("waiting for")) continue;
+      // Plain words: the slot counts stay on the Flow card.
+      const why = c.group === "waiting for a slot" ? "waiting for a Builder seat" : c.group;
+      u.queue_note = `${why}${c.queue_pos ? `, ${ordinal(c.queue_pos)} in line` : ""}${c.group === "waiting for an account" && c.note ? ` · ${c.note}` : ""}`;
+    }
+    // A question under Needs you comes first, then a spend pause (the squad's explain line).
+    if (s.status !== "running" || ["archiving", "suspending", "resuming"].includes(s.display_status) || s.questions.length || s.spend_paused?.length) continue;
+    if (s.units.some((u: any) => u.busy) || s.members.some((m: any) => ["builder", "tester", "reviewer"].includes(m.role) && m.state === "working")) continue;
+    s.why = standingLine(flowUnitsOf.get(s) ?? [], cards, new Map(s.units.map((u: any) => [u.slug, u.dependents.length])), NOW());
+  }
 }
 
 function flowFor(db: Db | null, labels: string[], squads: any[]) {
@@ -3108,6 +3130,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   const header = headerSummary(db, label, squads, out.needs_you, loop);
   const afk = afkView(db, label);
   const flow = flowFor(db, labels, squads);
+  sayWhy(squads, flow);
   // Both spend cards say where their unit stands, on the card and in the text board and the MCP questions tool.
   if (db && spendCards.size) {
     const facts = new Map<string, SpendFacts | null>();
@@ -3318,7 +3341,7 @@ export function brakeText(br: any): string | null {
   const h = br.hit, line = `${h.metric} ${h.value}${h.unit} ≥ crit ${h.crit}${h.unit} (${h.key})`;
   if (!br.on) return `BRAKE  host over crit: ${line} · the brake is off here${br.projects.length ? `, on for ${br.projects.join(", ")}` : ""}`;
   if (br.holding) return `BRAKE  holding ${br.held} start${br.held === 1 ? "" : "s"}: ${line} · set ${br.setting} off to start anyway`;
-  return `BRAKE  armed: ${line} · ${br.free > 0 ? "no unit waits for a seat" : "no free seat now"}`;
+  return `BRAKE  armed: ${line} · ${br.free <= 0 ? "no free seat now" : !br.waiting ? "no unit waits for a seat" : `${br.waiting} wait${br.waiting === 1 ? "s" : ""} for a seat${br.light_only ? (br.free > 1 ? ", the free seats take light units only" : ", the free one takes light units only") : ""}`}`;
 }
 
 // The Feedback panel's header facts (ds-feedback-github-issues U4): the repo drafts go to (null: posting off),
@@ -3437,7 +3460,8 @@ export function renderText(b: Board): string {
     o.push("", `▣ ${s.type === "testing" ? "🧪 " : ""}${(s as any).focus ? "★ " : ""}${(s as any).name ? `${(s as any).name} (${s.topic})` : s.topic}  [${s.display_status}${s.phase_stuck ? " ⚠stuck" : ""}]${s.held && s.display_key !== "held-only" ? ` ${s.held} held` : ""}  ${s.type}/${s.autonomy} · ship:${s.ship_mode}${s.backend && s.backend !== "orca" ? ` · on:${s.backend}${s.provider_default ? "" : `/${s.worktree_provider}`}` : ""}${live}${s.exposed_summary && s.exposed_summary.open ? `  open:${s.exposed_summary.open}` : ""}${s.exposed_summary && s.exposed_summary.down ? ` (${s.exposed_summary.down} down)` : ""}`);
     if ("error" in s) o.push(`   ${s.framing}`);
     else {
-      if (s.explain) o.push(`   ${s.display_status}: ${s.explain.means} (set by ${s.explain.set_by}). You can: ${s.explain.you_can}.`);
+      if (s.why) o.push(`   ${s.display_status}: ${s.why}`);
+      else if (s.explain) o.push(`   ${s.display_status}: ${s.explain.means} (set by ${s.explain.set_by}). You can: ${s.explain.you_can}.`);
       if (s.phase_note) o.push(`   ${s.display_status}: ${s.phase_note}`);
     }
     const p = s.progress;
@@ -3500,7 +3524,7 @@ export function renderText(b: Board): string {
       o.push(row(u.status === "done" ? `      ✓ ${cell}  done`
         : u.status === "cancelled" ? `      ✗ ${cell}  ${u.superseded_by ? `folded into ${u.superseded_by}` : "cancelled"}`
         : u.wait_label ? `      ○ ${cell}  (${u.wait_label})`
-        : u.status === "planned" ? `      ○ ${cell}  (${bb || `planned — no builder yet${dep}`})`
+        : u.status === "planned" ? `      ○ ${cell}  (${bb || `${u.queue_note ?? `planned — no builder yet${dep}`}`})`
         : u.status === "dispatched" ? (u.state === "gone" ? `      ⚠ ${cell}  (dispatched — builder GONE, re-dispatch)` : `      ⟳ ${cell}  (${ustate})`)
         : `      ? ${cell}  (${u.status})`));
       if (u.status !== "done") for (const d of waits) o.push(`        waits on ${d.ref} (${d.status})`);

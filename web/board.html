@@ -374,6 +374,7 @@ h2 small{font-weight:400;font-size:12px;color:var(--mut);margin-left:8px}
 @media (prefers-reduced-motion:reduce){.row.focusrow::before{animation:none}}
 .topic{font:600 14px var(--mono)}
 .sub{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub.why{white-space:normal}
 .caret{color:var(--mut);transition:transform .15s}
 button.caret{background:none;border:0;padding:0;font:inherit;cursor:pointer;justify-self:start;align-self:stretch;width:100%;text-align:left}
 .open button.caret{transform:none}   /* the glyph turns, not the button: a turned box swaps its tap width and height */
@@ -3194,7 +3195,8 @@ function BrakeBanner({ br }) {
   const others = br.projects;
   const text = !br.on ? "Host over crit: " + brakeLine(br) + " · the brake is off here" + (others.length ? ", on for " + others.join(", ") : "")
     : br.holding ? "Host brake holding " + br.held + " start" + (br.held === 1 ? "" : "s") + ": " + brakeLine(br) + " · " + br.setting
-    : "Host brake armed: " + brakeLine(br) + " · " + (br.free > 0 ? "no unit waits for a seat" : "no free seat now");
+    : "Host brake armed: " + brakeLine(br) + " · " + (br.free <= 0 ? "no free seat now" : !br.waiting ? "no unit waits for a seat"
+      : br.waiting + " wait" + (br.waiting === 1 ? "s" : "") + " for a seat" + (br.light_only ? (br.free > 1 ? ", the free seats take light units only" : ", the free one takes light units only") : ""));
   return html`<div class=${"fbrake" + (br.holding ? " holding" : br.on ? " armed" : " off")} id="flow-brake" role="status"><span>${br.holding && html`${icon("brake")} `}${text}</span>
     <button class="btn sm" onClick=${() => { location.hash = "#settings/host-agents"; }} title=${"Open Settings: " + br.setting}>Settings</button></div>`;
 }
@@ -4367,7 +4369,7 @@ function Graph({ text, id }) {
 const suspendedLike = (s) => s.status === "suspended" || s.status === "on-hold";
 const focusRowClass = (s) => (!s.focus ? "" : suspendedLike(s) || [s.display_status, s.pause && s.pause.state].some((x) => x === "pausing" || x === "paused") ? " focusrow still" : " focusrow");
 // One plain-words line per squad state: what it means, who set it, what you can do (board-data.ts EXPLAIN).
-const explainText = (s) => s.explain ? s.explain.means + " (set by " + s.explain.set_by + "). You can: " + s.explain.you_can + "." : "";
+const explainText = (s) => s.why ? s.why : s.explain ? s.explain.means + " (set by " + s.explain.set_by + "). You can: " + s.explain.you_can + "." : "";
 // The Close squad confirm warns when units are still open: they are archived with the squad (branches are kept).
 function closeConfirm(s) {
   const open = (s.units || []).filter((u) => u.status === "planned" || u.status === "dispatched");
@@ -7964,7 +7966,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
     ${waitMember && html`<${DependencyWait} s=${s} m=${waitMember} prerequisites=${prerequisites} toast=${toast} close=${() => setWaitMember(null)} />`}
     <${SquadChips} s=${s} flags=${flags} projects=${projects} />
     <div>
-      ${s.explain && html`<div class="explain" title="what this state means, who set it, what you can do">${explainText(s)}</div>`}
+      ${(s.why || s.explain) && html`<div class="explain" title=${s.why ? "why this squad stands still" : "what this state means, who set it, what you can do"}>${explainText(s)}</div>`}
       <${PauseInfo} pause=${s.pause} prerequisites=${prerequisites} />
       <${ExposedList} items=${s.exposed} id=${"sqx-" + s.label + "/" + s.topic} />
       ${(s.questions || []).length > 0 && html`<div class="box"><h3>Questions <span>click one to answer</span></h3><${QuestionRows} s=${s} setAsk=${setAsk} askKeys=${askKeys} /></div>`}
@@ -10095,7 +10097,7 @@ function App() {
         return html`<${React.Fragment} key=${k}>
           <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "") + focusRowClass(s)} onClick=${() => toggle(k)}>
             <${RowArrow} id=${"sqd-" + k} name=${squadName(s)} open=${isOpen} onToggle=${() => toggle(k)} />
-            <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" role="button" tabIndex="0" onKeyDown=${rowKey} title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class="sub" title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${sub}</div></div>
+            <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.notes || []).length > 0 && html`<span class="sqnotes" role="button" tabIndex="0" onKeyDown=${rowKey} title="loop notes on this squad — open them" onClick=${(e) => { e.stopPropagation(); setNotesSq(s.topic); lstore.set("b:notes-sq", s.topic); setNotesOpen(true); lstore.set("b:notes", true); }}>${s.notes.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class=${"sub" + (s.why ? " why" : "")} title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${s.why || sub}</div></div>
             <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}${(s.spend_paused || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" title=${explainText(s)}>paused for spend</span></div>`}<${LeadFlag} s=${s} /></span>
             <span class=${"c-units" + (shine.has(k) ? " shining" : "")}><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>

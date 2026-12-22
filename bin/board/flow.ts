@@ -26,7 +26,7 @@ import type { ReviewState } from "../loop/observers/reviews.ts";   // type only:
 
 export type Stage = "queued" | "building" | "pr_open" | "needs_you" | "merging";
 
-export type FlowPick = { reason: string | null; wait_until: number | null; wait_known: number | null; slot: number | null; account: string | null };
+export type FlowPick = { reason: string | null; wait_until: number | null; wait_known: number | null; slot: number | null; account: string | null; wished_at?: number | null };   // wished_at: since when its Builder is wanted
 export type FlowPr = { ref: string | null; num: string; url: string | null; status: string | null; updated_at?: number | null };  // updated_at: GitHub's last update
 export type FlowUnit = {
   project: string; squad: string; slug: string; tier: string | null;
@@ -57,6 +57,7 @@ export type FlowUnit = {
   tier_key?: string | null;             // units.tier (standard | hard), not the display label
   paused_at?: number | null;            // when the pause began (earliest open source); null: unknown or a Lead hold
   paused_why?: string | null;           // paused by you | waits on … | plan taken back | Lead hold | pausing | resuming
+  lead_hold?: { why: string; pr?: string; until?: number } | null;   // the Lead's hold on a started unit (running-hold.ts)
   active_at?: number | null;            // newest sign of work of its Builder (U279); null: none seen
 };
 export type FlowReview = { project: string; squad: string; slug: string; state: ReviewState; since: number | null;
@@ -302,6 +303,95 @@ function inQueuedOrder<T extends { key: string; stage: Stage }>(cards: T[], orde
   const sorted = order.map((k) => by.get(k)).filter((c): c is T => !!c);
   let i = 0;
   return cards.map((c) => (c.stage === "queued" ? sorted[i++] : c));
+}
+
+// --- why a squad stands still -------------------------------------------------------------------
+// The squad's one line (board-data.ts sets it on a running squad with open units and no working agent of a
+// unit): what it waits for, since when, and whether it goes on by itself or who has to act. It reads the same
+// queued groups the Pipeline shows (queuedGroup), so the two never disagree.
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const when = (at: number, now: number) => `${now - at < 6 * DAY ? WEEKDAYS[new Date(at * 1000).getDay()] : localDay(at)} ${hhmm(at)}`;
+const BLOCKER: Record<string, string> = { "checks-failing": "failed checks", conflicting: "merge conflicts", "changes-requested": "requested changes", "mergeable-unknown": "GitHub to say whether it can merge" };
+// A PR's health reasons in words; running checks are not a blocker.
+const blockers = (reasons: string | null) => (reasons ?? "").split(",").filter((r) => r && r !== "checks-running").map((r) => {
+  const threads = r.match(/^threads:(\d+)$/);
+  return threads ? `${threads[1]} open review comment${threads[1] === "1" ? "" : "s"}` : r.startsWith("required:") ? `the required check ${r.slice(9)}` : BLOCKER[r] ?? r.replace(/-/g, " ");
+}).join(", ");
+
+// One unit's wait. `derived`: it only waits on open units of this squad, which have their own wait.
+type Wait = { what: string; since?: number | null; place?: number | null; next: string; derived?: boolean };
+export type StandingCard = { stage: Stage; group: string | null; note: string | null; since: number | null; queue_pos: number | null };
+const BY_ITSELF = "Goes on by itself.";
+const planWait = (what: string): Wait => ({ what, next: "Goes on when you approve the plan." });
+const leadHold = (why: string | null | undefined): Wait => ({ what: why ? `On hold by the Lead: ${why}` : "On hold", next: "Goes on when the Lead lifts it." });
+
+// null: this unit waits for nothing that keeps the squad still; "moving": an agent is starting or reviewing.
+function unitWait(u: FlowUnit, c: StandingCard, open: Set<string>): Wait | "moving" | null {
+  if (c.stage === "needs_you") return null;   // the card under Needs you says it
+  const starting = u.pick?.slot === 1 && u.pick.wait_until == null;   // its Builder's start is in flight
+  if (c.stage === "merging") {
+    if (c.note === LEAD_WAIT) return { what: `Waits for the merge of PR #${u.pr?.num}`, since: c.since, next: "The Lead has to merge it." };
+    if (c.note !== FINISH_WAIT) return null;
+    if (starting) return "moving";
+    return { what: `Waits for its Builder to finish PR #${u.pr?.num}`, since: c.since, next: u.no_builder ? "It has no Builder: the Lead has to act." : BY_ITSELF };
+  }
+  if (u.paused) {
+    const why = u.paused_why ?? "";
+    if (why === "pausing" || why === "resuming") return "moving";
+    if (why === "paused for spend") return null;   // the spend line says it
+    // The operator's own pause and a plan taken back first: a Lead hold's end lifts neither.
+    if (why === "paused by you") return { what: "Paused by you", since: u.paused_at, next: "Goes on when you resume it." };
+    if (why === "plan taken back") return planWait("Waits for the plan, which was taken back");
+    const h = u.lead_hold;
+    if (h) return { what: `On hold by the Lead: ${h.why}`,
+      next: h.pr ? `Goes on by itself when ${h.pr} merges.` : h.until ? `Goes on by itself at ${hhmm(h.until)}.` : "Goes on when the Lead lifts it." };
+    if (why.startsWith("waits on ")) return { what: `W${why.slice(1)}`, since: u.paused_at, next: "Goes on by itself when that is done." };
+    if (why === "Lead hold") return leadHold(null);
+    return { what: "Paused", since: u.paused_at, next: "Goes on when it is resumed." };
+  }
+  if (u.pr && OPEN_PR(u.pr.status)) {
+    const words = blockers(u.reasons);
+    if (!(u.pr_red || u.verdict === "blocked" || u.pr.status === "failing") || (!words && u.pr.status !== "failing")) return null;
+    return { what: `Waits on PR #${u.pr.num} (${words || "failed checks"})`, since: u.red_since,
+      next: u.no_builder ? "It has no Builder: the Lead has to act." : "Its Builder is idle: the Lead has to act." };
+  }
+  if (starting) return "moving";
+  const waitingPick = !!u.pick && u.pick.slot !== 1 && !!u.pick.reason;
+  if (u.status !== "planned" && !waitingPick) {
+    if (c.group === REVIEW_GROUP.reviewing) return "moving";
+    return { what: u.no_builder ? `${u.slug} has no Builder` : `${u.slug}'s Builder is idle with no PR`, since: u.no_builder ? null : u.active_at, next: "The Lead has to act." };
+  }
+  const q = queuedGroup(u), since = c.since ?? u.pick?.wished_at ?? null;
+  if (q.group === "held") return u.hold ? leadHold(u.hold_reason) : planWait("Waits for plan approval");
+  if (q.group === "waiting on other work") {
+    const dropped = u.blocked_by.find((d) => d.endsWith("(work dropped)"));
+    if (dropped) return { what: `Waits on ${dropped}`, next: "The Lead has to change what it depends on." };
+    return { what: `W${waitsOn(u.blocked_by).slice(1)}`, next: "Goes on by itself when that is done.", derived: u.blocked_by.every((d) => open.has(d)) };
+  }
+  if (q.group === "waiting for an account") {
+    const back = u.pick?.wait_known === 1 && u.pick.wait_until ? u.pick.wait_until : null;
+    return { what: "Waits for an account", since, next: back ? `Goes on by itself after ${hhmm(back)}.` : BY_ITSELF };
+  }
+  if (q.group === "waiting for the host") return { what: "Waits for the host brake", since, next: "Goes on by itself when the load drops." };
+  return { what: "Waits for a Builder seat", since, place: c.queue_pos, next: BY_ITSELF };
+}
+
+// The line of one standing squad, or null. With several waits it names the one that frees the most units
+// (`frees`: open units behind each one), then the first in line, and counts the others.
+export function standingLine(units: FlowUnit[], cards: Map<string, StandingCard>, frees: Map<string, number>, now: number): string | null {
+  const open = new Set(units.map((u) => u.slug));
+  const waits: (Wait & { frees: number })[] = [];
+  for (const u of units) {
+    const c = cards.get(ukey(u.project, u.squad, u.slug));
+    const w = c ? unitWait(u, c, open) : null;
+    if (w === "moving") return null;
+    if (w) waits.push({ ...w, frees: frees.get(u.slug) ?? 0 });
+  }
+  const direct = waits.filter((w) => !w.derived), list = direct.length ? direct : waits;
+  const [w] = [...list].sort((a, b) => b.frees - a.frees || (a.place ?? Infinity) - (b.place ?? Infinity));
+  if (!w) return null;
+  return `${w.what}${w.since ? ` since ${when(w.since, now)}` : ""}${w.place ? `, ${ordinal(w.place)} in line` : ""}. ${w.next}${list.length > 1 ? ` +${list.length - 1} more` : ""}`;
 }
 
 export function flowOf(input: FlowInput) {
