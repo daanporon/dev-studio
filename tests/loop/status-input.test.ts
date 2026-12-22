@@ -393,8 +393,15 @@ describe("wording", () => {
   test("long hold reasons do not cut off the later counts", () => {
     const f = setup();
     f.squad("a");
-    for (const [i, why] of ["x", "y", "z"].entries()) f.unit("a", `u${i}`, "planned", { hold: 1 }, { hold: true, hold_reason: why.repeat(200) });
+    for (const [i, why] of ["v", "w", "x", "y", "z"].entries()) f.unit("a", `u${i}`, "planned", { hold: 1 }, { hold: true, hold_reason: why.repeat(200) });
     expect(f.text().match(/1 held: /g)?.length).toBe(3);
+    expect(f.text()).toContain(", 2 for other reasons");
+  });
+  test("a cut hold reason keeps no part of an email address", () => {
+    const f = setup();
+    f.squad("a"); f.unit("a", "u1", "planned", { hold: 1 }, { hold: true, hold_reason: `${"x".repeat(38)} someone@example.com` });
+    f.unit("a", "u2", "planned", { hold: 1 }, { hold: true, hold_reason: "later" });
+    expect(f.text()).not.toContain("someone");
   });
   test("long times read in hours from 120 min and days from 48 h; --json keeps minutes", () => {
     const f = setup();

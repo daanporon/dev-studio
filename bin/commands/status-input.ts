@@ -232,6 +232,13 @@ function section<T>(title: string, rows: T[], cap: number, line: (r: T) => strin
   return ["", `## ${title} (${count})`, ...rows.slice(0, cap).flatMap(line).map((l) => clip(l)), ...(rows.length > cap ? [`- and ${rows.length - cap} more`] : [])];
 }
 
+// Three reasons at most, each short enough that every count stays on the line. Masked before the cut, so a
+// cut never leaves part of an address behind.
+function countsOf(reasons: { why: string; units: number }[]): string {
+  const rest = reasons.slice(3).reduce((n, x) => n + x.units, 0);
+  return [...reasons.slice(0, 3).map((x) => `${x.units} ${clip(mask(x.why), 55)}`), ...(rest ? [`${rest} for other reasons`] : [])].join(", ");
+}
+
 export function render(f: Status): string[] {
   const n = f.waits_for_you.length;
   const stalled = [
@@ -258,7 +265,7 @@ export function render(f: Status): string[] {
     ...section("On hold", f.on_hold, CAP.onHold, (h) => [`- ${h.squad}${h.title ? ` · ${h.title}` : ""} — ${h.note}`]),
     ...section("Moving", f.moving, CAP.moving, (m) => [`- ${m.squad}: ${m.units.slice(0, 4).join(", ")}${m.units.length > 4 ? `, and ${m.units.length - 4} more` : ""}`]),
     ...section("Waiting", f.waiting, CAP.waiting, (w) => [`- ${w.squad}: ${plural(w.units, "unit")}${w.reasons.length === 1
-      ? ` — ${w.reasons[0]!.why}` : `: ${w.reasons.map((x) => `${x.units} ${clip(x.why, 80)}`).join(", ")}`}`], f.waiting.reduce((a, w) => a + w.units, 0)),
+      ? ` — ${w.reasons[0]!.why}` : `: ${countsOf(w.reasons)}`}`], f.waiting.reduce((a, w) => a + w.units, 0)),
     ...section("Next step, from the board", f.next_steps, CAP.next, (x) => [`- ${x.squad}: ${x.line}`]),
   ].map(mask);
   return out.length > MAX_LINES ? [...out.slice(0, MAX_LINES - 1), `… and ${out.length - MAX_LINES + 1} more lines`] : out;
