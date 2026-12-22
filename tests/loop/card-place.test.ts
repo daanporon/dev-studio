@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CARD_KINDS, cardPlace, debriefTopic } from "../../bin/board/card-place.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
-import { dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
+import { alertGone, dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
 import { checkCardSources } from "./card-sources.ts";
 
 const NOW = Date.parse("2026-11-13T12:00:00Z") / 1000;
@@ -206,5 +206,15 @@ describe("U2: age does not end a card that stays", () => {
       s.db.run("INSERT INTO observed_alerts (project, id, doc, observed_at) VALUES ('p', ?, ?, ?)",
         [a.id, JSON.stringify({ ...a, asker: "sweep", title: "t", since: ago(25 * 60) }), NOW]);
     expect(dropAlerts({ store: s, project: "p", now: NOW } as never).map((a) => (a.payload as { id: string }).id)).toEqual(["brief-2026-11-12"]);
+  });
+
+  test("the card for a merge that waits on the Lead still goes once its PR merged", () => {
+    const d = mkdtempSync(join(tmpdir(), "zzloop-"));
+    temps.push(d);
+    const s = open(d);
+    stores.push(s);
+    s.upsert("observed_prs", { project: "p", ref: "o/r#7" }, { pr: 7, state: "MERGED", observed_at: NOW });
+    const card = { asker: "sweep", kind: "merge_waits_lead", id: "sweep-x", title: "Merge-ready PR left open", question: "PR #7 (sq/u1) is merge-ready" };
+    expect(alertGone(s, "p", card, NOW)).toBe("the PR merged");
   });
 });
