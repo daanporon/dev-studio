@@ -30,6 +30,7 @@ import { debriefTopic } from "./card-place.ts";
 import { openProposal, sameRepo, placeAlert, questionsCount, proposalsListed, shownStatus, doneWaits, shortTitle, isPlanApproval, prNumber } from "./needs-rules.ts";
 import { startingProposal } from "../loop/squad/proposals.ts";
 import { WATCH_HINT, WATCH_EVENTS } from "../loop/squad/ticket-watch-config.ts";
+import { WATCH_FOLDERS_HINT } from "../loop/squad/watch-folders-config.ts";
 import { LINEAR_NAME, listedProjectProposals, proposerName } from "../loop/squad/project-proposals.ts";
 import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./github-view.ts";
 import { squadDoc } from "../loop/db/export-json.ts";
@@ -3587,7 +3588,7 @@ export const LIMIT_GROUPS: (LimitMatch & { slug: string; subs?: LimitMatch[] })[
     { name: "Exposed links & updates", keys: ["update_run_max_min"], prefixes: ["expose_"] },
     { name: "Remote access & side hosts", keys: ["board_https", "web_terminal", "host_grace_min"], prefixes: ["link_"] },
   ] },
-  { name: "Morning brief", slug: "brief", prefixes: ["briefing_"] },
+  { name: "Morning brief", slug: "brief", keys: ["watch_folders"], prefixes: ["briefing_"] },
   { name: "Host tidy", slug: "tidy", keys: ["host_tidy"], prefixes: ["cleanup_", "disk_"] },
   { name: "Notifications", slug: "notifications", keys: ["herdr_sound"] },
   { name: "Feedback", slug: "feedback", keys: ["feedback"], prefixes: ["feedback_"] },
@@ -3657,7 +3658,7 @@ export function limitsJson(project: string, root = stateRoot()) {
         : process.env[env] ? [process.env[env]!, "env"]
         : first(own?.value) ? [first(own?.value), "override"] : first(d.value) ? [first(d.value), "default"] : ["", "unset"];
       const nowPerHost = host && first(own?.value) ? first(own?.value) : null;
-      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "dev_studio_review" ? "auto, off or a project label" : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null;
+      const hint = key === "feedback_repo" ? `in use: ${feedbackRepo(db.s) ?? (feedbackOn(db.s, project) ? "none (the checkout's origin is not a GitHub repo)" : "none (Feedback is off)")}` : key === "ticket_url" ? "https://tracker.example/issue/{id}, or -" : key === "ticket_watch" ? WATCH_HINT : key === "watch_folders" ? WATCH_FOLDERS_HINT : key === "dev_studio_review" ? "auto, off or a project label" : key === "briefing_time" || key === "review_time" ? "off or HH:MM (24h), e.g. 08:30" : key === "briefing_days" || key === "review_days" ? "daily, mon-fri, or mon,wed,fri" : key === "afk_working_hours" ? "off, or days@HH:MM-HH:MM, e.g. mon-fri@09:00-18:00" : null;
       const changed = source === "override" ? lastChange(db, project, "limits.conf", key) : source === "host" ? hostLastChange(db, SELF, key) : null;
       return { key, value, source, env, changed, hint, comment: String(d.comment ?? ""), allowed: allowedValues(key), ...multiChoice(key, value), fileOnly, host, nowPerHost, list: key === "expected_checks" || key === "review_risk_paths" || key === "review_skip_lenses", group: limitGroup(key), sub: limitSubs(key)[subIndex(key)]?.name };
     }).sort((a, b) => subIndex(a.key) - subIndex(b.key));   // the page draws sub-headings in this order

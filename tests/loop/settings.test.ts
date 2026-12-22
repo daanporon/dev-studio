@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { confRows } from "../../bin/loop/db/import-config.ts";
 import { configObserver } from "../../bin/loop/observers/config.ts";
 import type { TickCtx } from "../../bin/loop/core/plugins.ts";
-import { backendChangeNote, exportFiles, exportSections, exportText, get, historyOf, readGet, readProjectRosterLines, readRoster, readRows, reset, rm, set, SettingsError, type SettingsFile } from "../../bin/loop/settings/settings.ts";
+import { PROJECT_SPECIFIC_LIMITS, backendChangeNote, exportFiles, exportSections, exportText, get, historyOf, readGet, readProjectRosterLines, readRoster, readRows, reset, rm, set, SettingsError, type SettingsFile } from "../../bin/loop/settings/settings.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 import { resolveBackUp } from "../../bin/loop/settings/roster.ts";
 
@@ -217,6 +217,14 @@ describe("settings module", () => {
       "https://tracker.example/{other}/{id}", "https://user:pw@tracker.example/{id}", `https://tracker.example/${"a".repeat(500)}/{id}`, ""])
       refused(() => set(s, P, "limits.conf", "ticket_url", bad, "ds", o), /ticket_url must be an http\(s\) URL holding \{id\}/);
     refused(() => set(s, P, "limits.conf", "auto_merge", "https://tracker.example/{id}", "ds", o), /bad value/);
+  });
+
+  test("limits.conf watch_folders: repo folders and !exclusions, or -; a project's own setting", () => {
+    const { s, o } = fixture();
+    set(s, P, "limits.conf", "watch_folders", "contracts,!contracts/test", "ds", o);
+    expect(row(s, "limits.conf", "watch_folders")).toBe("contracts,!contracts/test");
+    for (const bad of ["/abs", "../x", "a/*", "!only"]) refused(() => set(s, P, "limits.conf", "watch_folders", bad, "ds", o), /^watch_folders |: watch_folders /);
+    expect(PROJECT_SPECIFIC_LIMITS).toContain("watch_folders");
   });
 
   test("export -> confRows reads back the same rows, comments too; the backup file is rewritten on each change", () => {
