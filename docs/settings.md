@@ -335,6 +335,7 @@ Review thresholds apply when a Builder runs `bin/review/review-unit.sh`:
 | `briefing_time` | `off` | `HH:MM` (24h, host clock) the Studio's morning brief is sent; `off` = no brief |
 | `briefing_days` | `mon-fri` | Days it is sent: `daily`, `mon-fri`, or a comma list/ranges (`mon,wed,fri`, `mon-wed,fri`). The board shows it like `review_days` |
 | `briefing_merges_lag_min` | `15` | Minutes (0-120) the repo's merge record may end before the brief closes and still count as `complete up to HH:MM`; further back it is `partial` (counts still shown). The next brief carries the unread minutes over |
+| `watch_folders` | `-` | Repo folders whose changes merged by others the morning brief reports ([`USAGE.md`](USAGE.md#watched-folders)): comma-separated paths (`contracts,packages/core`), `!folder` leaves one out, `-` = off. A path outside the repo, a wildcard or a list of exclusions only is refused. It follows `briefing_time` and `briefing_days`; a project's own setting, so a settings copy or import skips it unless picked |
 | `review_delta_wide_lines` | `400` | A delta re-review with more non-test executable changed lines than this runs wide: the full reviewer set at full depth (`depth:full`) on the delta's scope, not the whole branch (legacy `review_delta_full_lines` still read when unset) |
 | `review_unit_max` | `6` | After this many runs that reviewed something (full, delta, wide delta) in a unit's worktree, a narrow delta that touches no `review_risk_paths` is not reviewed: the receipt is re-stamped and the log line is `budget`. A run that left no receipt does not count, and the call after it is reviewed. Full, wide, risk-path, `--full` and `--retry` runs still happen; `0` means no budget |
 | `review_skip_lenses` | `-` | Comma-separated reviewer lenses the project drops (`security`, `learnings`, …); never `correctness`; `-` means none |
@@ -466,7 +467,7 @@ After that the rows are the only copy:
   export file from another host. It prints one line per row (`[x]` picked, action `add|change|same|remove|skip`,
   file, key, current → new, why) and writes nothing; `--apply` writes the picked rows, each with a history row
   by `import:<from>`. Unknown keys (`hooks_ts`) and rows the target refuses are skipped with their reason;
-  project-specific keys (`ticket_url`, `ticket_required`, `tracker`, `tracker_assignee`, `ticket_watch`, `ticket_watch_events`, `worktree_provider`, `auto_merge`, `expected_checks`, `focus_squad`, `review_risk_paths`,
+  project-specific keys (`ticket_url`, `ticket_required`, `tracker`, `tracker_assignee`, `ticket_watch`, `ticket_watch_events`, `watch_folders`, `worktree_provider`, `auto_merge`, `expected_checks`, `focus_squad`, `review_risk_paths`,
   `cleanup_tmp_globs`, `cleanup_trim_globs`, `cleanup_on_close`, `disk_watch_paths`, `ship-mode`) are not picked unless named with `--include <key>`.
   `--only <file>` limits it to a file, `--skip <key>` unpicks a key, `--replace` also drops target rows the
   source lacks, `--json` prints the plan as JSON. The three options may repeat or take a comma list.
@@ -484,7 +485,7 @@ Esc or ✕ clears it; nothing is written or stored, and Save still saves edits t
   a file, or pasted text. **Preview** (`POST
   /api/settings-import/preview {project, text|from}`) shows one row per setting: action (`add`, `change`,
   `same`, `skip`), file, key, now → new, and why. Each row has a tick box, and a tap anywhere on the row ticks it. Settings that fit one project only
-  (`ticket_url`, `ticket_required`, `tracker`, `tracker_assignee`, `ticket_watch`, `ticket_watch_events`, `worktree_provider`, `auto_merge`, `expected_checks`, `focus_squad`, `review_risk_paths`, ship mode) start unticked and can be
+  (`ticket_url`, `ticket_required`, `tracker`, `tracker_assignee`, `ticket_watch`, `ticket_watch_events`, `watch_folders`, `worktree_provider`, `auto_merge`, `expected_checks`, `focus_squad`, `review_risk_paths`, ship mode) start unticked and can be
   ticked; a key this dev-studio doesn't know, a value it would refuse, and the shell-only keys
   (`cleanup_on_close`, `cleanup_tmp_globs`, `cleanup_trim_globs`, `disk_watch_paths`, shown `shell only`) are greyed and can't be ticked.
 - **Apply** (`POST /api/settings-import {project, text|from, picks: [{file, key, expect}]}`) files one
