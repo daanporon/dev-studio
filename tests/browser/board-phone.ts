@@ -21,7 +21,7 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { alertView } from "../../bin/board/alert-view";
-import { appears, click, clickIfThere, close, failed, load, noBrowser, openContext, reload, type Ready } from "./page";
+import { appears, click, clickIfThere, close, failed, load, noBrowser, openContext, reload, shown, type Ready } from "./page";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const arg = (k: string, d = "") => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
@@ -132,7 +132,7 @@ const withSideHost = (p: any) => p.route("**/api/hosts?*", async (r: any) => {
 
 // Seven day chips inside `box`, at least two on one line, each at least 44px tall on a phone.
 const chipsFit = async (p: any, box: string): Promise<boolean> => {
-  await p.waitForSelector(box + " .set-chips .chip", { timeout: 5000 }).catch(() => {});
+  await shown(p, box + " .set-chips .chip");
   return p.evaluate((sel: string) => {
     const f = document.querySelector(sel) as HTMLElement | null, days = [...(f?.querySelectorAll(".set-chips .chip") ?? [])].map((c) => c.getBoundingClientRect());
     if (!f || days.length !== 7) return false;
@@ -700,7 +700,7 @@ const tileView = (set: { header?: object; accounts?: object; machine?: Record<st
     await r.fulfill({ response: res, json: j }).catch(() => {});
   });
   await reload(p);
-  await p.waitForSelector(".tiles .tile", { timeout: 5000 }).catch(() => {});
+  await shown(p, ".tiles .tile");
   await p.waitForTimeout(800);
   if (base) return true;
   const seen: Record<string, { value: string; level: string; lines: string[]; cut: boolean }> = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".tiles .tile")].map((t) => {
@@ -726,7 +726,7 @@ const diskAlert = async (p: any) => {
     await route.fulfill({ response: res, json: data }).catch(() => {});
   });
   await reload(p);
-  return p.waitForSelector(".qnote .al-lead", { timeout: 5000 }).then(() => true, () => false);
+  return shown(p, ".qnote .al-lead");
 };
 // A made-up spend card, first in Needs you, with the facts bin/board/spend-facts.ts gives. Details opened, the whole step
 // is on the card and nothing is wider than the page.
@@ -741,7 +741,7 @@ const spendCard = async (p: any) => {
     await route.fulfill({ response: res, json: data }).catch(() => {});
   });
   await reload(p);
-  if (!(await p.waitForSelector(".qnote .spend-facts", { timeout: 5000 }).then(() => true, () => false))) return false;
+  if (!(await shown(p, ".qnote .spend-facts"))) return false;
   if (!(await click(p, ".qnote .spend-facts summary"))) return false;
   return p.evaluate(() => { const e = document.querySelector(".qnote .spend-facts")!, d = e.querySelector("details[open] > div");
     return !!d && d.getBoundingClientRect().height > 0 && e.scrollWidth <= e.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1; });
@@ -873,7 +873,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     });
     await reload(p);
     if (base) return true;   // the base page has no sky line
-    if (!(await p.waitForSelector("#sky svg", { timeout: 5000 }).then(() => true, () => false))) return false;
+    if (!(await shown(p, "#sky svg"))) return false;
     return (await p.locator("#sky").boundingBox()).height <= 48;
   } },
   // The focus squad's row (set on board.json): it alone has the rainbow, moving, and the rainbow takes no clicks.
@@ -885,7 +885,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
     await reload(p);
-    if (!(await p.waitForSelector("#squads .row.squad .sqfocus", { timeout: 5000 }).then(() => true, () => false))) return false;
+    if (!(await shown(p, "#squads .row.squad .sqfocus"))) return false;
     await p.locator("#squads").scrollIntoViewIfNeeded();
     if (base) return true;   // the base page has no rainbow
     const rows = await p.evaluate(() => [...document.querySelectorAll("#squads .row.squad")].map((e) => { const c = getComputedStyle(e, "::before"); return [c.animationName, c.pointerEvents].join(" "); }));
@@ -956,7 +956,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
     await reload(p);
-    if (!(await openSection("Accounts")(p)) || !(await p.waitForSelector("#settings .acct-tbl .trow>[data-l]:empty", { state: "attached", timeout: 5000 }).then(() => true, () => false))) return false;
+    if (!(await openSection("Accounts")(p)) || !(await shown(p, "#settings .acct-tbl .trow>[data-l]:empty", "attached"))) return false;
     return p.evaluate(() => [...document.querySelectorAll("#settings .acct-tbl .trow>[data-l]:empty")].every((n) => (getComputedStyle(n).display === "none") === (innerWidth <= 600)));
   } },
   // A long reset time and a long host name (set on board.json): no phrase and no host pill breaks over two lines.
@@ -1050,7 +1050,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // A host's logins take the card's whole width, so no login breaks in the middle of a word.
   { name: "settings-hosts", strict: true, open: async (p) => {
     await withSideHost(p);
-    if (!(await openSection("Hosts")(p)) || !(await p.waitForSelector('#settings .host-facts [data-fact="Logins"]', { timeout: 5000 }).then(() => true, () => false))) return false;
+    if (!(await openSection("Hosts")(p)) || !(await shown(p, '#settings .host-facts [data-fact="Logins"]'))) return false;
     return p.evaluate(() => [...document.querySelectorAll('#settings .host-facts [data-fact="Logins"]')].every((n) => n.getBoundingClientRect().width >= n.parentElement!.clientWidth - 1));
   } },
   // Doctor, with Show screen figures.
@@ -1077,7 +1077,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       { name: "viewer", read_only: true, last_used_at: Math.floor(Date.now() / 1000) - 5 * 86400 },
       { name: "assistant-with-a-long-client-name", read_only: false, last_used_at: null },
     ] } }).catch(() => {}));
-    return (await openSection("MCP")(p)) && (await p.waitForSelector("#settings .mcp-client", { timeout: 5000 }).then(() => true, () => false));
+    return (await openSection("MCP")(p)) && (await shown(p, "#settings .mcp-client"));
   } },
   // Import.
   { name: "settings-import", strict: true, open: openSection("Import") },
@@ -1092,7 +1092,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     if (!(await openSection("Import")(p))) return false;
     await p.locator("#imp-text").fill("#== limits.conf\nlimit_pct=71\n");
     if (!(await click(p, "#imp-preview"))) return false;
-    await p.locator(".imp-row").first().waitFor({ timeout: 5000 }).catch(() => {});
+    await shown(p, ".imp-row");
     const small: string[] = await p.evaluate(() => innerWidth > 600 ? [] : [...document.querySelectorAll("#imp-from, #imp-file, #imp-text, .imp-row label")]
       .filter((e) => e.getBoundingClientRect().height < 44 || (e.tagName !== "LABEL" && parseFloat(getComputedStyle(e).fontSize) < 16)).map((e) => e.id || "row"));
     if (small.length) console.log("  settings-import-plan: under 44 px or 16 px: " + small.join(", "));
@@ -1115,7 +1115,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return ok;
   }) },
   // The Notifications page: the switch and herdr_sound as rows.
-  { name: "settings-notifications", strict: true, open: async (p) => (await openSection("Notifications")(p)) && (await p.waitForSelector('#settings .srow[data-key="herdr_sound"]', { timeout: 5000 }).then(() => true, () => false)) && (await p.locator("#set-notify").count()) === 1 },
+  { name: "settings-notifications", strict: true, open: async (p) => (await openSection("Notifications")(p)) && (await shown(p, '#settings .srow[data-key="herdr_sound"]')) && (await p.locator("#set-notify").count()) === 1 },
   // The Host tab of Agents & nudges: the line that names main, and main's working hours as a full-width row.
   { name: "settings-host-agents", strict: true, open: async (p) => (await openSection("Agents & nudges")(p)) && (await click(p, "#settings .pane-tab", /^Host/)) },
   // The same tab with the side host picked: the warning line's picker, and that host's keys.
@@ -1132,13 +1132,13 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       if (l) Object.assign(l, { source: "override", changed: { id: 1, by: "board", at: 1765800000, from: l.value, undo: true } });
       await r.fulfill({ response: res, json: j });
     });
-    return (await openSection("Review")(p)) && (await p.waitForSelector("#settings .srow.over .srow-undo", { timeout: 5000 }).then(() => true, () => false));
+    return (await openSection("Review")(p)) && (await shown(p, "#settings .srow.over .srow-undo"));
   } },
   // The afk_working_hours row on the Host tab of Agents & nudges: the form has the row's width (all seven day buttons, From/To and Save hours
   // inside it, on screen) and each time input shows its whole text (no clipped AM/PM), at desktop and phone width.
   { name: "settings-hours-row", strict: true, open: async (p) => {
     if (!(await openSection("Agents & nudges")(p)) || !(await click(p, "#settings .pane-tab", /^Host/))) return false;
-    await p.waitForSelector("#settings .afk-hours", { timeout: 5000 }).catch(() => {});
+    await shown(p, "#settings .afk-hours");
     return p.evaluate(() => {
       const f = document.querySelector("#settings .afk-hours") as HTMLElement | null;
       if (!f) return false;
@@ -1167,10 +1167,10 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "settings-search-title", strict: true, open: async (p) => {
     if (!(await openSection("General")(p))) return false;
     await p.locator('#settings input[aria-label="Search settings"]').fill("max builders");
-    return p.waitForSelector('#settings .set-results .srows-sub + .srows .srow[data-key="max_builders"]', { timeout: 5000 }).then(() => true, () => false);
+    return shown(p, '#settings .set-results .srows-sub + .srows .srow[data-key="max_builders"]');
   } },
   // The Self-review block: as the fixture has it, then switched on with the weekly keys, the day chips and the next card.
-  { name: "settings-self-review", strict: true, open: async (p) => (await openSection("Self-review")(p)) && (await p.waitForSelector('#settings .srow.block[data-key="self_review"] .self-review', { timeout: 5000 }).then(() => true, () => false)) },
+  { name: "settings-self-review", strict: true, open: async (p) => (await openSection("Self-review")(p)) && (await shown(p, '#settings .srow.block[data-key="self_review"] .self-review')) },
   { name: "settings-self-review-on", strict: true, open: async (p) => {
     await p.route("**/api/limits?*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.self_review = { ...j.self_review, on: true }; await r.fulfill({ response: res, json: j }); });
     return (await openSection("Self-review")(p)) && chipsFit(p, "#settings .self-review") && (await p.locator("#settings .self-review .sr-next").count()) > 0;
@@ -1219,7 +1219,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
     await reload(p);
-    await p.waitForSelector(".aw-row", { timeout: 5000 }).catch(() => {});
+    await shown(p, ".aw-row");
     return (await click(p, ".aw-row")) && (await click(p, "#away .aw-edit"));
   } },
   { name: "afk", strict: true, open: async (p) => click(p, ".afk-btn") },
@@ -1234,7 +1234,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
     await reload(p);
-    await p.waitForSelector(".afk-btn", { timeout: 5000 }).catch(() => {});
+    await shown(p, ".afk-btn");
     return (await click(p, ".afk-btn")) && (await p.locator("#afk .afk-hours .scope-warn").count()) === 1 && chipsFit(p, "#afk .afk-hours");
   } },
   { name: "afk-date", strict: true, open: async (p) => (await click(p, ".afk-btn")) && (await click(p, "#afk .afk-spans label", /date/)) },
@@ -1297,7 +1297,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     await reload(p);
     await p.locator("#flow").scrollIntoViewIfNeeded();
     const strips = p.locator("#flow .flow-col.fthin");
-    await strips.nth(2).waitFor({ timeout: 5000 }).catch(() => {});
+    await appears(p, strips.nth(2), "a third flow strip", "visible");
     if ((await strips.count()) !== 3) return false;
     // Each strip holds its whole button: stacked on a phone, a fixed column height would let it spill onto the next one.
     if (!await strips.evaluateAll((cs) => cs.every((c) => c.getBoundingClientRect().height >= c.querySelector("button")!.getBoundingClientRect().height))) return false;
@@ -1427,6 +1427,7 @@ const KB_MEASURE = `((field) => {
 })`;
 const SIZES = [{ w: 375, h: 812, phone: true }, { w: 414, h: 896, phone: true }, { w: 1280, h: 800, phone: false }];
 const report: any = {}; const breaks: string[] = [];
+type View = (typeof VIEWS)[number];
 // `before` sets up routes between the standard ones and the load.
 const shoot = async (size: any, v: View, base: boolean, before?: (p: any) => Promise<void>) => {
   const ctx = await openContext(browser, { viewport: { width: size.w, height: size.h }, deviceScaleFactor: 2, isMobile: size.phone, hasTouch: size.phone });
@@ -1441,7 +1442,7 @@ const shoot = async (size: any, v: View, base: boolean, before?: (p: any) => Pro
   const shut = async (error?: any) => {
     const waited = await failed(p, join(OUT, `${size.w}-${v.name}${base ? "-base" : ""}-failed`));
     await close(ctx);
-    return { opened: false, m: null, why: error ? String(error.message ?? error).split("\n")[0] : waited, threw: !!error };
+    return { opened: false, m: null, why: error ? String(error.message ?? error).split("\n").slice(0, 3).join(" ") : waited, threw: !!error };
   };
   try { await load(p, url!); } catch (e) { return shut(e); }
   // A spinning status dot's box changes with its angle: stop animations so a measure never depends on the moment.
@@ -1600,6 +1601,7 @@ for (const { size, v } of RUNS) {
   }
   if (!size.phone && !/^(chat|settings)/.test(v.name) && v.name !== "long-name-chat") {
     const b = await shoot(size, v, true); report[`${key}@base`] = b;
+    if (b.threw) breaks.push(`${key}@base: did not open (${b.why})`);
     const pick = (x: any) => x.m && { popup: x.m.popup, fonts: x.m.fonts, btns: x.m.btns, flowLefts: x.m.flowLefts, units: x.m.units, evs: x.m.evs, menu: x.m.menu, close: x.m.close && { w: x.m.close.w, h: x.m.close.h }, foot: x.m.foot && { h: x.m.foot.h }, docW: x.m.docW, tiles: x.m.tiles, lnrow: x.m.lnrow, sqrows: x.m.sqrows, detail: x.m.detail, crew: x.m.crew, docrows: x.m.docrows && x.m.docrows.map((d: any) => d.box), needs: x.m.needs && x.m.needs.map((q: any) => ({ h: q.h, l1: q.l1, lineTop: q.lineTop, textBottom: q.textBottom, btnTops: q.btnTops, btnHs: q.btnHs })) };
     const a = JSON.stringify(pick({ m })), c = JSON.stringify(pick(b));
     const differs = `${key}: desktop differs from ${BASE}\n    now  ${a}\n    base ${c}`;
@@ -1683,7 +1685,7 @@ for (const w of [390, 320]) for (const who of ["member", "studio"]) {
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   await load(p, url!);
-  const opened = who === "member" ? await openChatOf("builder-platform")(p) : (await click(p, "button", /Studio/)) && (await p.locator(".chat").count()) > 0;
+  const opened = who === "member" ? await openChatOf("builder-platform")(p) : (await clickIfThere(p, "button", /Studio/)) && (await p.locator(".chat").count()) > 0;
   const t = opened ? await p.evaluate(TITLE) : null;
   await close(ctx);
   if (!t) { if (who === "member") breaks.push(`${key}: the chat did not open`); else console.log(`skip ${key}: no Studio chat in this fixture`); continue; }

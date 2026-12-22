@@ -38,10 +38,12 @@ export const close = async (ctx: any) => {
 
 const target = (p: any, sel: string, text?: RegExp | string) => (text ? p.locator(sel).filter({ hasText: text }) : p.locator(sel)).first();
 const press = async (p: any, l: any) => { await l.click(); await p.waitForTimeout(500); return true; };
-export const appears = async (p: any, l: any, what: string) => {
-  try { await l.waitFor({ state: "attached", timeout: CLICK_MS }); return true; }
+export const appears = async (p: any, l: any, what: string, state: "attached" | "visible" = "attached") => {
+  try { await l.waitFor({ state, timeout: CLICK_MS }); return true; }
   catch (e: any) { if (e?.name !== "TimeoutError") throw e; waited.set(p, what); return false; }
 };
+// An opener's own wait for what it opens.
+export const shown = (p: any, sel: string, state: "attached" | "visible" = "visible") => appears(p, p.locator(sel).first(), sel, state);
 export const click = async (p: any, sel: string, text?: RegExp | string): Promise<boolean> => {
   const l = target(p, sel, text);
   return (await appears(p, l, `${sel}${text ? ` with ${text}` : ""} to click`)) && press(p, l);
