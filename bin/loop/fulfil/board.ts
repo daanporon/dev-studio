@@ -311,7 +311,7 @@ const board: Fulfiller = {
       fail(x.store, r, why, x.now);
       const project = alertProject(x.store, r);
       if (project) await alert(x.store, project, `board${r.project ? `-${r.project}` : ""}${r.topic ? `-${r.topic}` : ""}`, a.episode,
-        `the web board${r.project ? ` for ${r.project}` : ""}${r.topic ? ` (${r.topic})` : ""} ${why} — the loop stopped restarting it; see ${logPath(x.store.root, r)}, then ask again with \`board.sh ${r.project || ""} --serve\``);
+        `the web board${r.project ? ` for ${r.project}` : ""}${r.topic ? ` (${r.topic})` : ""} ${why} — the loop stopped restarting it; see ${logPath(x.store.root, r)}, then ask again with \`board.sh ${r.project || ""} --serve\``, { fields: { kind: "board_stopped" } });
       return { done: true };
     }
     const restarted = a.kind === "board_restart" && isBoard(r.pid);

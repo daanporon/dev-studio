@@ -205,7 +205,7 @@ async function fail(a: Action, x: Exec, p: Plan, why: string, card = true): Prom
   const other = card ? discoverProjects(x.store.root).find((l) => l !== p.label) : undefined;
   if (other) {
     const o = await alert(x.store, other, `remove-project.${p.label}`, `req:${p.request}`,
-      `Removing project '${p.label}' stopped at "${STEP_TEXT[p.step]}": ${why}. Run ds remove-project ${p.label} again once that is fixed.`, { title: "Project removal stopped" });
+      `Removing project '${p.label}' stopped at "${STEP_TEXT[p.step]}": ${why}. Run ds remove-project ${p.label} again once that is fixed.`, { title: "Project removal stopped", fields: { kind: "remove_stopped" } });
     if (o.code !== 0) x.store.event("plugin_error", { project: null, payload: { plugin: "remove-project", error: o.err.trim() || `alerts.sh exit ${o.code}` } });
   }
   finishRequest(x.store, a, { ok: false, error: why, step: p.step, label: p.label, archive: p.archive ?? null, text: STEP_TEXT[p.step] }, x.now);

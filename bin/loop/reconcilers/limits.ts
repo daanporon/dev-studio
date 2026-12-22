@@ -562,7 +562,7 @@ function studio(ctx: TickCtx, w: Worker, S: Settings, pick: Picker, actions: Act
   const title = lim.kind === "gone" ? "Studio's account removed" : lim.kind === "disabled" ? "Studio's account switched off" : lim.kind === "login" ? "Studio's login ended" : "Studio out of credits";
   const p = pick({ project: P, squad: "", role: "studio", suffix: "", limited: { agent: w.agent, account: w.account, until } }, ctx);
   if (p && "wait" in p) {
-    alert("studio.limit", ep, { kind: "out_of_credits", title, text: `${text} — every account is out until ${hhmm(p.wait)}; the loop does not restart the Studio`,
+    alert("studio.limit", ep, { card: "studio_limited", title, text: `${text} — every account is out until ${hhmm(p.wait)}; the loop does not restart the Studio`,
       option: "done — it is back", why: "no account has room until then; the loop does not restart the Studio", until: p.wait }, base);
     return;
   }
@@ -594,7 +594,7 @@ function studio(ctx: TickCtx, w: Worker, S: Settings, pick: Picker, actions: Act
     held = r.why;
   }
   const cmd = studioRestartCmd(w.wt, p.model, p.account), where = `${p.agent}:${p.model}@${p.account}`;
-  const card = { kind: "out_of_credits", title, why: cmd, pick: p, option: "done — restarted it there" };
+  const card = { card: "studio_limited", title, why: cmd, pick: p, option: "done — restarted it there" };
   // The held card has its own episode: in ask mode the "move it" card already used `ep`, and a done alert claim is never acted again.
   if (held) alert("studio.limit", `${ep}|held`, { ...card, text: `${text}; the loop moves it to ${where} once it is idle with an empty prompt (now: ${held}) — or restart it yourself: ${cmd}` }, base);
   else if (mode === "ask" && handle) alert("studio.limit", ep, { ...card, option: "move it", fields: { move: true, acts_on_answer: true },

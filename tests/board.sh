@@ -1731,6 +1731,13 @@ HOSTST="$TMP/stcr" board "$LBL" > "$TMP/lg2.json"
 jt "login U3: after the answer the card is gone"      "$TMP/lg2.json" '[.needs_you[] | select(.id=="loop-login.card_claude_work-x")] | length == 0'
 rm -f "$CRA"
 
+# card places U2: a card of a kind that only a person can fix is in Needs-you.
+"$ROOT/bin/lib/alerts.sh" "$CRA" add loop-board.tls-x "Board HTTPS: no certificate" "tailscale could not make a certificate." "" "" '{"kind":"board_tls"}' >/dev/null
+"$ROOT/bin/lib/alerts.sh" "$CRA" add loop-cleanup_fx-x "Host tidy: fx" "Needs you: a leftover to remove by hand." "" "" '{"kind":"host_tidy"}' >/dev/null
+HOSTST="$TMP/stcr" mkdb "$LBL"; render "$LBL" --json > "$TMP/np.json"
+jt "U2: the certificate and Host tidy cards are in Needs-you" "$TMP/np.json" '[.needs_you[] | select(.id=="loop-board.tls-x" or .id=="loop-cleanup_fx-x") | .title] | sort == ["Board HTTPS: no certificate","Host tidy: fx"]'
+rm -f "$CRA"
+
 # claude-login-ended U4: claude/system held by a live login hold: the row reads login ended with no
 # percentages, the Accounts tile counts it as not free; with the hold ended all three are back to normal.
 HOSTST="$TMP/stcr" mkdb "$LBL"

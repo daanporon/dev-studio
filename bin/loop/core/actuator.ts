@@ -380,7 +380,7 @@ export class LoopActuator implements Actuator {
       [at, at, a.project, a.subject, key.kind, a.episode]);
     const once = { project: project ?? "", subject: a.kind, kind: "unhandled" };
     if (!project || store.get("episodes", once)) return;
-    const o = await alert(store, project, `unhandled.${a.kind}`, a.kind, `The loop has no fulfiller for action kind ${a.kind} (${a.subject}), so nothing is doing it.`, { title: "Loop action not handled" });
+    const o = await alert(store, project, `unhandled.${a.kind}`, a.kind, `The loop has no fulfiller for action kind ${a.kind} (${a.subject}), so nothing is doing it.`, { title: "Loop action not handled", fields: { kind: "action_unhandled" } });
     if (o.code === 0) store.upsert("episodes", once, { state: "alerted", source: "loop", observed_at: at });
     else store.event("plugin_error", { project, payload: { plugin: "actuator", error: errOf(o, "alerts.sh") } });
   }
@@ -517,7 +517,7 @@ export class LoopActuator implements Actuator {
     if (row.state === "alerted" || waited < after) return;
     const id = (a.payload as { id?: number } | null)?.id, m = id != null ? memberOf(store, { id }) : null;
     const who = m ? `${m.role}${m.suffix ? ` ${m.suffix}` : ""} of ${m.squad}` : a.subject;
-    const o = await alert(store, a.project, key.kind + "." + a.subject, a.subject, text(who, Math.floor(waited / 60)), { title });
+    const o = await alert(store, a.project, key.kind + "." + a.subject, a.subject, text(who, Math.floor(waited / 60)), { title, fields: { kind: title === "Start stuck" ? "start_stuck" : "start_blocked" } });
     if (o.code === 0) store.upsert("episodes", key, { state: "alerted", observed_at: at });
     else store.event("plugin_error", { project: a.project, payload: { plugin: "actuator", error: errOf(o, "alerts.sh") } });
   }
