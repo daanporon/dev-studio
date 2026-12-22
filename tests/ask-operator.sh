@@ -596,16 +596,17 @@ SN="$SQD/c.json"
 # WA <recommended label> [extra flags]: an ordinary ask on a fresh state.
 WA() { local rec="$1"; shift; printf '{"status":"running","waiting_on_you":[]}' > "$SN"
   "$A" "$SN" n1 thinker true --title "The small fix" --question "When?" --option "$rec" "x" --option "Do it now" "y" --recommend 1 --why w "$@" 2>&1; }
-for label in "File it" "File a follow-up" "Park it" "Wait for u2" "Do it later" "Hold the release" "Defer to the next plan" "Postpone"; do
+for label in "File it" "File a follow-up" "Park it" "Wait for u2" "Do it later" "Hold the release" "Defer to the next plan" "Postpone" "Keep waiting" "Waiting for u2" "Keep it parked" "Keep holding it" "Leave it deferred"; do
   out="$(WA "$label")"; rc=$?
   eq "'$label' is refused without --blocked-by" "$rc:$(jq '.waiting_on_you | length' "$SN"):$(jq -r .status "$SN")" "1:0:running"
 done
 eq "..saying what to do" "$(printf '%s' "$out" | grep -c -e 'recommend doing it now, or name what stops it now with --blocked-by')" "1"
+eq "..and which form takes the flag" "$(printf '%s' "$out" | grep -c -e '--blocked-by goes with the --title/--option form')" "1"
 "$A" "$SN" n1 thinker true "When?" "wait" "w" >/dev/null 2>&1; eq "the old form's waiting suggestion is refused too" "$?" "1"
 WA "Wait for u2" --blocked-by "  " >/dev/null; eq "an empty --blocked-by is refused" "$?" "2"
 WA "Wait for u2" --blocked-by "u2 rewrites the same file" >/dev/null; rc=$?
 eq "a named blocker is accepted and kept" "$rc:$(jq -r '.waiting_on_you[0].why_not_now' "$SN")" "0:u2 rewrites the same file"
-for label in "Do it now" "Fix now, don't wait" "Lift the hold" "Keep the file" "Use the latest" "Drop it"; do
+for label in "Do it now" "Fix now, don't wait" "Lift the hold" "Keep the file" "Use the latest" "Drop it" "Fix it now, not later" "Keep the file as is" "Delete the file for good"; do
   WA "$label" >/dev/null; rc=$?
   eq "'$label' needs no blocker" "$rc:$(jq -r '.waiting_on_you[0] | has("why_not_now")' "$SN")" "0:false"
 done

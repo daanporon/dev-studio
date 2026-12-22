@@ -18,8 +18,8 @@ const USAGE = 'usage: ask-operator.sh <state-file> <id> <asker> <true|false> --t
 
 // advise-now (conventions/escalation.md, "Advise now, unless something blocks it"): does the recommended
 // label wait, park or file the work? "don't wait" and "lift the hold" say the opposite, so they go first.
-const NOT_WAITING = /\b(?:(?:don['’]?t|do not|no|not|never|without|stop)\s+(?:wait(?:ing)?|park|hold|defer|file)|(?:lift|release|remove|drop|end|clear)\s+(?:(?:the|its|this|that)\s+)?hold)\b/gi;
-const WAITING = /\b(?:waits?|parks?|later|holds?|defers?|postpones?)\b|^\s*file\b|\bfile\s+(?:it|them|this|a|an|as|for)\b/i;
+const NOT_WAITING = /\b(?:(?:don['’]?t|do not|no|not|never|without|stop)\s+(?:wait(?:ing)?|park(?:ing)?|hold(?:ing)?|defer(?:ring)?|file|later)|(?:lift|release|remove|drop|end|clear)\s+(?:(?:the|its|this|that)\s+)?hold)\b/gi;
+const WAITING = /\b(?:wait(?:s|ing)?|park(?:s|ed|ing)?|later|hold(?:s|ing)?|defer(?:s|red|ring)?|postpon(?:e|es|ed|ing))\b|^\s*file\b|(?<!\b(?:the|a|an|this|that)\s)\bfile\s+(?:it|them|this|a|an|as|for)\b/i;
 const waits = (label: string): boolean => WAITING.test(label.replace(NOT_WAITING, " "));
 const arr = (v: any): any[] => (Array.isArray(v) ? v : []);
 const isLeadOrBuilder = (a: string): boolean => a === "lead" || a === "builder" || a.startsWith("builder-");
@@ -372,7 +372,7 @@ async function main(argv: string[]): Promise<number> {
     refuse(`NOT decided — ${ID}: a plan approval decided as medium takes the option \`approved\` (--recommend approved); anything else waits for the operator as high`);
   // Advice to wait names what blocks the work. PR questions, plan approvals, mirrored pickers and the loop's own cards are left alone.
   if (!BLOCKED_BY && !PR && !planApproval && !PICKER_TID && ASKER !== "loop" && ASKER !== "sweep" && waits(SUG))
-    refuse(`NOT on the board — you recommend "${SUG}", which waits, parks or files the work: recommend doing it now, or name what stops it now with --blocked-by "<another unit, PR, person or date it needs, or a size that needs its own plan>" ("not urgent" or "outside the first plan" is no blocker; conventions/escalation.md, "Advise now")`);
+    refuse(`NOT on the board — you recommend "${SUG}", which waits, parks or files the work: recommend doing it now, or name what stops it now with --blocked-by "<another unit, PR, person or date it needs, or a size that needs its own plan>" ("not urgent" or "outside the first plan" is no blocker; conventions/escalation.md, "Advise now"). --blocked-by goes with the --title/--option form`);
   if (DECIDE) return decide();
 
   // side-loop-host u8b: a side member's picker hook runs this on main (picker-hook-ts, a split call), where the
