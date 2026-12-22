@@ -77,9 +77,18 @@ no card. The card has three answers:
 
 The card goes away by itself when the newest finished run passes, and a later break brings a new one. While
 main is red, each running Lead whose squad works in that repo, in any project, gets one message: do not ask
-the operator about it and do not start a fix. The squad that fixes it does not get that message. The loop
+the operator about it, do not start a fix, and put a unit that is red only because of main on wait. The squad
+that fixes it does not get that message. The loop
 never starts a fix without your answer and never reverts a commit on main. With several projects on one
 repo, the card is on the first of them by name.
+
+**A unit can wait for main to be green.** The Lead runs `wait-on <unit> main`, and can do so before any card
+exists. The loop pauses that Builder, which frees its seat, and starts it again once the newest finished run of
+every workflow passed. A workflow you ignore, or one that never passed, does not hold it. It makes no difference
+who has the fix: the unit waits the same after **Start a fix** and after **Someone else has it**. One wait lasts
+one red spell: when it ends it is taken off the unit, so a later break pauses nobody by itself. If the loop could
+not read the repo's runs for three reads in a row (15 minutes), the card for a wait that cannot end by itself
+names the unit and the repo.
 
 **A running Lead, Thinker or Studio stays on the current rules.** Its tick (`watch.sh`) fetches the default
 branch, at most once every ten minutes per repo, and fast-forwards the role's own worktree. When the repo's

@@ -8,6 +8,7 @@
 //   restKey     the episode key: the squad plus each open unit's slug, status and Builder head.
 //   answered    the Lead turned working after the poke went out, so the same stop is not poked again.
 import type { Row, Store } from "../core/store.ts";
+import { mainSince, mainStale, mainState } from "./main-wait.ts";
 import { parseExtRef, prRefState, ticketPending, ticketStatus } from "./ext-ref.ts";
 import { approvedPlans } from "./plan-approved.ts";
 
@@ -44,6 +45,14 @@ function waitsOn(store: Store, s: Row, u: Row, units: Row[], t: number, live: bo
       if (st === "completed") continue;
       if (st === "open" || ticketPending(store, x.text)) design = true;
       why.push(`ext dep ${r} (ticket ${st === "missing" ? "not found" : st})`);
+      continue;
+    }
+    if (x?.kind === "main") {
+      // The loop reads main by itself, so this ends by itself too; one it cannot read has its card.
+      const since = mainSince(u, x.text), st = mainState(store, x.repo, since);
+      if (st === "green") continue;
+      if (!mainStale(store, x.repo, since, t)) design = true;
+      why.push(`ext dep ${r} (${st === "red" ? "main is red" : "main not read yet"})`);
       continue;
     }
     const row = x ? store.get("units", { project: String(u.project), squad: x.squad, slug: x.slug }) : null;

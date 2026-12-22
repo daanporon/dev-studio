@@ -11,12 +11,15 @@
 //     but only while a waiting Builder of the project would get it (slot.ts seatTakers) and its own Builder sits
 //     idle: the pause waits on the hold itself (prerequisite kind `hold`), so lifting the hold (or that of another
 //     unit the same Builder builds) releases it and the unit asks for a seat again as a started one. Once paused it stays paused until then.
+//   - a wait on a red main (`main:<owner>/<repo>`, squad/main-wait.ts) ends for good at the first green reading after it
+//     began: it is taken off the unit in the transaction that releases the pause, so a later break pauses nobody by itself.
 // A Builder with a manual pause is left alone; a planned unit's dep places nothing (it is not started).
 import { clearDependency, intents, pause, type Prerequisite, type Target } from "../pause/pause.ts";
 import { dependencyReasons } from "../pause/pause-conditions.ts";
 import { seats, seatTakers } from "../capacity/slot.ts";
 import { seatHold } from "../squad/running-hold.ts";
 import { parseExtRef, prRefState, ticketPending, ticketStatus } from "../squad/ext-ref.ts";
+import { endMetMainWaits, mainRepo, mainSince, mainState } from "../squad/main-wait.ts";
 import type { Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 
@@ -50,6 +53,10 @@ function unmet(store: Store, u: Row): Prerequisite[] {
     if (!x) return [];
     if (x.kind === "pr") return prRefState(store, project, x.ref) === "merged" ? [] : [{ kind: "pr", project, ref: x.ref } as Prerequisite];
     if (x.kind === "ticket") return ticketStatus(store, x.text) === "completed" ? [] : [{ kind: "ticket", project, ref: x.text } as Prerequisite];
+    if (x.kind === "main") {
+      const since = mainSince(u, x.text);
+      return mainState(store, x.repo, since) === "green" ? [] : [{ kind: "main", project, ref: x.text, since } as Prerequisite];
+    }
     const row = store.get("units", { project, squad: x.squad, slug: x.slug });
     return row && row.status !== "done" ? [{ kind: "unit", project, squad: x.squad, slug: x.slug } as Prerequisite] : [];
   });
@@ -79,30 +86,49 @@ function freesSeat(store: Store, u: Row, now: number): boolean {
   return !hasOtherWork(store, u) && seatTakers(store, project, now, squad, slug).length > 0;
 }
 
+// Follows one open dependency pause: a met wait on main leaves the units its Builder has, the prerequisites are kept
+// current, and with none left the pause is released.
+function follow(store: Store, project: string, row: Row, now: number, placed: Set<string>): void {
+  const wt = String(store.get("members", { project, squad: row.squad, role: row.role, suffix: row.suffix })?.wt ?? "");
+  for (const x of store.db.query("SELECT * FROM units WHERE project = ? AND squad = ? AND status = 'dispatched' AND (slug = ? OR (? != '' AND builder_wt = ?))").all(project, String(row.squad), String(row.suffix), wt, wt) as Row[])
+    endMetMainWaits(store, x, now);
+  const refs = JSON.parse(String(row.prerequisites ?? "[]")) as Prerequisite[];
+  const keep = (next: Prerequisite[]) => {
+    if (JSON.stringify(next) !== JSON.stringify(refs)) store.upsert("pause_intents", { scope: row.scope, project, squad: row.squad, role: row.role, suffix: row.suffix, source: "dependency" }, { prerequisites: next });
+  };
+  if (row.requested_by === WAIT_ON && row.scope === "member") {
+    const u = store.get("units", { project, squad: String(row.squad), slug: String(row.suffix) });
+    // A revoked plan's wait merged into this pause (squad-state revoke-plan) stays until approval.
+    const now_ = u ? [...unmet(store, u), ...(hasOtherWork(store, u) ? [] : heldBy(u)), ...refs.filter((p) => p.kind === "plan")] : refs;
+    placed.add(`${row.squad}\0${row.suffix}`);
+    if (u && u.status === "dispatched") {
+      if (!now_.length) return clearDependency(store, row, now);
+      keep(now_);
+      if (!dependencyReasons(store, row as Target, now_).length) clearDependency(store, row, now);
+      return;
+    }
+  }
+  if (!refs.length) return;
+  if (!dependencyReasons(store, row as Target, refs).length) return clearDependency(store, row, now);
+  const left = refs.filter((p) => p.kind !== "main" || mainState(store, mainRepo(p.ref) ?? "", p.since) !== "green");
+  if (left.length) keep(left);
+}
+
 const dependencyWaits: Reconciler = {
   name: "dependency-waits",
   run({ store, project, now }) {
     const placed = new Set<string>();
-    for (const row of store.db.query("SELECT * FROM pause_intents WHERE project = ? AND source = 'dependency' AND cleared_at IS NULL").all(project) as Row[]) {
-      const refs = JSON.parse(String(row.prerequisites ?? "[]")) as Prerequisite[];
-      if (row.requested_by === WAIT_ON && row.scope === "member") {
-        const u = store.get("units", { project, squad: String(row.squad), slug: String(row.suffix) });
-        // A revoked plan's wait merged into this pause (squad-state revoke-plan) stays until approval.
-        const now_ = u ? [...unmet(store, u), ...(hasOtherWork(store, u) ? [] : heldBy(u)), ...refs.filter((p) => p.kind === "plan")] : refs;
-        placed.add(`${row.squad}\0${row.suffix}`);
-        if (u && u.status === "dispatched") {
-          if (!now_.length) { clearDependency(store, row, now); continue; }
-          if (JSON.stringify(now_) !== JSON.stringify(refs)) store.upsert("pause_intents", { scope: row.scope, project, squad: row.squad, role: row.role, suffix: row.suffix, source: "dependency" }, { prerequisites: now_ });
-        }
-      }
-      if (refs.length && !dependencyReasons(store, row as Target, refs).length) clearDependency(store, row, now);
-    }
+    for (const row of store.db.query("SELECT * FROM pause_intents WHERE project = ? AND source = 'dependency' AND cleared_at IS NULL").all(project) as Row[])
+      store.tx(() => follow(store, project, row, now, placed));
+    // A wait on main that ended with no pause of it: main was green before one was placed, or the unit had not started.
+    for (const u of store.db.query("SELECT * FROM units WHERE project = ? AND status IN ('planned', 'dispatched') AND ext_deps LIKE '%\"main:%'").all(project) as Row[]) endMetMainWaits(store, u, now);
     for (const u of store.db.query("SELECT * FROM units WHERE project = ? AND status = 'dispatched'").all(project) as Row[]) {
       const squad = String(u.squad), slug = String(u.slug);
       if (placed.has(`${squad}\0${slug}`)) continue;
-      // A PR or ticket the loop has not read yet may be done already, so it does not stop the Builder by itself; a wait on
-      // something else takes it along from the next tick.
-      const prereqs = unmet(store, u).filter((p) => (p.kind !== "pr" || prRefState(store, project, p.ref) !== "not read yet") && (p.kind !== "ticket" || !ticketPending(store, p.ref)));
+      // A PR, ticket or main the loop has not read yet may be done already, so it does not stop the Builder by itself; a wait
+      // on something else takes it along from the next tick.
+      const prereqs = unmet(store, u).filter((p) => (p.kind !== "pr" || prRefState(store, project, p.ref) !== "not read yet") && (p.kind !== "ticket" || !ticketPending(store, p.ref))
+        && (p.kind !== "main" || mainState(store, mainRepo(p.ref) ?? "", p.since) === "red"));
       const held = heldBy(u);
       if (!prereqs.length && !(held.length && freesSeat(store, u, now))) continue;
       const m = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = 'builder' AND (suffix = ? OR (? != '' AND wt = ?)) AND COALESCE(want, '') != 'gone' ORDER BY id DESC LIMIT 1")

@@ -9,20 +9,27 @@
 //                      project's (defaultTicketService). The loop's ticket-deps observer reads the states onto one
 //                      host-wide `episodes` row per ticket.
 //
+//   main:owner/repo    that repo's default branch, while it is red: done when it is green (main-wait.ts). A bare `main` is
+//                      the squad's own repo, which only a caller that knows it (squad-state) can fill in. The one ref
+//                      that can come undone, so a met one is taken off the unit.
+//
 // Whatever was typed is stored as `text`, so a PR's URL and its short form are one ref. The loop's GitHub
 // observer looks the PRs up (observers/github.ts targets()) and `observed_prs` holds the answer: a PR with no
 // answer yet is "not read yet", which is neither done nor missing.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Row, Store } from "../core/store.ts";
+import { mainRepo, mainStale, mainState } from "./main-wait.ts";
 import { prRef } from "./running-hold.ts";
 import { TICKET_SERVICES, ticketService, type TicketState } from "../../tracker/source.ts";
 
 export type ExtRef = { kind: "unit"; squad: string; slug: string; text: string } | { kind: "pr"; ref: string; text: string }
-  | { kind: "ticket"; service: string; id: string; text: string };
+  | { kind: "ticket"; service: string; id: string; text: string } | { kind: "main"; repo: string; text: string };
 export type PrState = "merged" | "open" | "closed" | "missing" | "not read yet";
 export type TicketStatus = TicketState | "not read yet";
-export const EXT_REF_FORMS = "<squad>/<slug>, a GitHub PR as <owner>/<repo>#<n> or its URL, or a ticket as <ID> (like ABC-12) or its URL";
+export const EXT_REF_FORMS = "<squad>/<slug>, a GitHub PR as <owner>/<repo>#<n> or its URL, a ticket as <ID> (like ABC-12) or its URL, or main (this squad's repo while its default branch is red) or main:<owner>/<repo>";
+/** Said of a bare `main` when the squad's GitHub repo is not known. */
+export const NO_REPO = "the loop does not know this squad's GitHub repo yet, so name it: main:<owner>/<repo>";
 
 const ticket = (service: string, id: string): ExtRef => ({ kind: "ticket", service, id, text: `${service}:${id}` });
 function ticketRef(s: string, service: string): ExtRef | null {
@@ -37,10 +44,13 @@ function ticketRef(s: string, service: string): ExtRef | null {
   return null;
 }
 
-/** The ref a person typed or a unit stores, or null when it is no unit, PR or ticket. `service`: whose ticket a bare id is. */
-export function parseExtRef(v: string, service = "linear"): ExtRef | null {
+/** The ref a person typed or a unit stores, or null when it is none of the above. `service`: whose ticket a bare id is;
+ *  `repo`: the `<owner>/<repo>` a bare `main` means. */
+export function parseExtRef(v: string, service = "linear", repo = ""): ExtRef | null {
   const s = v.trim(), pr = prRef(s);
   if (pr) return { kind: "pr", ref: pr, text: pr };
+  const main = mainRepo(s === "main" && repo ? `main:${repo}` : s);
+  if (main) return { kind: "main", repo: main, text: `main:${main}` };
   const t = ticketRef(s, service);
   if (t) return t;
   const parts = s.split("/");
@@ -79,8 +89,8 @@ export function ticketPending(store: Store, ref: string): boolean {
   return i.state === null && !i.noKey && i.fails < TICKET_FAILS_TO_CARD;
 }
 
-/** Whether a status (a PrState, a TicketStatus, or a unit's: `closed-done` is done in a closed squad) ends the wait. */
-export const extStatusDone = (status: string): boolean => status === "done" || status === "closed-done" || status === "merged" || status === "completed";
+/** Whether a status (a PrState, a TicketStatus, a MainState, or a unit's: `closed-done` is done in a closed squad) ends the wait. */
+export const extStatusDone = (status: string): boolean => status === "done" || status === "closed-done" || status === "merged" || status === "completed" || status === "green";
 
 // The archived squads' done units (squad-state.sh ext_status reads the same files).
 function archivedDone(root: string, project: string, squad: string, slug: string): boolean {
@@ -97,18 +107,19 @@ function archivedDone(root: string, project: string, squad: string, slug: string
   return false;
 }
 
-/** Whether a stored ref is done; one that does not parse never is. */
-export function extDone(store: Store, project: string, text: string): boolean {
+/** Whether a stored ref is done; one that does not parse never is. `since`: when a wait on a main began (mainSince). */
+export function extDone(store: Store, project: string, text: string, since = 0): boolean {
   const r = parseExtRef(text);
   if (!r) return false;
   if (r.kind === "pr") return prRefState(store, project, r.ref) === "merged";
   if (r.kind === "ticket") return ticketStatus(store, r.text) === "completed";
+  if (r.kind === "main") return mainState(store, r.repo, since) === "green";
   return store.get("units", { project, squad: r.squad, slug: r.slug })?.status === "done" || archivedDone(store.root, project, r.squad, r.slug);
 }
 
 /** Why a ref will not get done by itself: nothing has it, its PR was closed without merging, its ticket was
- *  cancelled, or its ticket cannot be read. Null: it still can. */
-export function extProblem(store: Store, project: string, text: string): "missing" | "closed" | "cancelled" | "no key" | "unreadable" | null {
+ *  cancelled, or the loop cannot read its ticket or its main. Null: it still can. `since` as in extDone. */
+export function extProblem(store: Store, project: string, text: string, now = 0, since = 0): "missing" | "closed" | "cancelled" | "no key" | "unreadable" | null {
   const r = parseExtRef(text);
   if (!r) return "missing";
   if (r.kind === "pr") { const st = prRefState(store, project, r.ref); return st === "missing" || st === "closed" ? st : null; }
@@ -119,5 +130,6 @@ export function extProblem(store: Store, project: string, text: string): "missin
     if (i.fails >= TICKET_FAILS_TO_CARD) return "unreadable";
     return i.state === "missing" || i.state === "cancelled" ? i.state : null;
   }
+  if (r.kind === "main") return mainStale(store, r.repo, since, now) ? "unreadable" : null;
   return store.get("units", { project, squad: r.squad, slug: r.slug }) || archivedDone(store.root, project, r.squad, r.slug) ? null : "missing";
 }
