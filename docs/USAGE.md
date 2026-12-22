@@ -1694,6 +1694,26 @@ that have a brief, and **Latest** goes back to the newest. There is one per date
 `state/<project>/briefings/`. The Studio must be running to write it. Settings (`briefing_time`,
 `briefing_days` as weekday chips on the board, `briefing_merges_lag_min`): [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
 
+### Watched folders
+
+Name the folders you own, and the morning brief says in plain words what others merged there:
+
+```sh
+bin/ds config set your-app limits.conf watch_folders 'contracts,packages/core,!contracts/test'
+```
+
+Folders are paths in the project's repos, comma-separated; `!folder` leaves one out; `-` turns it off (the
+default). On the board it is under **Settings → Morning brief**. There is no schedule of its own: it runs
+with the brief, on the same days and over the same window, so with the brief off nothing is watched.
+
+The brief then has a **Watched folders** part: each change merged to the default branch, what it does, who
+wrote it and what is worth a look, with its link. Your project's own squad PRs and the PRs of the GitHub
+account the host is signed in with are left out and only counted; a bot's change is said to be a bot's. A
+large change is read only in part, and the brief says so. When GitHub could not be read, or no repo has a
+folder you named, the brief says that in one line.
+
+To see the facts the Studio gets, run `bin/ds watched your-app --date <YYYY-MM-DD>`.
+
 ## Connect an MCP client
 
 An MCP client (Hermes, Claude Code, Cursor, …) can read the board and act for you through

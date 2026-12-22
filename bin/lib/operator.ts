@@ -10,6 +10,7 @@ import { ownHostLine, ownText } from "./settings-rows.ts";
 import { isHostKey } from "./host-settings.ts";
 import { ticketUrlProblem } from "../loop/squad/plan-lines.ts";
 import { ticketWatchEventsProblem, ticketWatchProblem } from "../loop/squad/ticket-watch-config.ts";
+import { watchFoldersProblem } from "../loop/squad/watch-folders-config.ts";
 
 /** `exec "$ROOT/bin/ds" --state "$STATE" <args>`: the loop's CLI with this process's stdio; returns its exit code. */
 export async function dsExec(args: string[]): Promise<number> {
@@ -148,6 +149,10 @@ export function limitValueProblem(key: string, val: string): string {
     if (val !== "-" && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(val)) return `feedback_repo must be owner/name, or - (got '${val}')`;
   } else if (key === "ticket_url") {
     const why = ticketUrlProblem(val);
+    if (why) return why;
+  } else if (key === "watch_folders") {
+    // watched folders U1: the folders whose changes by others the morning brief reports, or -.
+    const why = watchFoldersProblem(val);
     if (why) return why;
   } else if (key === "ticket_watch") {
     // ticket-watch U1: where the ticket watch reads, `<provider>:<scope>` entries (linear:PRD,OPS), or -.
