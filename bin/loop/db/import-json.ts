@@ -15,7 +15,6 @@ import type { FactRow, Row, Store } from "../core/store.ts";
 import { discoverProjects, repoOf } from "../settings/projects.ts";
 import { isObj, sync } from "../messages/questions.ts";
 import { findKind } from "../../lib/account-kinds/index.ts";
-import { undash } from "../squad/unit-dash.ts";
 
 export type Kind = "text" | "json" | "bool" | "int";
 // The squad JSON fields that have a column of their own (the export overlays them back).
@@ -86,7 +85,7 @@ export function docRows(project: string, topic: string, doc: Row, at: number): F
     rows.push({ table: "members", key: { project, squad: topic, wt: toCol(m.wt, "text") },
       set: { ...cols(m, MEMBER_COLS), suffix: toCol(m.suffix, "text") ?? "", role: toCol(m.role, "text") ?? "", ord, doc: JSON.stringify(m), observed_at: at, updated_at: at } });
   });
-  ((doc.units as Row[]) ?? []).map(undash).forEach((u, ord) => {
+  ((doc.units as Row[]) ?? []).forEach((u, ord) => {
     rows.push({ table: "units", key: { project, squad: topic, slug: toCol(u.slug, "text") },
       set: { ...cols(u, UNIT_COLS), ord, doc: JSON.stringify(u), observed_at: at, updated_at: at } });
   });

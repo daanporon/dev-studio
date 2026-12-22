@@ -93,8 +93,9 @@ describe("the store backend", () => {
     const { root: r, file } = root(marked);
     const unit = (slug: string) => doc(file).units.find((u: { slug: string }) => u.slug === slug);
     ss(r, file, "add-unit", "u-dash", "-", "-", "-", "--tier", "standard");
-    ss(r, file, "add-unit", "u-dep", "-", "-", "-,u-dash", "--tier", "standard");
     expect([unit("u-dash").builder_wt, unit("u-dash").deps]).toEqual(["", []]);
+    if (marked) expect(rows(store(r), "SELECT builder_wt, deps FROM units WHERE slug = 'u-dash'")).toEqual([{ builder_wt: "", deps: "[]" }]);
+    ss(r, file, "add-unit", "u-dep", "-", "-", "-,u-dash", "--tier", "standard");
     expect(unit("u-dep").deps).toEqual(["u-dash"]);
     // One an older add-unit stored.
     if (marked) store(r).db.run("UPDATE units SET builder_wt = '-', deps = ?, doc = json_set(doc, '$.builder_wt', '-', '$.deps', json(?)) WHERE slug = 'u-dep'", [JSON.stringify(["-", "u-dash"]), JSON.stringify(["-", "u-dash"])]);

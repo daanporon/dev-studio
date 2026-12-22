@@ -1,7 +1,7 @@
 // unit-dash.ts — "-" in a unit's worktree or dep slot means empty, as in its plan slot (squad-state.ts add-unit).
 // add-unit used to store it: a dep on a unit named "-" is never done, so the unit never started, and a worktree "-"
-// reads as a Builder's home. A stored one is repaired where a unit is read: `undash` in the state file's import and
-// export, `repairDashes` on the loop's own rows (ready.ts).
+// reads as a Builder's home. A stored one is repaired where a unit is read: `undash` for squad-state.ts and the
+// state file's export, `repairDashes` on the loop's own rows (ready.ts).
 import type { Row, Store } from "../core/store.ts";
 
 export const depSlot = (text: string): string[] => text.split(",").filter((x) => x !== "" && x !== "-");
