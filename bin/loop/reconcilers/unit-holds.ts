@@ -9,7 +9,6 @@ import type { Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { sendMessage } from "../messages/messages.ts";
 import { blockerKinds } from "../squad/blocker-kinds.ts";
-import { paused } from "../pause/pause.ts";
 import { localTime, runningHold } from "../squad/running-hold.ts";
 
 // The unit's own PR as the Lead should read it: its state and the blocker kinds on it.
@@ -21,6 +20,10 @@ function prState(store: Store, project: string, doc: Row, squad: string, slug: s
   const kinds = blockerKinds(pr);
   return `#${n} ${String(pr.state ?? "").toLowerCase() || "open"}${kinds.length ? ` with ${kinds.join(", ")}` : ", no blockers"}`;
 }
+
+// dependency-waits.ts took the held unit's Builder off its seat for another unit.
+const gaveSeat = (store: Store, project: string, squad: string, slug: string): boolean => !!store.db.query(`SELECT 1 FROM pause_intents, json_each(prerequisites) p
+  WHERE project = ? AND squad = ? AND source = 'dependency' AND cleared_at IS NULL AND p.value ->> 'kind' = 'hold' AND p.value ->> 'slug' = ?`).get(project, squad, slug);
 
 const unitHolds: Reconciler = {
   name: "unit-holds",
@@ -39,7 +42,7 @@ const unitHolds: Reconciler = {
         { project, squad, payload: { unit: slug, ...(hold.pr ? { pr: hold.pr } : {}), why: hold.why, ...(merged ? {} : { reason: "time" }) } });
       const body = merged
         ? `${hold.pr} merged, so the loop released the hold on unit ${slug} (${hold.why}). Tell its Builder to carry on; the unit's usual pokes resume now.`
-        : `The hold on ${slug} (${hold.why}) ended at ${localTime(hold.until!)}. Its PR is ${prState(store, project, doc, squad, slug)}; the loop's usual pokes start again now.${paused(store, { project, squad, role: "builder", suffix: slug }) ? " Its Builder gave up its seat to another unit; the loop starts it again when a seat is free." : ""}`;
+        : `The hold on ${slug} (${hold.why}) ended at ${localTime(hold.until!)}. Its PR is ${prState(store, project, doc, squad, slug)}; the loop's usual pokes start again now.${gaveSeat(store, project, squad, slug) ? " Its Builder gave up its seat to another unit; the loop starts it again when a seat is free." : ""}`;
       sendMessage(store, { to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
         subject: `Hold released: ${slug}`, body,
         key: `unit-hold-released:${squad}/${slug}:${merged ? hold.pr : `until-${hold.until}`}` }, now);
