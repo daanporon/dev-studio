@@ -18,16 +18,27 @@ const waited = new WeakMap<object, string>();   // page -> the last thing it wai
 export const noBrowser = { newContext() { throw new Error("--list reached the browser: a check does not ask mine() first"); } };
 export const openContext = (browser: any, options: any): Promise<any> => browser.newContext(options);
 
-const drawn = async (p: any, ready: Ready) => {
-  try { await p.waitForFunction(ready.js, undefined, { timeout: LOAD_MS }); }
-  catch (e: any) {
-    if (e?.name !== "TimeoutError") throw e;
-    waited.set(p, ready.what);
-    throw new Error(`waited ${LOAD_MS / 1000} s for ${ready.what} at ${p.url()}`);
+// Polled from here: waitForFunction evals the condition inside the page on each later tick, which a page's CSP refuses.
+const drawn = async (p: any, ready: Ready): Promise<boolean> => {
+  const until = Date.now() + LOAD_MS;
+  for (;;) {
+    try { if (await p.evaluate(ready.js)) return true; }
+    catch (e: any) { if (!/context was destroyed/i.test(e?.message)) throw e; }   // the page navigated under the poll
+    if (Date.now() >= until) return false;
+    await p.waitForTimeout(100);
   }
 };
-export const load = async (p: any, url: string, ready: Ready = BOARD) => { await p.goto(url); await drawn(p, ready); };
-export const reload = async (p: any, ready: Ready = BOARD) => { await p.reload(); await drawn(p, ready); };
+// A page whose scripts from the CDN stalled stays blank for good, so a load that draws nothing is tried once more.
+const settle = async (p: any, ready: Ready) => {
+  if (await drawn(p, ready)) return;
+  console.log(`  ${ready.what} not there after ${LOAD_MS / 1000} s at ${p.url()}: reloading once`);
+  await p.reload();
+  if (await drawn(p, ready)) return;
+  waited.set(p, ready.what);
+  throw new Error(`waited twice ${LOAD_MS / 1000} s for ${ready.what} at ${p.url()}`);
+};
+export const load = async (p: any, url: string, ready: Ready = BOARD) => { await p.goto(url); await settle(p, ready); };
+export const reload = async (p: any, ready: Ready = BOARD) => { await p.reload(); await settle(p, ready); };
 
 // A route handler that is still fetching when its page closes crashes the whole run, so the routes go first.
 export const close = async (ctx: any) => {
