@@ -124,7 +124,7 @@ import { runningHold } from "../squad/running-hold.ts";
 import { HOLD_NEWS, holdNews } from "../squad/hold-news.ts";
 import { blockerText } from "../squad/blocker-kinds.ts";
 import { roundKey, STALE_KINDS, staleRound } from "../squad/stale-rounds.ts";
-import { AFK_HOLD, mergeHolds } from "../squad/afk.ts";
+import { AFK_HOLD, mergeHolds, stopHolds } from "../squad/afk.ts";
 import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, approvalHolds } from "../squad/approval.ts";
 
 const MERGE_TRIES = 3;
@@ -523,9 +523,10 @@ export function run(ctx: TickCtx): Action[] {
       // release of its head, whichever unit reaches it. Until then an auto-merge armed on it (before the mark, or by
       // hand) is turned off, whatever else holds it.
       // feedback-fixes-plan U2: so is one GitHub would merge while a run on its branch the checks do not list goes on.
-      const approval = approvalHolds(store, project, pr, t, { topic, slug }).length > 0;
-      if ((approval || runHeld(reasonsOf(pr)).length > 0) && autoOn(pr)) {
-        const why = approval ? "it waits on a person's approval" : "a workflow run on its branch is going or failed";
+      // So is one of a self-started plan the operator stopped (squad/self-start.ts).
+      const approval = approvalHolds(store, project, pr, t, { topic, slug }).length > 0, stopped = stopHolds(store, project, topic, slug);
+      if ((stopped || approval || runHeld(reasonsOf(pr)).length > 0) && autoOn(pr)) {
+        const why = stopped ? "the operator stopped its plan" : approval ? "it waits on a person's approval" : "a workflow run on its branch is going or failed";
         const gap = envOr(store, project, "DS_LOOP_MERGE_READY_NUDGE_MIN", "merge_ready_nudge_min", 15) * 60;
         if (nwo) out.push(...disarm(store, project, topic, slug, pr, nwo, lead ?? null, why, t, gap));
         // The observer reads a branch's runs only on an otherwise-ready PR: any waiting reason may hide a run hold.

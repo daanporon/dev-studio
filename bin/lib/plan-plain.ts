@@ -75,9 +75,13 @@ export type Revision = { rev: number; date: string; reason: string; lines: Plain
 
 const REV_CANON = new Map<string, string>(REVISION_LABELS.map((l) => [norm(l), l]));
 
+const revisionsAt = (src: string[]): number => src.findIndex((l) => /^##\s+/.test(l) && norm(l.replace(/^##\s+/, "")) === norm(REVISIONS_HEADING));
+/** Whether the plan has the section at all, also with no entry in it. */
+export const hasRevisions = (markdown: string): boolean => revisionsAt(markdown.split("\n")) >= 0;
+
 export function planRevisions(markdown: string): Revision[] {
   const src = markdown.split("\n");
-  const at = src.findIndex((l) => /^##\s+/.test(l) && norm(l.replace(/^##\s+/, "")) === norm(REVISIONS_HEADING));
+  const at = revisionsAt(src);
   if (at < 0) return [];
   const out: Revision[] = [];
   let cur: { rev: Revision; found: Map<string, string[]> } | null = null;

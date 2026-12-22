@@ -238,6 +238,10 @@ export const FACTS = {
   // operator's verdict on it: keep, change, or settled (the Thinker reworked a change).
   afk_decided: obj({ id: num, question: str, risk: str, unit: opt(str), plan: opt(str) }),
   afk_verdict: obj({ id: num, question: str, verdict: str, by: str }),
+  // small-plans-start-themselves: a plan started by itself on the operator's answer `direction` (afk_decisions row
+  // `id`, kind self-start), and what became of it: ok, stop, or approved again (which ends a stop).
+  plan_self_started: obj({ id: num, question: str, plan: str, direction: str }),
+  plan_self_start_verdict: obj({ id: num, question: str, verdict: str, by: str }),
   // side-loop-host U1 (bin/link/host-keys.ts): a side host's join request, its expiry, the operator's answer.
   host_join_requested: obj({ name: str, fingerprint: str }),
   host_join_expired: obj({ name: str, fingerprint: opt(str) }),

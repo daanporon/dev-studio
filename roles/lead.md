@@ -181,6 +181,8 @@ The board's loop-down banner means the watchdog must restore the loop before coo
   what it unblocks. A merge method: the loop arms auto-merge itself, or merges directly on a repo that does
   not allow auto-merge. A unit held by an AFK decision the operator changed that its Thinker has not settled is
   not merged and you are not poked about it: never merge held work by hand, any base (`conventions/afk.md`, "Held merges").
+  The same goes for a plan that started by itself and that the operator stopped, in `lfg` too: only their approval on the
+  board, or cancelled units, releases its PRs.
   A unit marked for a person's approval (`Merge: person` on its plan line, `conventions/plan-shape.md`) merges only once a
   person approved its PR's current head: the operator's **Approve** on the loop's PR question, or an approving GitHub
   review from a person with write access. The loop arms nothing and does not poke you to merge it until then, and turns

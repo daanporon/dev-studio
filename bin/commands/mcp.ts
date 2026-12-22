@@ -8,7 +8,7 @@
 import { createInterface } from "node:readline";
 import { existsSync } from "node:fs";
 import { dbPath, now, open, stateRoot, type Store } from "../loop/core/store.ts";
-import { squadRoleHere } from "./afk.ts";
+import { squadRoleHere } from "../loop/messages/messages.ts";
 import { parse, print } from "../loop/core/cli.ts";
 import { addClient, clientByName, listClients, nameProblem, removeClient, rotateClient, touch, type Client } from "../mcp/clients.ts";
 import { PARSE_ERROR, errorReply, handle, type Reply } from "../mcp/protocol.ts";
@@ -74,7 +74,7 @@ export async function run(args: string[]): Promise<number> {
 /** Not on the list (or removed): the JSON-RPC error a request gets. */
 // feedback-fixes-plan U1: an MCP client answers for the operator (an Approve on the loop's PR question releases a unit
 // marked for a person's approval), so a squad role neither serves one nor adds or rotates a client's token. The
-// operator and the Studio still may (afk.ts squadRoleHere).
+// operator and the Studio still may (messages.ts squadRoleHere).
 function refused(s: Store, what: string): boolean {
   const role = squadRoleHere(s);
   if (role) console.error(`ds mcp: ${what} refused — ${role} is a squad role; an MCP client is the operator's, never a squad role's`);
