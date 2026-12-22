@@ -5,6 +5,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 . "$ROOT/tests/lib/state-root.sh"  # temp DS_STATE_ROOT: no write to the live state (U253)
 unset DS_LOOP_CHILD DS_WHO DS_MEMBER DS_GEN
 LBL="zzpeer_$$"; SD="$DS_STATE_ROOT/$LBL"
@@ -12,7 +13,7 @@ state_root_on_exit 'rm -rf "$SD"'
 PASS=0; FAIL=0
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL: %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3" >&2; fi; }
 loglines() { if [ -f "$SD/cross-squad.md" ]; then wc -l < "$SD/cross-squad.md" | tr -d ' '; else echo 0; fi; }
-rows() { bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1]);console.log(d.query("SELECT COUNT(*) FROM messages").values()[0][0])' "$DS_STATE_ROOT/loop.db"; }
+rows() { bun -e 'const {openDb}=require(process.env.OPEN_DB);const d=openDb(process.argv[1]);console.log(d.query("SELECT COUNT(*) FROM messages").values()[0][0])' "$DS_STATE_ROOT/loop.db"; }
 
 mkdir -p "$SD/squads"
 : > "$DS_STATE_ROOT/.loop-migrated"

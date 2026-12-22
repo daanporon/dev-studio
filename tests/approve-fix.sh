@@ -4,6 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 . "$ROOT/tests/lib/state-root.sh"  # temp DS_STATE_ROOT: no write to the live state (U253)
 LBL="zzaf_$$"; SD="$DS_STATE_ROOT/$LBL/squads"
 TMP="$(mktemp -d)"
@@ -28,10 +29,10 @@ pass=0; fail=0
 has(){ if grep -qF -- "$3" <<<"$2"; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — [$2] missing [$3]" >&2; fi; }
 eq(){ if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — want [$3] got [$2]" >&2; fi; }
 # mail <squad>: the loop.db message rows to its Lead, `from|subject|body`, one line each.
-mail(){ bun -e 'import { Database } from "bun:sqlite"; const [db, p, q] = process.argv.slice(1); const d = new Database(db);
+mail(){ bun -e 'const { openDb } = require(process.env.OPEN_DB); const [db, p, q] = process.argv.slice(1); const d = openDb(db);
 for (const r of d.query("SELECT from_role, subject, body FROM messages WHERE project = ? AND squad = ? AND to_role = ? ORDER BY id").all(p, q, "lead")) console.log(`${r.from_role}|${r.subject}|${r.body}`);' "$DS_STATE_ROOT/loop.db" "$LBL" "$1"; }
 # refuse_mail on|off: make every new message row fail, so a command's warning path runs.
-refuse_mail(){ bun -e 'import { Database } from "bun:sqlite"; const [db, on] = process.argv.slice(1); new Database(db).run(on === "on"
+refuse_mail(){ bun -e 'const { openDb } = require(process.env.OPEN_DB); const [db, on] = process.argv.slice(1); openDb(db).run(on === "on"
   ? "CREATE TRIGGER refuse_mail BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, \x27mail refused\x27); END" : "DROP TRIGGER refuse_mail");' "$DS_STATE_ROOT/loop.db" "$1"; }
 
 DS_SPAWN="$TMP/fakespawn" "$ROOT/bin/commands/approve-fix.sh" "$LBL" manual-testing fix-1 >/dev/null 2>&1

@@ -125,7 +125,7 @@ HOSTST="$TMP/st13" tb "$LBL" > "$TMP/acc13.txt" 2>&1 || true
 eq "text board: the ACCOUNTS line shows the free resets count" "$(grep '^ACCOUNTS' "$TMP/acc13.txt" | grep -cF "free resets 2")" "1"
 # account-free-resets U4: the last Use press of the hour per account -> `reset_last` (newest wins; older is null).
 NRS="$(date +%s)"
-rsev(){ bun -e 'const {Database}=require("bun:sqlite"); const [db, at, project, payload] = process.argv.slice(1); new Database(db).run("INSERT INTO events (at, project, kind, payload) VALUES (?, ?, ?, ?)", [Number(at), project, "account_reset_used", payload])' "$DBR/loop.db" "$@"; }
+rsev(){ bun -e 'const {openDb}=require(process.env.OPEN_DB); const [db, at, project, payload] = process.argv.slice(1); openDb(db).run("INSERT INTO events (at, project, kind, payload) VALUES (?, ?, ?, ?)", [Number(at), project, "account_reset_used", payload])' "$DBR/loop.db" "$@"; }
 rsev "$((NRS-7200))" "$LBL" '{"agent":"claude","account":"zero","grant":"g0","outcome":"used","detail":""}'
 rsev "$((NRS-900))" "$LBL" '{"agent":"claude","account":"two","grant":"g1","outcome":"failed","detail":"HTTP 500"}'
 rsev "$((NRS-600))" "$LBL" '{"agent":"claude","account":"two","grant":"g1","outcome":"used","detail":"none · resets left 1"}'
@@ -410,7 +410,7 @@ eq "text board: retest due" "$(grep -cF 'retest-sq  [retest due]' "$TMP/rt.txt" 
 rm -f "$SD/retest-sq.json" "$SD/retest-up-sq.json" "$SD/retest-none-sq.json"
 
 # U237: queued / archiving / suspending / resuming, and a close that is stuck.
-dbw(){ bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1]);d.run(process.argv[2])' "$DBR/loop.db" "$1"; }
+dbw(){ bun -e 'const {openDb}=require(process.env.OPEN_DB);const d=openDb(process.argv[1]);d.run(process.argv[2])' "$DBR/loop.db" "$1"; }
 mq(){ printf '{"status":"%s","type":"feature","members":[{"role":"lead","wt":"wl"}%s],"units":%s}' "$2" "$3" "$4" > "$SD/$1.json"; }
 BW=',{"role":"builder","suffix":"u1"}'
 mq q-sq running "$BW" '[{"slug":"u1","status":"planned"},{"slug":"u2","status":"planned"}]'
@@ -1954,7 +1954,7 @@ dbw "DELETE FROM observed_alerts WHERE id LIKE 'sweep-tick-alarm%'"
 
 # reasked-question-shows-answered U1: an answered earlier asking of a re-asked question (same id, status answered)
 # changes nothing on the text board: the open asking is printed once, as before.
-RQ="$(bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.argv[1],{readonly:true});const r=d.query("SELECT squad, id, question FROM questions WHERE project = ? AND status = \x27open\x27 AND question IS NOT NULL ORDER BY seq LIMIT 1").get(process.argv[2]);console.log(r?JSON.stringify(r):"")' "$DBR/loop.db" "$LBL")"
+RQ="$(bun -e 'const {openDb}=require(process.env.OPEN_DB);const d=openDb(process.argv[1],{readonly:true});const r=d.query("SELECT squad, id, question FROM questions WHERE project = ? AND status = \x27open\x27 AND question IS NOT NULL ORDER BY seq LIMIT 1").get(process.argv[2]);console.log(r?JSON.stringify(r):"")' "$DBR/loop.db" "$LBL")"
 if [ -n "$RQ" ]; then
   RQ_Q="$(printf '%s' "$RQ" | jq -r .question)"; RQ_ID="$(printf '%s' "$RQ" | jq -r .id)"; RQ_SQ="$(printf '%s' "$RQ" | jq -r .squad)"
   RQ_BEFORE="$(render "$LBL" | grep -cF -- "$RQ_Q" || true)"

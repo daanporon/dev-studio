@@ -190,7 +190,7 @@ has "serve: no project is the all scope"    "$(bsh --serve 8798)" "board (all pr
 eq  "serve: ... a row with no project"      "$(svc "" | cut -f1,2)" "$(printf 'running\t8798')"
 eq  "serve: the asker's DS_BIND rides in the wish" "$(DS_STATE_ROOT="$SVR" "$ROOT/bin/ds" services | jq -r '.[] | select(.project == "") | .want_payload' | jq -r .bind)" "127.0.0.1"
 # U76: --serve on a row that says running with a dead pid re-arms the wish and says so; a live pid is a no-op.
-sqlr() { DS_STATE_ROOT="$SVR" bun -e 'const {Database}=require("bun:sqlite");const d=new Database(process.env.DS_STATE_ROOT+"/loop.db");const q=process.argv[1];if(/^select/i.test(q))console.log(JSON.stringify(d.query(q).all()));else d.run(q)' "$1"; }
+sqlr() { DS_STATE_ROOT="$SVR" bun -e 'const {openDb}=require(process.env.OPEN_DB);const d=openDb(process.env.DS_STATE_ROOT+"/loop.db");const q=process.argv[1];if(/^select/i.test(q))console.log(JSON.stringify(d.query(q).all()));else d.run(q)' "$1"; }
 bsh "$LBL" --serve 8795 >/dev/null
 sqlr "UPDATE services SET status='running', pid=2147483000, started_at=100, want_at=100 WHERE project='$LBL'"
 has "serve: a running row with a dead pid says was down" "$(bsh "$LBL" --serve)" "was down, the loop restarts it on its next tick"
@@ -403,15 +403,15 @@ SEED="$TMP/seed-blocked.json" board "$LBL" > "$TMP/lp-blocked.json"
 jt "loop: no completed work for the stale interval -> down" "$TMP/lp-blocked.json" '.loop.down == true and .loop.age_s >= 61'
 # U234: the header carries how long a tick takes; amber (tick_slow) above 4x DS_LOOP_TICK_S (20 s), with the step the latest tick_slow named.
 mkdb "$LBL"
-bun -e 'const {Database} = await import("bun:sqlite"); const db = new Database("'"$DBR"'/loop.db"); db.run("UPDATE health SET tick_ms = 3200"); db.close();'
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const db = openDb("'"$DBR"'/loop.db"); db.run("UPDATE health SET tick_ms = 3200"); db.close();'
 render "$LBL" --json > "$TMP/tk-fast.json"
 jt "loop: a fast tick shows its time, not amber" "$TMP/tk-fast.json" '.header.tick_ms == 3200 and .header.tick_slow == false'
-bun -e 'const {Database} = await import("bun:sqlite"); const db = new Database("'"$DBR"'/loop.db"); db.run("UPDATE health SET tick_ms = 45000"); db.run("INSERT INTO events (at, kind, payload) VALUES (1, '"'"'tick_slow'"'"', '"'"'{\"slowest\":{\"step\":\"members:acme\",\"avg_ms\":24000}}'"'"')"); db.close();'
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const db = openDb("'"$DBR"'/loop.db"); db.run("UPDATE health SET tick_ms = 45000"); db.run("INSERT INTO events (at, kind, payload) VALUES (1, '"'"'tick_slow'"'"', '"'"'{\"slowest\":{\"step\":\"members:acme\",\"avg_ms\":24000}}'"'"')"); db.close();'
 render "$LBL" --json > "$TMP/tk-slow.json"
 jt "loop: a 45 s tick is amber and names the slowest step" "$TMP/tk-slow.json" '.header.tick_ms == 45000 and .header.tick_slow == true and .header.tick_slowest == "members:acme"'
 eq "web board: the Updated tile shows ticks take and turns amber" "$(grep -c 'H.tick_slow ? "warn"' "$ROOT/web/board.html"; grep -c 'ticks take' "$ROOT/web/board.html")" "$(printf '1\n1')"
 SEED="$TMP/seed-old.json" mkdb "$LBL"
-bun -e 'const {Database} = await import("bun:sqlite"); const db = new Database("'"$DBR"'/loop.db"); db.run("ALTER TABLE health DROP COLUMN progress_at"); db.close();'
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const db = openDb("'"$DBR"'/loop.db"); db.run("ALTER TABLE health DROP COLUMN progress_at"); db.close();'
 render "$LBL" --json > "$TMP/lp-legacy.json"
 jt "loop: pre-progress database still renders stale health" "$TMP/lp-legacy.json" '.loop.down == true and .loop.tick_at > 0'
 jt "loop: down, the last data still renders" "$TMP/lp2.json" '.squads[] | select(.topic=="loop-sq") | .display_status == "wrapping up" and (.members[0].state == "working")'
@@ -507,7 +507,7 @@ cat > "$TMP/seed17.json" <<'JSON'
 {"workers":[["wT","done","ds-thinker"]],"terminals":[],"worktrees":[["wT",null]]}
 JSON
 SEED="$TMP/seed17.json" mkdb "$LBL"
-bun -e 'const {Database} = await import("bun:sqlite"); const db = new Database("'"$DBR"'/loop.db"); for (const t of ["observed_workers_orca_ins", "observed_workers_orca_upd"]) db.run(`DROP TRIGGER IF EXISTS ${t}`); db.run("ALTER TABLE observed_workers DROP COLUMN dispatch_seen_at"); db.close();'
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const db = openDb("'"$DBR"'/loop.db"); for (const t of ["observed_workers_orca_ins", "observed_workers_orca_upd"]) db.run(`DROP TRIGGER IF EXISTS ${t}`); db.run("ALTER TABLE observed_workers DROP COLUMN dispatch_seen_at"); db.close();'
 render "$LBL" --json > "$TMP/u17.json"
 jt "pre-0017 loop.db keeps the agent state" "$TMP/u17.json" '.squads[] | select(.topic=="u17") | (.members[] | select(.label=="thinker") | .state=="done")'
 rm -f "$SD/u17.json"

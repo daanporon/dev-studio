@@ -8,6 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 . "$ROOT/tests/lib/state-root.sh"  # temp DS_STATE_ROOT: no write to the live state (U253)
 TMP="$(mktemp -d)"
 LABEL="finishunit-$$"; SD="$DS_STATE_ROOT/$LABEL"
@@ -73,10 +74,10 @@ wd_count() { grep -c '^worker-done ' "$TMP/backend-calls" || true; }
 # finishes rows (U3 of orca-backend-alternatives) matching a WHERE clause, 0 before loop.db exists.
 fin_count() {
   [ -f "$DS_STATE_ROOT/loop.db" ] || { echo 0; return; }
-  bun -e 'const d = new (require("bun:sqlite").Database)(process.argv[1], { readonly: true }); console.log(d.query(`SELECT COUNT(*) AS n FROM finishes WHERE ${process.argv[2]}`).get().n)' "$DS_STATE_ROOT/loop.db" "$1"
+  bun -e 'const d = require(process.env.OPEN_DB).openDb(process.argv[1], { readonly: true }); console.log(d.query(`SELECT COUNT(*) AS n FROM finishes WHERE ${process.argv[2]}`).get().n)' "$DS_STATE_ROOT/loop.db" "$1"
 }
 fin_col() { # fin_col <column> <where> — the newest matching row's column
-  bun -e 'const d = new (require("bun:sqlite").Database)(process.argv[1], { readonly: true }); console.log(d.query(`SELECT ${process.argv[2]} AS v FROM finishes WHERE ${process.argv[3]} ORDER BY id DESC`).get()?.v ?? "")' "$DS_STATE_ROOT/loop.db" "$1" "$2"
+  bun -e 'const d = require(process.env.OPEN_DB).openDb(process.argv[1], { readonly: true }); console.log(d.query(`SELECT ${process.argv[2]} AS v FROM finishes WHERE ${process.argv[3]} ORDER BY id DESC`).get()?.v ?? "")' "$DS_STATE_ROOT/loop.db" "$1" "$2"
 }
 
 # --- refusals send nothing -------------------------------------------------------

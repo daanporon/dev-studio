@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export DS_STATE_ROOT="$TMP/state"
@@ -236,7 +237,7 @@ kcmp "new inode" --by-worker
 rm "$KW/t-resumed.jsonl"
 kcmp "file deleted" --by-worker
 eq "cache: a deleted file's records are gone" "$(awk -F'\t' 'NR>1 && $4=="claude-sonnet-5-5"' "$TMP/k.cached" | wc -l | tr -d ' ')" "0"
-eq "cache: a deleted file loses its entry" "$(bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1], { readonly: true }); console.log((d.query("SELECT count(*) AS n FROM files WHERE path LIKE ?").get("%t-resumed%") as any).n)' "$K/loop/token-cache.db")" "0"
+eq "cache: a deleted file loses its entry" "$(bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true }); console.log((d.query("SELECT count(*) AS n FROM files WHERE path LIKE ?").get("%t-resumed%") as any).n)' "$K/loop/token-cache.db")" "0"
 
 # Ageing out of --since: a later cutoff drops the record; an earlier cutoff than the cache holds rebuilds it once
 # (review P2: an operator's narrow scan must not leave the loop's wider one uncached until the floor catches up).
@@ -279,7 +280,7 @@ kcmp "corrupt cache file" --by-worker
 eq "cache: a corrupt cache is replaced" "$(kfield cache) $(kfield incr)" "reset 0"
 kcmp "after the reset" --by-worker
 eq "cache: the replaced cache is used" "$(kfield cache) $(kfield bytes)" "on 0"
-bun -e 'import { Database } from "bun:sqlite"; const d = new Database(process.argv[1]); d.run("UPDATE meta SET v = ? WHERE k = ?", ["0", "schema"]); d.close();' "$K/loop/token-cache.db"
+bun -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]); d.run("UPDATE meta SET v = ? WHERE k = ?", ["0", "schema"]); d.close();' "$K/loop/token-cache.db"
 kcmp "schema mismatch" --by-worker
 eq "cache: another schema is replaced" "$(kfield cache)" "reset"
 DS_STATE_ROOT="$K" DS_TOKEN_CACHE=0 "$ROOT/bin/lib/token-usage.sh" --dir "$KL" > /dev/null 2> "$TMP/k.err"

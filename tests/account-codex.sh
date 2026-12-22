@@ -7,6 +7,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 # shellcheck source=tests/lib/state-root.sh
 . "$ROOT/tests/lib/state-root.sh"
 S="$DS_STATE_ROOT"
@@ -95,7 +96,7 @@ for (;;) {                                  // until the test kills it
 }
 TS
 "$bun" "$TMP/driver.ts" > "$TMP/driver.log" 2>&1 & driver=$!
-sql() { "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+sql() { "$bun" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
   const r = d.query(process.argv[2]).all(); if (r.length) console.log(r.map((x) => Object.values(x).join("|")).join("\n"))' "$S/loop.db" "$1"; }
 for _ in $(seq 100); do [ "$(sql "SELECT COUNT(*) FROM members" 2>/dev/null || echo 0)" -ge 1 ] && break; sleep 0.1; done
 
@@ -132,7 +133,7 @@ has "the usage read runs with the folder env" "$(cat "$CODEX_LOG")" "home $FOLDE
 
 # The token stays in the account's auth.json: not in the db, the state root, the logs or any output.
 ck "the fake wrote the sentinel" "$(grep -c "$SENTINEL" "$FOLDER/auth.json")" "1"
-dump="$("$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+dump="$("$bun" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
   for (const t of d.query("SELECT name FROM sqlite_master WHERE type = ?").all("table")) console.log(JSON.stringify(d.query(`SELECT * FROM "${t.name}"`).all()));' "$S/loop.db")"
 has "the dump holds the login id" "$dump" "acct-work"
 ck "no sentinel in a dump of loop.db" "$(grep -c "$SENTINEL" <<<"$dump" || true)" "0"

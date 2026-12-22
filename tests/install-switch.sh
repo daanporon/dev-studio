@@ -3,15 +3,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 # shellcheck source=tests/lib/install-setup.sh
 . "$ROOT/tests/lib/install-setup.sh"
 install_prelude
 # --- U18: the switch, on fixture state of two projects ---------------------------------------------
 cat > "$TMP/q.ts" <<'Q'
 // q.ts <state root> <sql>: tab-separated rows of the loop's database.
-import { Database } from "bun:sqlite";
-const db = new Database(`${process.argv[2]}/loop.db`);
-db.run("PRAGMA busy_timeout = 5000");
+const { openDb } = require(process.env.OPEN_DB);
+const db = openDb(`${process.argv[2]}/loop.db`);
 for (const r of db.query(process.argv[3]).values()) console.log(r.join("\t"));
 Q
 q(){ "$BUN_REAL" "$TMP/q.ts" "$1" "$2"; }
