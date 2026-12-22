@@ -61,15 +61,15 @@ export function cardDue(m: Main): "first" | "reminder" | null {
 
 const healthOf = (row: Row | null): Health | null => { try { return JSON.parse(String(row?.result)) as Health | null; } catch { return null; } };
 
-export function mainOf(store: Store, subject: string): Main | null {
-  const row = store.get("episodes", { project: "", subject, kind: HEALTH_KIND }), health = healthOf(row);
+const mainRow = (row: Row | null): Main | null => {
+  const health = healthOf(row), subject = String(row?.subject);
   return row && health ? { subject, repo: subject.split("|")[0], read: Number(row.observed_at), health } : null;
-}
+};
 
-export function mains(store: Store): Main[] {
-  const rows = store.db.query("SELECT subject FROM episodes WHERE project = '' AND kind = ? ORDER BY subject").all(HEALTH_KIND) as { subject: string }[];
-  return rows.map((r) => mainOf(store, r.subject)).filter((m) => m !== null);
-}
+export const mainOf = (store: Store, subject: string): Main | null => mainRow(store.get("episodes", { project: "", subject, kind: HEALTH_KIND }));
+
+export const mains = (store: Store): Main[] =>
+  (store.db.query("SELECT subject, observed_at, result FROM episodes WHERE project = '' AND kind = ? ORDER BY subject").all(HEALTH_KIND) as Row[]).map(mainRow).filter((m) => m !== null);
 
 export function saveMain(store: Store, subject: string, health: Health, at: number): void {
   store.upsert("episodes", { project: "", subject, kind: HEALTH_KIND }, { state: health.last.ok ? "green" : health.seen ? "red" : "never-green",
@@ -88,8 +88,6 @@ export function repoOwners(store: Store): Map<string, string[]> {
 
 export const runUrl = (repo: string, run: number) => `https://github.com/${repo}/actions/runs/${run}`;
 
-const cardFields = (m: Main, reminder: boolean) => ({ main: m.subject, spell: String(m.health.spell!.run), reminder, options: [START_FIX, SOMEONE, IGNORE], acts_on_answer: true });
-
 export function mainCard(m: Main, reminder: boolean) {
   const { name, branch, spell } = m.health, s = spell!;
   const how = reminder ? "is still failing, 24 hours after your answer" : s.twice ? "failed twice in a row" : "failed, and no run has passed for 45 minutes";
@@ -98,7 +96,7 @@ export function mainCard(m: Main, reminder: boolean) {
     text: `The workflow ${name} on ${branch} of ${m.repo} ${how}. First bad commit: ${s.sha.slice(0, 8)}. Run: ${runUrl(m.repo, m.health.last.id)}`,
     why: reminder ? `"${SOMEONE}" now means no more cards until it passes. "${IGNORE}" also stops counting this workflow until then.`
       : `"${START_FIX}" starts one squad on it. "${SOMEONE}" asks again once if it is still red in 24 hours. "${IGNORE}" stops counting this workflow until it passes.`,
-    fields: cardFields(m, reminder),
+    fields: { main: m.subject, spell: String(s.run), reminder, options: [START_FIX, SOMEONE, IGNORE], acts_on_answer: true },
   };
 }
 
