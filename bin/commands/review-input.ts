@@ -84,7 +84,7 @@ export type Facts = Window & {
   // Dev-studio scope only.
   audit?: AuditFacts;
   merged?: Merged;
-  posted?: Section<{ repo: string; issue: number }>;
+  posted?: Section<{ repo: string; issue: number; comment_only: boolean }>;
   // Dev-studio scope, and a project round.
   role_notes?: Section<RoleNotes>;
   heavy_units?: Section<Heavy>;
@@ -285,8 +285,8 @@ export function collect(s: Store, w: Window): Facts {
     facts.steering = steering(s, every, since, until);
   }
   if (all) {
-    const posted = q("SELECT DISTINCT repo, issue FROM feedback_drafts WHERE issue IS NOT NULL ORDER BY repo, issue")
-      .map((r) => ({ repo: String(r.repo), issue: Number(r.issue) }));
+    const posted = q("SELECT repo, issue, MIN(kind = 'add-to') AS commented FROM feedback_drafts WHERE issue IS NOT NULL GROUP BY repo, issue ORDER BY repo, issue")
+      .map((r) => ({ repo: String(r.repo), issue: Number(r.issue), comment_only: !!r.commented }));
     facts.posted = section(posted, CAP.posted);
   }
   const dir = join(s.root, label, "notes");
@@ -455,7 +455,7 @@ export function render(f: Facts): string[] {
         ...(m.titles.items.length ? m.titles.items.map((t) => `- ${t}`) : ["- none"]), "");
     }
   }
-  if (f.posted) part("Feedback posted from this host", f.posted, (p) => `- ${p.repo}#${p.issue}`);
+  if (f.posted) part("Feedback posted from this host", f.posted, (p) => `- ${p.repo}#${p.issue}${p.comment_only ? " (comment only, the issue may be another machine's)" : ""}`);
   if (f.steering) L.push(...renderSteering(f.steering));
   return L.map(mask);
 }

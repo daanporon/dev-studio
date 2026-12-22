@@ -372,6 +372,7 @@ describe("steering and tokens, for the project that checks dev-studio", () => {
     usage("-w-builder:review", "review", "sonnet", 300);
     usage("-w-lead", "lead", "<synthetic>", 9999);
     ins("feedback_drafts", { key: "d1", kind: "issue", title: "t", body: "b", state: "filed", repo: "example-org/dev-studio", issue: 12, created_at: T, updated_at: T });
+    ins("feedback_drafts", { key: "d3", kind: "add-to", title: "t", body: "b", state: "filed", repo: "example-org/dev-studio", issue: 7, created_at: T, updated_at: T });
     ins("feedback_drafts", { key: "d2", kind: "issue", title: "t", body: "b", state: "review", created_at: T, updated_at: T });
   });
   afterAll(() => { s.close(); rmSync(root, { recursive: true, force: true }); });
@@ -395,6 +396,9 @@ describe("steering and tokens, for the project that checks dev-studio", () => {
     expect(x.answered).toEqual([{ project: "shop", via: { board: 2, mcp: 1, terminal: 1 } }]);
     expect(x.dismissed).toEqual({ total: 1, projects: [{ project: "shop", total: 1, ids: ["card-bare"] }] });
     expect(x.actions).toEqual([{ project: "(host)", kinds: { doctor: 1 } }, { project: "shop", kinds: { dismiss: 2, "squad-start": 1 } }]);
+    const out = render(read("shop"));
+    for (const line of ["- title q-differs | suggested: Park it | answered: do it now", "- shop: board ×2, mcp ×1, terminal ×1",
+      "- shop (1): card-bare", "- (host): doctor ×1", "- shop: dismiss ×2, squad-start ×1"]) expect(out).toContain(line);
   });
 
   test("tokens: squads between the briefs nearest each edge, roles and models, and a project without briefs", () => {
@@ -404,13 +408,19 @@ describe("steering and tokens, for the project that checks dev-studio", () => {
     expect(t.roles).toEqual([{ role: "builder", tokens: 1000 }, { role: "builder review", tokens: 300 }]);
     expect(t.models).toEqual([{ model: "opus", tokens: 1000 }, { model: "sonnet", tokens: 300 }]);
     const out = render(read("shop"));
-    expect(out).toContain("- no snapshot: quiet, studio");
+    for (const line of ["- shop: 2k (11-13 → 11-20); window before: 800 (11-06 → 11-13)", "  - beta: 2k; before: 300",
+      "- no snapshot: quiet, studio"]) expect(out).toContain(line);
+    // One brief nearest both edges gives no spend, not a spend of 0.
+    ins("requests", { project: "quiet", kind: "studio", payload: { until: since, spend: { beta: 5 } }, requested_by: "loop:briefing", created_at: since, key: "briefing:quiet:11-13" });
+    expect(read("shop").tokens!.projects.find((p) => p.project === "quiet")).toMatchObject({ tokens: null, span: null });
   });
 
   test("only the chosen project gets them: a dev-studio one that is not chosen, and any other project round", () => {
     const other = read("studio");
     expect([other.scope, other.tokens === undefined, other.steering === undefined]).toEqual(["dev-studio", true, true]);
-    expect(other.posted?.items).toEqual([{ repo: "example-org/dev-studio", issue: 12 }]);
+    expect(other.posted?.items).toEqual([{ repo: "example-org/dev-studio", issue: 7, comment_only: true }, { repo: "example-org/dev-studio", issue: 12, comment_only: false }]);
+    expect(render(other)).toContain("- example-org/dev-studio#12");
+    expect(render(other)).toContain("- example-org/dev-studio#7 (comment only, the issue may be another machine's)");
     const quiet = render(read("quiet")).join("\n");
     expect(read("quiet").posted === undefined).toBe(true);
     expect(quiet).not.toMatch(/## (Tokens|Where the operator steered|Merged into dev-studio|Feedback posted)/);
@@ -439,6 +449,7 @@ describe("steering and tokens, for the project that checks dev-studio", () => {
     const out = render({ ...read("studio"), merged: m }).join("\n");
     expect(out).toContain("## Merged into dev-studio (3 commits, 2 in the window before)");
     expect(out).toContain("### feat, fix and perf titles of this window (2)");
+    for (const line of ["- feat: 1 (before 1)", "- fix: 0 (before 1)"]) expect(render({ ...read("studio"), merged: m })).toContain(line);
   });
 });
 
