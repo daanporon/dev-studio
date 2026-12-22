@@ -770,6 +770,23 @@ const machineView = (kind: "main" | "side" | "stale"): Open => async (p) => {
     return cols.length === 4 && cols.every((b) => b.width > 0 && b.right <= innerWidth && Math.abs(b.top - cols[0].top) < 2) && document.documentElement.scrollWidth <= innerWidth + 1; });
 };
 
+// The login popup over Settings → Accounts, on one login-ended account and one request in the given state. The press
+// files nothing: the post is answered here with that request's id.
+const loginPopup = (state: "waiting_login" | "done"): Open => async (p) => {
+  await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch().catch(() => null), j = res && await res.json().catch(() => null);
+    if (!j) return;
+    j.project ||= "fixture";
+    j.account_kinds = [{ agent: "claude", flow: "paste" }];
+    j.accounts = [{ agent: "claude", account: "work", label: "a-very-long-account-name@example.com", tag: "ds only", plan: "Max", disabled: false, session_pct: 20, weekly_pct: 2, users: [], hosts: ["main"], login: { since: 1 } }];
+    j.account_adds = [{ id: 9, agent: "claude", name: "work", relogin: true, label: "a-very-long-account-name@example.com", project: j.project, state, queued: false, folder: false, flow: "paste", host: null,
+      url: state === "done" ? null : "https://example.test/login", device_code: null, why: null, line: null, text: state === "done" ? "logged in again: a-very-long-account-name@example.com" : null, error: null }];
+    await r.fulfill({ response: res, json: j }).catch(() => {});
+  });
+  await p.route("**/api/account-add", (r: any) => r.fulfill({ status: 202, json: { ok: true, id: 9 } }).catch(() => {}));
+  await reload(p);
+  return (await openSection("Accounts")(p)) && (await click(p, "#settings .acct-relogin")) && (await shown(p, state === "done" ? ".login-dlg .login-close" : ".login-dlg .login-open"));
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -1199,6 +1216,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "kb-chat-idle", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", chat: "idle", open: openChatOf("tester") },
   { name: "kb-chat-paste", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", paste: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
   { name: "kb-chat-paste-question", strict: true, kind: "keyboard", field: ".chat-modal .chat-in", paste: true, open: longQuestion(true) },
+  { name: "kb-login-code", strict: true, kind: "keyboard", field: ".login-dlg .acct-paste input", open: loginPopup("waiting_login") },
   { name: "event-data", strict: true, open: async (p) => { await p.evaluate(() => { const d = document.querySelector("#events") as any; if (d) d.open = true; }); await p.waitForTimeout(500); return click(p, '#events .ev[role="button"], #events .evmore'); } },
   // Every dialog on the shared Dialog part that the fixture opens (flow-card, unit-details and event-data above too).
   { name: "rename", strict: true, open: squadMenu(/^Rename…$/) },
@@ -1211,6 +1229,8 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // A phone header hides the Feedback button, so it is pressed from the page.
   { name: "feedback", strict: true, open: async (p) => { await p.evaluate(() => (document.querySelector(".fb-btn") as HTMLElement | null)?.click()); await p.waitForTimeout(800); return (await p.locator("#feedback").count()) > 0; } },
   { name: "add-account", strict: true, open: async (p) => (await openSection("Accounts")(p)) && (await click(p, "#settings .acct-add")) },
+  { name: "login-link", strict: true, open: loginPopup("waiting_login") },
+  { name: "login-done", strict: true, open: loginPopup("done") },
   // The "While you were away" list: the fixture has no spell, so board.json gets one here.
   { name: "away", strict: true, open: async (p) => {
     await p.route("**/board.json*", async (route) => {
@@ -1427,7 +1447,7 @@ const KB_MEASURE = `((field) => {
   const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(), g = e.closest(".chat-card") && b.width < 44 ? (44 - b.width) / 2 : 0; return { x: Math.round(b.left - g), y: Math.round(b.top - g), w: Math.round(b.width + 2 * g), h: Math.round(b.height + 2 * g) }; }; // a chat-card circle reports its 44px hit area
   const vis = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== "none"; };
   const f = document.querySelector(field), box = f && f.closest(".mbox"); // the field's own sheet: the chat's is not last in the DOM
-  return { cardSend: f && f.classList.contains("chat-qtext") ? r(f.nextElementSibling) : undefined, vh: innerHeight, popup: r(box), primary: r(box && [...box.querySelectorAll(".qfoot .btn.pri")].filter(vis).pop()), field: r(f), focused: document.activeElement === f,
+  return { cardSend: f && f.classList.contains("chat-qtext") ? r(f.nextElementSibling) : undefined, vh: innerHeight, popup: r(box), primary: r(box && [...box.querySelectorAll(".qfoot .btn.pri, .acct-paste button")].filter(vis).pop()), field: r(f), focused: document.activeElement === f,
     kb: document.documentElement.classList.contains("kb-open"), secondary: box ? [...box.querySelectorAll(".qfoot>.qsec, .qfoot>.chat-btn")].filter(vis).length : 0,
     vvh: document.documentElement.style.getPropertyValue("--vvh") };
 })`;

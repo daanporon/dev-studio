@@ -128,7 +128,7 @@ run("Esc takes an open dialog first, then the drawer, then the search word, then
   await p.click(() => p.item("Accounts"));
   await p.click(() => p.$("#settings button.acct-add"));
   await p.esc();
-  expect(p.$("#settings .acct-dlg")).toBeNull();
+  expect(p.$(".acct-dlg")).toBeNull();
   expect(p.$("#settings")).not.toBeNull();
   await p.click(() => p.$("#settings .set-burger"));
   await p.click(() => p.$("#settings .set-burger"));

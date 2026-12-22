@@ -1939,10 +1939,20 @@ used (a removed one too) are refused. An add that is not logged in within 30 min
 
 On the board, **Add account** asks for the agent, a name and an optional existing folder.
 
+**The login popup.** Every login started on the board (**Add account**, **Log in again**, **Log in on…**) runs in one
+popup over what you were doing, and it opens as soon as you press. For Claude it has two steps: **Open login page**
+(a new tab, with **Copy link**) and the box with **Send code**; for Codex the device code with **Copy**, then **Open
+login page**. After you send a code it reads **Checking the code…**; a refused code or another problem says why in
+the same place. It ends with the result and **Close**, or with the reason and **Try again** (a failed add goes back
+to the form). Closing it early leaves the login running: the row's button reads **Continue login**, and a line above
+the accounts list has **Continue**. That line also shows a login started with `ds account add` or `ds account login`.
+If the phone reloads the board while you are on the login page, the popup opens again.
+
 **Log an account in on a side host.** With an accepted [side host](#join-a-side-host), a Claude account that has no
 login there shows **Log in on <host>** in the **Hosts** column of **Settings → Accounts** (several such hosts:
 **Log in on…**, which lists them). Press it, open the link, sign in as that account and paste the code: there is no
-name to type. The button reads **logging in…** until it ends, then **logged in, updating…** until the host's folders
+name to type. The login runs in the login popup (above); until it ends the button reads **Continue login** and opens
+it again, then **logged in, updating…** until the host's folders
 are read again, and the row then lists the host. A host whose link is down has its button disabled and says
 `<host> is offline`. Signing in as another account ends the login as failed and names that account when main lists
 it; the login stays on the side host and links to that account's row by itself. Logins are per host and never
@@ -1950,9 +1960,9 @@ copied, so each host takes its own login. A login of an account main does not kn
 
 **Log an account in again.** When an account's login ends, its **login ended** card points here.
 On the board, press **Log in again** on its row: in the Accounts section (the full-screen chat's account panel
-too) or in the **State** column of **Settings → Accounts**. The steps show where Add account's do: open the
-link, paste the code, and the block ends `logged in again`. While it runs the button reads **logging in…** and
-jumps to those steps; after a failure it can be pressed again. The button shows for a login on main of an agent
+too) or in the **State** column of **Settings → Accounts**. The login popup opens: open the login page, paste the
+code, and it ends with `logged in again`. Closed early, the button reads **Continue login** and opens it again;
+after a failure, **Try again** (or the button) starts a new one. The button shows for a login on main of an agent
 with a login command, on a project's board; elsewhere the row says to log in in a terminal.
 From a terminal, `ds account login <account|label>` (`--agent <agent>` for a Codex account) opens the same login terminal as an
 add and follows it the same way, but logs in in a scratch folder: the account's own folder changes only when the
