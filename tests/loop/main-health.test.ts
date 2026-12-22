@@ -150,6 +150,16 @@ describe("what is kept between reads", () => {
     expect(f.cards("shop")).toHaveLength(1);
   });
 
+  test("a green run that fails when it is run again is the first failure, also with a newer one read at once", async () => {
+    const f = fixture();
+    f.set(REPO, [run(3, "success", T), RED, GREEN]);
+    await f.tick(T);
+    f.set(REPO, [run(4, "failure", T + 4 * MIN), run(3, "failure", T + 3 * MIN, { attempt: 2 }), RED, GREEN]);
+    await f.tick(T + 5 * MIN);
+    expect(health(f).spell).toMatchObject({ run: 3, twice: true });
+    expect(f.cards("shop")).toHaveLength(1);
+  });
+
   test("a workflow stays known as seen green when its green run is no longer among the runs read", async () => {
     const f = fixture();
     f.set(REPO, [GREEN]);
@@ -293,7 +303,7 @@ describe("the answers", () => {
     expect(health(f).spell?.stage).toBe("ignore");
     lead(f, "late");
     await f.tick(T + 30 * HOUR + 10 * MIN);
-    expect(f.told()).toEqual(["shop/feat"]);
+    expect(f.told()).toEqual(["shop/feat", "shop/late"]);
     f.set(REPO, [run(4, "success", T + 31 * HOUR), RED2]);
     await f.tick(T + 31 * HOUR);
     f.set(REPO, [run(6, "failure", T + 32 * HOUR), run(5, "failure", T + 32 * HOUR), run(4, "success", T + 31 * HOUR)]);

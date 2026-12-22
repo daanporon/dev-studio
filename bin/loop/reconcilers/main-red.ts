@@ -5,7 +5,7 @@
 //            passed). A day after "Someone else has it" or Dismiss it comes back once, as a reminder. No setting turns
 //            it off: Ignore until green does, for one workflow.
 //   message  each live Lead of a squad in that repo, in any project, is told once per spell not to ask the operator and
-//            not to start a fix; the squad that Start a fix started is not, and nobody is while the spell is ignored.
+//            not to start a fix, whatever the operator answered; the squad that Start a fix started is not.
 import type { Action, Reconciler } from "../core/plugins.ts";
 import type { Store } from "../core/store.ts";
 import { sendMessage } from "../messages/messages.ts";
@@ -36,7 +36,7 @@ function tellLeads(store: Store, project: string, m: Main, now: number): void {
       to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
       subject: `Main is red: ${name}`,
       body: `The workflow ${name} fails on ${branch} of ${m.repo}: ${runUrl(m.repo, last.id)}\n`
-        + "The operator is told on a board card. Do not ask the operator about it and do not start a fix. Tell a Builder whose PR fails on the same thing to leave it, and go on with work it does not block.",
+        + "The operator was told on a board card. Do not ask the operator about it and do not start a fix. Tell a Builder whose PR fails on the same thing to leave it, and go on with work it does not block.",
       key: `main-red:${m.subject}:${s.run}:${project}/${squad}`,
     }, now);
   }
@@ -50,7 +50,7 @@ const mainRed: Reconciler = {
       const s = m.health.spell;
       if (!s || !isRed(m)) continue;
       if (s.project === project) out.push(...card(store, project, m));
-      if (s.stage !== "ignore") tellLeads(store, project, m, now);
+      tellLeads(store, project, m, now);
     }
     return out;
   },
