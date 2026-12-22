@@ -142,7 +142,7 @@ const PLACES: Record<"needs" | "squad" | "quiet" | "note", string[]> = {
   note: ["stop_failed"],
 };
 const HEALS = ["out_of_credits", "agent_broken", "agent_unknown", "agent_rebroke", "pr_read_failing", "ticket_watch_failed", "start_failed",
-  "send_failed", "merge_card", "studio_limited", "studio_adopt", "studio_start", "lifecycle_failed"];
+  "send_failed", "merge_card", "studio_limited", "studio_adopt", "lifecycle_failed"];
 const STAYS = ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "settings_file", "restart_by_hand", "leftover_stuck"];
 
 describe("U2: the table of card kinds", () => {

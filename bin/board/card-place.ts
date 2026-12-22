@@ -25,7 +25,7 @@ export const CARD_KINDS: Record<string, CardKind> = {
   out_of_credits: heals, agent_broken: heals, pr_read_failing: heals, ticket_watch_failed: heals, start_failed: heals, send_failed: heals,
   review_stopped: lead, loop_refusal: lead,
   board_tls: lasts, board_stopped: lasts, link_stopped: lasts, remove_stopped: lasts, settings_file: lasts, restart_by_hand: lasts, leftover_stuck: lasts,
-  login_ended: needs, studio_limited: heals, studio_context: needs, studio_adopt: heals, studio_start: heals, studio_move_up: needs,
+  login_ended: needs, studio_limited: heals, studio_context: needs, studio_adopt: heals, studio_start: needs, studio_move_up: needs,
   studio_move_backend: needs, restart_failed: needs, lifecycle_failed: heals, cancel_failed: needs, account_skills: needs,
   agent_unknown: heals, agent_rebroke: heals, agent_busy: needs, start_stuck: needs, start_blocked: needs, host_tidy: needs,
   message_undelivered: needs, action_unhandled: needs, pr_answer_empty: needs, pr_human_gates: needs, merge_card: { place: "needs", grace: true },
