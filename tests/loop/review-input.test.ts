@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { open, openReadOnly, type Store } from "../../bin/loop/core/store.ts";
-import { collect, debriefParts, fixesOf, render, windowOf, type Facts } from "../../bin/commands/review-input.ts";
+import { collect, debriefParts, fixesOf, mergedOf, render, windowOf, type Facts } from "../../bin/commands/review-input.ts";
 import { devStudioReviewer, roundKind } from "../../bin/loop/squad/review-window.ts";
 import { auditFacts, auditLines, recordAudit, recordPath, roleModels, type AuditDeps } from "../../bin/loop/squad/audit-record.ts";
 
@@ -237,8 +237,10 @@ describe("dev-studio scope", () => {
     expect(f.previous?.findings).toBe(join(dir, "tool/archive/self-review-2026-11-15-findings.md"));
     expect(f.previous?.proposed.items).toEqual([{ topic: "fix-pokes", status: "spawned", squad_status: "running" }, { topic: "trim-logs", status: "proposed", squad_status: null }]);
     expect(f.previous?.planned.items.map((n) => n.text)).toEqual(["planned note"]);
-    expect(f.role_notes).toBeUndefined();
-    expect(f.heavy_units).toBeUndefined();
+    expect(f.role_notes?.items.map((r) => [r.role, r.total])).toEqual([["builder", 1]]);
+    expect(f.heavy_units?.total).toBe(0);
+    // `dev_studio_review` names nobody here (Self-review is off), so no host-wide facts.
+    expect([f.tokens === undefined, f.steering === undefined, f.posted?.total]).toEqual([true, true, 0]);
   });
 
   test("the label only picks where earlier findings are looked up", () => {
@@ -294,7 +296,8 @@ describe("the command", () => {
     const r = ds("tool", "--json");
     expect(r.code).toBe(0);
     const j = JSON.parse(r.out) as Facts;
-    const { fixes, audit, ...rest } = j;
+    const { fixes, audit, merged, ...rest } = j;
+    expect(merged?.ref).toBeDefined();
     expect(fixes).toBeDefined();
     expect(audit?.fired).toEqual(["no audit recorded"]);
     expect({ ...rest, notes: j.notes.total }).toEqual({ ...facts("tool"), notes: 3 });
@@ -309,6 +312,133 @@ describe("the command", () => {
     expect(ds("tool", "--scope", "all").code).toBe(2);
     expect(ds("tool", "--since", "yesterday").code).toBe(2);
     expect(ds("tool", "--since", String(T), "--until", String(T)).code).toBe(2);
+  });
+});
+
+describe("steering and tokens, for the project that checks dev-studio", () => {
+  const since = T - 7 * DAY, before = since - 7 * DAY;
+  let root = "", s: Store;
+  const ins = (table: string, row: Record<string, unknown>) => insert(s, table, row);
+  const request = (project: string | null, kind: string, at: number, payload: object, extra: Record<string, unknown> = {}) =>
+    ins("requests", { project, kind, payload, requested_by: "board", created_at: at, ...extra });
+  const chat = (project: string, squad: string, who: string, at: number, text: string) => request(project, "chat", at, { text }, { squad, member: `r::/w/${who}` });
+  const brief = (date: string, at: number, spent: Record<string, number>) => request("shop", "studio", at, { until: at, spend: spent }, { key: `briefing:shop:${date}`, requested_by: "loop:briefing" });
+  const asked = (id: string, at: number, suggestion: string, answer: string, via = "board") =>
+    ins("questions", { id, project: "shop", squad: "beta", question: id, title: `title ${id}`, suggestion, answer, doc: {}, blocking: 1, asked_at: at - H, status: "answered", answered_at: at, answered_via: via });
+  const usage = (worker: string, role: string, model: string, input: number) => ins("observed_tokens", { worker, model, topic: "beta", role, input, observed_at: T });
+  const config = (project: string, key: string, value: string) => s.upsert("config", { project, file: "limits.conf", key }, { value, observed_at: T });
+  const read = (label: string) => collect(s, windowOf(s, label, { since: String(since), until: String(T) }, T));
+
+  beforeAll(() => {
+    root = mkdtempSync(join(tmpdir(), "review-steering-"));
+    s = open(root);
+    mkdirSync(join(root, "repos/studio/conventions"), { recursive: true });
+    writeFileSync(join(root, "repos/studio/conventions/self-review.md"), "recipe\n");
+    ins("projects", { label: "studio", home_repo: `path:${root}/repos/studio`, observed_at: T });
+    for (const label of ["shop", "quiet"]) ins("projects", { label, home_repo: `path:${root}/repos/${label}`, observed_at: T });
+    config("", "dev_studio_review", "shop");
+    config("shop", "self_review", "on");
+    config("studio", "self_review", "on");
+    ins("members", { project: "shop", squad: "beta", wt: "r::/w/lead", role: "lead", observed_at: T, updated_at: T });
+    ins("members", { project: "shop", squad: "alpha", wt: "r::/w/thinker", role: "thinker", observed_at: T, updated_at: T });
+
+    chat("shop", "beta", "lead", since, "why is it stuck");
+    chat("shop", "beta", "lead", T, `last one, mail ${EMAIL}`);
+    chat("shop", "alpha", "thinker", since + H, "x".repeat(400));
+    chat("shop", "beta", "lead", since - 1, "just before the window");
+    chat("shop", "beta", "lead", before - 1, "before the window before");
+    chat("shop", "beta", "lead", T + 1, "after the window");
+    for (let i = 0; i < 205; i++) chat("studio", "gamma", "nobody", since + i, `n${i}`);
+    request("shop", "chat", since + H, { text: "typed by a script" }, { requested_by: "cli" });
+
+    asked("q-same", since + H, "Wait", "wait, as you say");
+    asked("q-differs", since + H, "Park it", "do it now", "terminal");
+    asked("picker-1", since + H, "Park it", "do it now");
+    asked("q-mcp", since + H, "Park it", "do it now", "mcp");
+    asked("q-early", since - H, "Park it", "do it now");
+
+    request("shop", "dismiss", since + H, { id: "card-bare" }, { result: { ok: true } });
+    request("shop", "dismiss", since + H, { id: "card-read", answer: "Mark read" }, { result: { ok: true } });
+    request("shop", "dismiss", since + H, { id: "card-refused" }, { result: { ok: false } });
+    request("shop", "answer", since + H, { id: "q-same" });
+    request("shop", "squad-start", since + H, {});
+    request(null, "doctor", since + H, {});
+
+    brief("11-06", before, { beta: 100, alpha: 1000 });
+    brief("11-13", since + 60, { beta: 400, alpha: 1500 });
+    brief("11-20", T - 60, { beta: 2400, alpha: 1500, fresh: 70 });
+
+    usage("-w-builder", "builder", "opus", 1000);
+    usage("-w-builder:review", "review", "sonnet", 300);
+    usage("-w-lead", "lead", "<synthetic>", 9999);
+    ins("feedback_drafts", { key: "d1", kind: "issue", title: "t", body: "b", state: "filed", repo: "example-org/dev-studio", issue: 12, created_at: T, updated_at: T });
+    ins("feedback_drafts", { key: "d2", kind: "issue", title: "t", body: "b", state: "review", created_at: T, updated_at: T });
+  });
+  afterAll(() => { s.close(); rmSync(root, { recursive: true, force: true }); });
+
+  test("board chats: all projects, grouped, clipped, capped, with the window before as counts", () => {
+    const c = read("shop").steering!.chats;
+    expect([c.total, c.before]).toEqual([208, [{ project: "shop", count: 1 }]]);
+    const [shop, studio] = c.projects;
+    expect(shop.items.map((i) => [i.squad, i.role, i.text.slice(0, 15)])).toEqual([["alpha", "thinker", "x".repeat(15)], ["beta", "lead", "why is it stuck"], ["beta", "lead", "last one, mail "]]);
+    expect(shop.items[0].text.length).toBe(300);
+    expect([studio.total, studio.items.length, studio.items[0].text, studio.items[199].text]).toEqual([205, 200, "n5", "n204"]);
+    const out = render(read("shop")).join("\n");
+    expect(out).toContain("### Board chats (208, showing 203)");
+    expect(out).toContain("- beta · lead\n");
+    expect(out).not.toContain(EMAIL);
+  });
+
+  test("answers that differ, how they were answered, bare dismissals and the other actions", () => {
+    const x = read("shop").steering!;
+    expect(x.overruled.projects).toEqual([{ project: "shop", total: 1, items: [{ title: "title q-differs", suggestion: "Park it", answer: "do it now" }] }]);
+    expect(x.answered).toEqual([{ project: "shop", via: { board: 2, mcp: 1, terminal: 1 } }]);
+    expect(x.dismissed).toEqual({ total: 1, projects: [{ project: "shop", total: 1, ids: ["card-bare"] }] });
+    expect(x.actions).toEqual([{ project: "(host)", kinds: { doctor: 1 } }, { project: "shop", kinds: { dismiss: 2, "squad-start": 1 } }]);
+  });
+
+  test("tokens: squads between the briefs nearest each edge, roles and models, and a project without briefs", () => {
+    const t = read("shop").tokens!;
+    expect(t.projects.find((p) => p.project === "shop")).toEqual({ project: "shop", tokens: 2070, span: { from: "11-13", to: "11-20" },
+      before: 800, before_span: { from: "11-06", to: "11-13" }, squads: [{ squad: "beta", tokens: 2000, before: 300 }, { squad: "fresh", tokens: 70, before: 0 }] });
+    expect(t.roles).toEqual([{ role: "builder", tokens: 1000 }, { role: "builder review", tokens: 300 }]);
+    expect(t.models).toEqual([{ model: "opus", tokens: 1000 }, { model: "sonnet", tokens: 300 }]);
+    const out = render(read("shop"));
+    expect(out).toContain("- no snapshot: quiet, studio");
+  });
+
+  test("only the chosen project gets them: a dev-studio one that is not chosen, and any other project round", () => {
+    const other = read("studio");
+    expect([other.scope, other.tokens === undefined, other.steering === undefined]).toEqual(["dev-studio", true, true]);
+    expect(other.posted?.items).toEqual([{ repo: "example-org/dev-studio", issue: 12 }]);
+    const quiet = render(read("quiet")).join("\n");
+    expect(read("quiet").posted === undefined).toBe(true);
+    expect(quiet).not.toMatch(/## (Tokens|Where the operator steered|Merged into dev-studio|Feedback posted)/);
+    // The chosen project is not dev-studio: its round stays a project round.
+    const shop = render(read("shop")).join("\n");
+    expect(read("shop").scope).toBe("project");
+    expect(shop).toContain("## Tokens");
+    expect(shop).not.toMatch(/## (Merged into dev-studio|Feedback posted)/);
+  });
+
+  test("merged into dev-studio: by type and scope against the window before, with this window's titles", async () => {
+    const repo = join(root, "merged");
+    const git = (at: number, ...a: string[]) => {
+      const env = { ...process.env, GIT_AUTHOR_DATE: `@${at} +0000`, GIT_COMMITTER_DATE: `@${at} +0000`, GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@b.c", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@b.c" };
+      expect(Bun.spawnSync(["git", "-C", repo, ...a], { env }).exitCode).toBe(0);
+    };
+    mkdirSync(repo);
+    git(T, "init", "-q", "-b", "main");
+    for (const [at, title] of [[before + H, "feat(board): old"], [since - H, "fix: older"], [since + H, "feat(board): new page"], [since + 2 * H, "chore: tidy"], [since + 3 * H, "perf(loop)!: faster"]] as const)
+      git(at, "commit", "-q", "--allow-empty", "-m", title);
+    const m = await mergedOf(repo, since, T);
+    expect([m.commits, m.before]).toEqual([3, 2]);
+    expect(m.types.map((c) => [c.name, c.now, c.before])).toEqual([["feat", 1, 1], ["chore", 1, 0], ["perf", 1, 0], ["fix", 0, 1]]);
+    expect(m.scopes.items.map((c) => [c.name, c.now, c.before])).toEqual([["(none)", 1, 1], ["board", 1, 1], ["loop", 1, 0]]);
+    expect(m.titles.items).toEqual(["perf(loop)!: faster", "feat(board): new page"]);
+    const out = render({ ...read("studio"), merged: m }).join("\n");
+    expect(out).toContain("## Merged into dev-studio (3 commits, 2 in the window before)");
+    expect(out).toContain("### feat, fix and perf titles of this window (2)");
   });
 });
 

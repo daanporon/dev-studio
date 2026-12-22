@@ -5,8 +5,9 @@
 // Scope defaults to the kind of round the project's repo gives (review-window.ts). `dev-studio` reads
 // every project on the host and tags each item; <label> then only picks where earlier findings are
 // looked up. `project` reads only <label>'s rows and files. The window ends now and starts where the
-// newest earlier round of the same kind and scope ended, else 7 days back. Email addresses in free
-// text are masked, as in the morning brief.
+// newest earlier round of the same kind and scope ended, else 7 days back. The project
+// `dev_studio_review` names also gets the host-wide tokens and steering facts (review-steering.ts).
+// Email addresses in free text are masked, as in the morning brief.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { now, openReadOnly, type Row, type Store } from "../loop/core/store.ts";
@@ -18,11 +19,13 @@ import { isPlanApproval } from "../board/needs-rules.ts";
 import { targetRef } from "../loop/io/tidy.ts";
 import { spawn } from "../loop/io/orca.ts";
 import { auditFacts, auditLines, type AuditFacts } from "../loop/squad/audit-record.ts";
+import { renderSpend, renderSteering, spend, steering, type Spend, type Steering } from "./review-steering.ts";
 
 export const help = "<label> [--scope dev-studio|project] [--since <epoch>] [--until <epoch>] [--json] — the facts for a self-review round (read-only)";
 
 export const CAP = { notes: 200, pokes: 40, refusals: 30, failed: 20, runaway: 30, dearest: 10, questions: 20, debriefs: 30, debrief: 14,
-  journal: 60, fixFiles: 10, proposals: 20, planned: 100, roleNotes: 40, cpu: 30 } as const;
+  journal: 60, fixFiles: 10, proposals: 20, planned: 100, roleNotes: 40, cpu: 30,
+  scopes: 30, titles: 150, posted: 200 } as const;
 const CHECKOUT = join(import.meta.dir, "../..");
 const ROLES = join(CHECKOUT, "roles");
 // Conventional-commit titles. Tests and docs are left out of the files a fix touched.
@@ -75,11 +78,22 @@ export type Facts = Window & {
   journals: Section<Line>;
   previous: Previous | null;
   fixes?: Fixes;
+  // The project `dev_studio_review` names, whatever its scope.
+  tokens?: Spend;
+  steering?: Steering;
   // Dev-studio scope only.
   audit?: AuditFacts;
-  // Project scope only.
+  merged?: Merged;
+  posted?: Section<{ repo: string; issue: number }>;
+  // Dev-studio scope, and a project round.
   role_notes?: Section<RoleNotes>;
   heavy_units?: Section<Heavy>;
+};
+
+type Change = { name: string; now: number; before: number };
+export type Merged = {
+  ref?: string; newest?: string; commits: number; before: number;
+  types: Change[]; scopes: Section<Change>; titles: Section<string>; unavailable?: string;
 };
 
 class Usage extends Error {}
@@ -265,7 +279,17 @@ export function collect(s: Store, w: Window): Facts {
     journals: section(journal, CAP.journal),
     previous: previousOf(s, w, planned),
   };
-  if (!all) {
+  if (facts.checks_dev_studio) {
+    const every = q("SELECT label FROM projects ORDER BY label").map((r) => String(r.label));
+    facts.tokens = spend(s, every, since, until);
+    facts.steering = steering(s, every, since, until);
+  }
+  if (all) {
+    const posted = q("SELECT DISTINCT repo, issue FROM feedback_drafts WHERE issue IS NOT NULL ORDER BY repo, issue")
+      .map((r) => ({ repo: String(r.repo), issue: Number(r.issue) }));
+    facts.posted = section(posted, CAP.posted);
+  }
+  {
     const dir = join(s.root, label, "notes");
     // notes/ also holds reviews and records: a role's notes are named after a role.
     const roles = filesIn(dir).filter((f) => existsSync(join(ROLES, f))).map((f) => {
@@ -285,27 +309,63 @@ export function fixRepo(s: Store, w: Window): string {
   return String(s.get("projects", { label: w.label })?.home_repo ?? "").replace(/^path:/, "");
 }
 
-// Commits titled `fix` on the default branch as last fetched (local checkouts can be weeks behind),
-// and the files they touched most. Never fetches.
-export async function fixesOf(repo: string, since: number, until: number): Promise<Fixes> {
-  const none = (unavailable: string, at: Partial<Fixes> = {}): Fixes => ({ commits: 0, fixes: 0, files: section([], 0), ...at, unavailable });
+// The commits of a window on the default branch as last fetched (local checkouts can be weeks
+// behind), each with the files it touched. Never fetches.
+type Commit = { at: number; title: string; files: string[] };
+async function commitsOf(repo: string, since: number, until: number): Promise<{ ref?: string; newest?: string; commits: Commit[]; unavailable?: string }> {
+  const none = (unavailable: string, at: { ref?: string; newest?: string } = {}) => ({ ...at, commits: [], unavailable });
   if (!repo || !existsSync(repo)) return none("the repo is not readable on this host");
   const git = (...args: string[]) => spawn(["git", "-C", repo, "-c", "core.quotePath=false", ...args], {}, 60_000);
   const ref = await targetRef(repo) ?? "HEAD";
   const tip = await git("log", "-1", "--format=%ct", ref, "--");
   if (tip.code !== 0) return none("the repo is not readable on this host");
   const at = { ref, newest: day(Number(tip.out.trim())) };
-  const log = await git("log", "--no-merges", "--no-renames", "--name-only", `--since=@${since}`, `--until=@${until}`, "--format=%x01%s", ref, "--");
+  const log = await git("log", "--no-merges", "--no-renames", "--name-only", `--since=@${since}`, `--until=@${until}`, "--format=%x01%ct%x02%s", ref, "--");
   if (log.code !== 0) return none("git could not list its commits", at);
-  const commits = log.out.split("\x01").filter(Boolean).map((b) => b.split("\n"));
-  if (commits.length && !commits.some(([title]) => TITLED.test(title))) return none("its commit titles follow no `fix:` convention", { ...at, commits: commits.length });
-  const fixed = commits.filter(([title]) => TITLED.exec(title)?.[1].toLowerCase() === "fix");
+  const commits = log.out.split("\x01").filter(Boolean).map((b) => {
+    const [head, ...files] = b.split("\n");
+    const [ct, title = ""] = head.split("\x02");
+    return { at: Number(ct), title, files: files.filter(Boolean) };
+  });
+  return { ...at, commits };
+}
+
+// Commits titled `fix`, and the files they touched most.
+export async function fixesOf(repo: string, since: number, until: number): Promise<Fixes> {
+  const { commits, unavailable, ...at } = await commitsOf(repo, since, until);
+  const none = (why: string, n = 0): Fixes => ({ commits: n, fixes: 0, files: section([], 0), ...at, unavailable: why });
+  if (unavailable) return none(unavailable);
+  if (commits.length && !commits.some(({ title }) => TITLED.test(title))) return none("its commit titles follow no `fix:` convention", commits.length);
+  const fixed = commits.filter(({ title }) => TITLED.exec(title)?.[1].toLowerCase() === "fix");
   const touched = new Map<string, number>();
-  for (const [, ...files] of fixed) {
-    for (const f of files) if (f && !TEST_OR_DOC.test(f)) touched.set(f, (touched.get(f) ?? 0) + 1);
+  for (const { files } of fixed) {
+    for (const f of files) if (!TEST_OR_DOC.test(f)) touched.set(f, (touched.get(f) ?? 0) + 1);
   }
   const files = [...touched].map(([file, fixes]) => ({ file, fixes })).sort((a, b) => b.fixes - a.fixes || (a.file < b.file ? -1 : 1));
   return { ...at, commits: commits.length, fixes: fixed.length, files: section(files, CAP.fixFiles) };
+}
+
+// What merged in the window against the window before it: counts by conventional-commit type and
+// scope, and this window's feat, fix and perf titles.
+export async function mergedOf(repo: string, since: number, until: number): Promise<Merged> {
+  const { commits, unavailable, ...at } = await commitsOf(repo, since - (until - since), until);
+  const types = new Map<string, Change>(), scopes = new Map<string, Change>(), titles: string[] = [];
+  let now = 0, before = 0;
+  const add = (into: Map<string, Change>, name: string, key: "now" | "before") => {
+    const c = into.get(name) ?? { name, now: 0, before: 0 };
+    c[key]++;
+    into.set(name, c);
+  };
+  for (const c of commits) {
+    const key = c.at >= since ? "now" : "before";
+    if (key === "now") now++; else before++;
+    const type = TITLED.exec(c.title)?.[1].toLowerCase() ?? "untitled";
+    add(types, type, key);
+    add(scopes, c.title.match(/^[a-z]+\(([^)]*)\)!?:/i)?.[1] ?? "(none)", key);
+    if (key === "now" && ["feat", "fix", "perf"].includes(type)) titles.push(clip(c.title, 200));
+  }
+  const ordered = (m: Map<string, Change>) => [...m.values()].sort((a, b) => b.now - a.now || b.before - a.before || a.name.localeCompare(b.name));
+  return { ...at, commits: now, before, types: ordered(types), scopes: section(ordered(scopes), CAP.scopes), titles: section(titles, CAP.titles), ...(unavailable ? { unavailable } : {}) };
 }
 
 // Units that ran over twice the project's median CPU-h. unit_cpu only counts a unit's Builders, so
@@ -385,6 +445,20 @@ export function render(f: Facts): string[] {
   if (f.role_notes) part("Role notes", f.role_notes, (r) => [`- ${r.role} (${r.total} lines${r.total > r.lines.length ? `, newest ${r.lines.length}` : ""})`, ...r.lines.map((l) => `  > ${l}`)]);
   if (f.heavy_units) part("Units over twice the median CPU-h, per role", f.heavy_units,
     (u) => `- ${u.role}: ${u.squad} ${u.unit}: ${u.cpu_h.toFixed(1)} CPU-h (median ${u.median_cpu_h.toFixed(1)})`);
+  if (f.tokens) L.push(...renderSpend(f.tokens));
+  if (f.merged) {
+    const m = f.merged, where = m.ref ? ` on ${m.ref}, newest commit ${m.newest}` : "";
+    if (m.unavailable) L.push("## Merged into dev-studio", `- not counted${where}: ${m.unavailable}`, "");
+    else {
+      const counts = (xs: Change[]) => (xs.length ? xs.map((c) => `- ${c.name}: ${c.now} (before ${c.before})`) : ["- none"]);
+      L.push(`## Merged into dev-studio (${m.commits} commits, ${m.before} in the window before)`, `- counted${where}`, "", "### By type", ...counts(m.types),
+        "", `### By scope (${m.scopes.total}${m.scopes.total > m.scopes.items.length ? `, showing ${m.scopes.items.length}` : ""})`, ...counts(m.scopes.items), "");
+      L.push(`### feat, fix and perf titles of this window (${m.titles.total}${m.titles.total > m.titles.items.length ? `, showing ${m.titles.items.length}` : ""})`,
+        ...(m.titles.items.length ? m.titles.items.map((t) => `- ${t}`) : ["- none"]), "");
+    }
+  }
+  if (f.posted) part("Feedback posted from this host", f.posted, (p) => `- ${p.repo}#${p.issue}`);
+  if (f.steering) L.push(...renderSteering(f.steering));
   return L.map(mask);
 }
 
@@ -399,7 +473,10 @@ export async function run(args: string[]): Promise<number> {
     const w = windowOf(s, p.pos[0], p.opt);
     const facts = collect(s, w);
     facts.fixes = await fixesOf(fixRepo(s, w), w.since, w.until);
-    if (w.scope === "dev-studio") facts.audit = await auditFacts(s, w.label);
+    if (w.scope === "dev-studio") {
+      facts.merged = await mergedOf(CHECKOUT, w.since, w.until);
+      facts.audit = await auditFacts(s, w.label);
+    }
     if (p.flag.has("json")) console.log(mask(JSON.stringify(facts, null, 2)));
     else console.log(render(facts).join("\n"));
     return 0;
