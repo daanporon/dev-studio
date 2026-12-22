@@ -7,9 +7,15 @@
 //     current, none left (`wait-off`, or the dep merged) -> released;
 //   - any other dependency pause is released once its prerequisites resolve, as before; a revoked
 //     plan's wait (squad-state revoke-plan, prerequisite kind `plan`) resolves when the plan is approved again.
+//   - a `dispatched` unit on a Lead's hold without `--pr` (squad/running-hold.ts) gives up its seat the same way,
+//     but only while a waiting Builder of the project would get it (slot.ts seatTakers) and its own Builder sits
+//     idle: the pause waits on the hold itself (prerequisite kind `hold`), so lifting the hold (or that of another
+//     unit the same Builder builds) releases it and the unit asks for a seat again as a started one. Once paused it stays paused until then.
 // A Builder with a manual pause is left alone; a planned unit's dep places nothing (it is not started).
 import { clearDependency, intents, pause, type Prerequisite, type Target } from "../pause/pause.ts";
 import { dependencyReasons } from "../pause/pause-conditions.ts";
+import { seats, seatTakers } from "../capacity/slot.ts";
+import { seatHold } from "../squad/running-hold.ts";
 import { parseExtRef, prRefState, ticketPending, ticketStatus } from "../squad/ext-ref.ts";
 import type { Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -50,6 +56,29 @@ function unmet(store: Store, u: Row): Prerequisite[] {
   return [...own, ...ext].filter((p) => p.kind !== "unit" || store.get("units", { project: p.project, squad: p.squad, slug: p.slug }));
 }
 
+// The Lead's hold that keeps this started unit's Builder off its seat, as a prerequisite.
+function heldBy(u: Row): Prerequisite[] {
+  const h = seatHold(u as { status?: unknown; doc?: unknown });
+  return h ? [{ kind: "hold", project: String(u.project), squad: String(u.squad), slug: String(u.slug), why: h.why }] : [];
+}
+
+// Does this unit's Builder also build a started unit that is not held? Then it has work, and keeps or takes back its seat.
+function hasOtherWork(store: Store, u: Row): boolean {
+  const project = String(u.project), squad = String(u.squad), slug = String(u.slug);
+  const wt = String(store.get("members", { project, squad, role: "builder", suffix: slug })?.wt ?? "");
+  const shares = store.db.query("SELECT * FROM units WHERE project = ? AND builder_wt = ? AND status = 'dispatched' AND NOT (squad = ? AND slug = ?)").all(project, wt, squad, slug) as Row[];
+  return shares.some((x) => !heldBy(x).length);
+}
+
+// Is this held unit's Builder at its prompt, with no other work, on a seat a waiting Builder would get?
+function freesSeat(store: Store, u: Row, now: number): boolean {
+  const project = String(u.project), squad = String(u.squad), slug = String(u.slug);
+  if (!seats(store, project, now).holders.some((h) => h.squad === squad && h.suffix === slug && h.why === "idle")) return false;
+  const wt = String(store.get("members", { project, squad, role: "builder", suffix: slug })?.wt ?? "");
+  if (!["idle", "done"].includes(String(store.get("observed_workers", { project, wt })?.state))) return false;
+  return !hasOtherWork(store, u) && seatTakers(store, project, now, squad, slug).length > 0;
+}
+
 const dependencyWaits: Reconciler = {
   name: "dependency-waits",
   run({ store, project, now }) {
@@ -59,7 +88,7 @@ const dependencyWaits: Reconciler = {
       if (row.requested_by === WAIT_ON && row.scope === "member") {
         const u = store.get("units", { project, squad: String(row.squad), slug: String(row.suffix) });
         // A revoked plan's wait merged into this pause (squad-state revoke-plan) stays until approval.
-        const now_ = u ? [...unmet(store, u), ...refs.filter((p) => p.kind === "plan")] : refs;
+        const now_ = u ? [...unmet(store, u), ...(hasOtherWork(store, u) ? [] : heldBy(u)), ...refs.filter((p) => p.kind === "plan")] : refs;
         placed.add(`${row.squad}\0${row.suffix}`);
         if (u && u.status === "dispatched") {
           if (!now_.length) { clearDependency(store, row, now); continue; }
@@ -74,13 +103,14 @@ const dependencyWaits: Reconciler = {
       // A PR or ticket the loop has not read yet may be done already, so it does not stop the Builder by itself; a wait on
       // something else takes it along from the next tick.
       const prereqs = unmet(store, u).filter((p) => (p.kind !== "pr" || prRefState(store, project, p.ref) !== "not read yet") && (p.kind !== "ticket" || !ticketPending(store, p.ref)));
-      if (!prereqs.length) continue;
+      const held = heldBy(u);
+      if (!prereqs.length && !(held.length && freesSeat(store, u, now))) continue;
       const m = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = 'builder' AND (suffix = ? OR (? != '' AND wt = ?)) AND COALESCE(want, '') != 'gone' ORDER BY id DESC LIMIT 1")
         .get(project, squad, slug, String(u.builder_wt ?? ""), String(u.builder_wt ?? "")) as Row | null;
       if (!m) continue;
       const t: Target = { project, squad, role: "builder", suffix: String(m.suffix ?? "") };
       if (intents(store, t).length) continue;
-      try { pause(store, { scope: "member", project, squad, role: "builder", suffix: String(m.suffix ?? "") }, { source: "dependency", prerequisites: prereqs, by: WAIT_ON }, now); } catch { /* already met, untracked: nothing to wait for */ }
+      try { pause(store, { scope: "member", project, squad, role: "builder", suffix: String(m.suffix ?? "") }, { source: "dependency", prerequisites: [...prereqs, ...held], by: WAIT_ON }, now); } catch { /* already met, untracked: nothing to wait for */ }
     }
     return [];
   },

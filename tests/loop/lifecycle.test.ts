@@ -2212,3 +2212,61 @@ describe("a run on the branch holds merge-ready", () => {
     }
   });
 });
+
+describe("an idle Builder on a seat a ready unit waits for", () => {
+  // u1's Builder idle for an hour on the project's one seat; the ready unit u2 waits for it.
+  const idle = (u1: Row = {}) => {
+    const r = squad([{ slug: "u1", ...u1 }, { slug: "u2", status: "planned", builder_wt: null }]);
+    r.s.upsert("config", { project: "fx", file: "limits.conf", key: "max_builders" }, { value: "1", observed_at: T });
+    r.s.upsert("members", { project: "fx", squad: "lc", role: "builder", suffix: "u2" }, { status: "waiting", want: "running", want_at: T, observed_at: T, updated_at: T });
+    worker(r.s, LEAD, "idle", null, T - 60);
+    worker(r.s, B, "idle", null, T - 3600);
+    return r;
+  };
+  const told = (a: Action[]) => a.filter((x) => x.kind === "poke" && String(x.episode).startsWith("idle-seat:"));
+
+  test("one message per idle spell, naming the waiting unit and the commands", async () => {
+    const { s, root } = idle(), l = loop(s), first = told(await l.tick(T));
+    expect(first.length).toBe(1);
+    expect(first[0].member).toBe(LEAD);
+    const text = String((first[0].payload as Row).text), sf = join(root, "fx", "squads", "lc.json");
+    expect(text).toContain("ready units wait for a seat: lc/u2.");
+    expect(text).toContain(`squad-state.sh ${sf} wait-on u1 <unit> --why`);
+    expect(text).toContain(`squad-state.sh ${sf} wait-on u1 --ext-dep <owner/repo#n or ticket> --why`);
+    expect(text).toContain(`squad-state.sh ${sf} set-unit-hold u1 on --why`);
+    for (const at of [T + 60, T + 3600, T + 86400]) expect(told(await l.tick(at)).length).toBe(0);
+    worker(s, B, "idle", null, T + 86400);              // it worked, then sat down again
+    expect(told(await l.tick(T + 86400 + 3599)).length).toBe(0);
+    expect(told(await l.tick(T + 86400 + 3600)).length).toBe(1);
+  });
+
+  test("a Lead that is busy gets it once it is at its prompt", async () => {
+    const { s } = idle(), l = loop(s);
+    worker(s, LEAD, "working");
+    expect(told(await l.tick(T)).length).toBe(0);
+    worker(s, LEAD, "idle", null, T + 60);
+    expect(told(await l.tick(T + 60)).length).toBe(1);
+  });
+
+  test("nothing when nobody waits, a seat is free, the Builder works, or the unit is held or paused", async () => {
+    const quiet = async (set: (s: Store) => void, u1: Row = {}) => { const { s } = idle(u1); set(s); return told(await loop(s).tick(T)).length; };
+    expect(await quiet(() => {})).toBe(1);
+    expect(await quiet((s) => s.db.run("UPDATE members SET want = 'gone', status = 'gone' WHERE suffix = 'u2'"))).toBe(0);
+    expect(await quiet((s) => s.upsert("config", { project: "fx", file: "limits.conf", key: "max_builders" }, { value: "2" }))).toBe(0);
+    expect(await quiet((s) => worker(s, B, "working", null, T - 3600))).toBe(0);
+    expect(await quiet(() => {}, { running_hold: { why: "their PR", pr: "o/x#3" } })).toBe(0);
+    expect(await quiet((s) => { s.pause({ scope: "member", project: "fx", squad: "lc", role: "builder", suffix: "u1" }); })).toBe(0);
+  });
+
+  test("nothing while the unit's PR has checks running or a merge armed; a PR that waits on people is told", async () => {
+    const acted = async (set: Row) => { const { s } = idle({ pr: "7" }); s.upsert("config", { project: "fx", file: "limits.conf", key: "auto_merge" }, { value: "squash", observed_at: T }); pr(s, 7, set); return loop(s).tick(T); };
+    const withPr = async (set: Row) => told(await acted(set)).length;
+    expect(await withPr({ verdict: "waiting", ci: "green" })).toBe(1);
+    expect(await withPr({ verdict: "waiting", ci: "pending" })).toBe(0);
+    expect(await withPr({ verdict: "waiting", reasons: JSON.stringify("checks-running") })).toBe(0);
+    expect(await withPr({ verdict: "waiting", ci: "green", doc: JSON.stringify({ autoMergeRequest: { enabledAt: "x" } }) })).toBe(0);
+    const merging = await acted({ verdict: "ready", ci: "green", base: "main", mergeable: "MERGEABLE", doc: JSON.stringify({ headRefOid: "abc" }) });
+    expect(merging.filter((x) => x.kind === "merge").length).toBe(1);
+    expect(told(merging).length).toBe(0);
+  });
+});
