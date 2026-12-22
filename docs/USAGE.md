@@ -1446,6 +1446,9 @@ up, the Builder hammers, the Reviewer moves the magnifying glass from eye to eye
 leans out to look left and right, and the Studio bobs softly with the hat on. With reduced motion it stands still.
 The same robot starts each row of an opened squad's Crew list and the member's box in the full-screen chat's right panel;
 a role with no robot keeps the state dot.
+While a member is working, its Crew row also shows a "doing now" line: the first sentence of its newest plain message (at
+most 120 characters; tool calls are skipped) and how long ago it wrote it. A Builder's line starts with its unit's title.
+An idle or paused member shows none, and neither does one whose chat the board reads only from its screen.
 At the bottom of the chat, above the divider over the message box, the member's robot stays in place while the messages
 scroll (the text fades out above it). It stands
 for its state (a bit smaller on a phone): working with **Working…** beside it, awake with **Reading your message…** from the
