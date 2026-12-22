@@ -2321,7 +2321,8 @@ dev-studio): the dev-studio snags a project round notes with ds-feedback then re
 round the same week.
 
 The squad's Thinker follows [`conventions/self-review.md`](../conventions/self-review.md): it reads the
-facts (the files that needed the most `fix` commits in the window among them), writes a ranked list to
+facts (the files that needed the most `fix` commits in the window and what code reviews found in that
+project among them; a kind of finding seen in three or more PRs gets an automatic check), writes a ranked list to
 `state/<label>/squads/<topic>-findings.md`, names for each repeated problem the automatic check or shared
 part that would end it, and asks one
 `direction-review` question: plan the top items in this squad, propose them as separate squads, or
