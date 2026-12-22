@@ -341,3 +341,18 @@ test("a paused role's chat has a Resume bar in place of the box, and the typed t
     expect(t.r.errors).toEqual([]);
   } finally { t.close(); }
 });
+
+test("a login pressed in the accounts panel opens a popup that stays when the panel closes", async () => {
+  const t = await open({ accounts: [account("three", { login: { since: now - 60 }, hosts: ["main"] })], account_kinds: [{ agent: "claude", flow: "paste" }] });
+  try {
+    await t.click(t.chip("three@"));
+    await t.click(await t.until(() => t.$(".sb-accounts .acct-relogin"), "the button"));
+    expect(t.all(".login-dlg").length).toBe(1);
+    t.$(".login-dlg .login-body").dispatchEvent(new t.w.Event("pointerdown", { bubbles: true }));
+    await t.wait();
+    expect([t.all(".sb-accounts").length, t.all(".login-dlg").length]).toEqual([0, 1]);
+    await t.esc();
+    expect([t.all(".login-dlg").length, t.all(".chat-modal").length]).toEqual([0, 1]);
+    expect(t.r.errors).toEqual([]);
+  } finally { await t.close(); }
+});
