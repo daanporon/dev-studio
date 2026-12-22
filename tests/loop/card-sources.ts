@@ -100,7 +100,6 @@ export function checkCardSources(sources: Source[], root: string): { problems: s
       for (const f of inside(fields)) {
         const kindAt = f?.get("kind") ?? card;
         const values = kindAt ? strings(kindAt) : [];
-        // `card.kind ?? "x"` and the like never reach here: only forwarders write them.
         if (!values.length && fallback) values.push(fallback);
         if (!values.length) { if (!forwards(n)) problems.push(`${at(n)}: card without a kind`); continue; }
         for (const kind of values) {

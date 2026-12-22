@@ -49,7 +49,8 @@ const GRACE_TITLE = /(^|[ :·])(Agent broken|Agent broke again|Agent presence un
 const GRACE_ID = /^(loop|sweep)-studio\.(limit|adopt)-/;
 
 /** A card age alone does not end. */
-export const cardStays = (kind: unknown): boolean => typeof kind === "string" && Object.hasOwn(CARD_KINDS, kind) && CARD_KINDS[kind]!.stays === true;
+export const cardStays = (kind: unknown): boolean => cardKind(s(kind))?.stays === true;
+const cardKind = (kind: string): CardKind | undefined => Object.hasOwn(CARD_KINDS, kind) ? CARD_KINDS[kind] : undefined;
 
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 const epoch = (v: unknown): number | null => { const t = Date.parse(s(v)); return Number.isFinite(t) ? Math.floor(t / 1000) : null; };
@@ -74,7 +75,7 @@ export function cardPlace(a: CardLike, now: number, graceMin = 10, refusalMin = 
     return since != null && now - since < graceMin * 60 ? "later" : "needs";
   }
   // A kind the table does not know goes to Needs-you, never out of sight.
-  const row: CardKind | undefined = Object.hasOwn(CARD_KINDS, kind) ? CARD_KINDS[kind] : undefined;
+  const row = cardKind(kind);
   if (!kind && !NEEDS_ID.test(id) && !NEEDS_TITLE.test(title)) return "note";
   if (row && row.place !== "needs") return "note";
   // U9, U2: a squad's refused one-off request, or stopped review, went to its Lead; it reaches the operator only if it lasts.
