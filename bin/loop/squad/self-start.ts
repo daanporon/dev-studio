@@ -189,10 +189,13 @@ export function cardOf(s: Store, d: Decision): Card | null {
   if ((us.length > 0 && !mine.length) || (d.seen_at != null && !hold.length)) return null;
   const list = (xs: PlanUnit[], f: (u: PlanUnit) => string) => (xs.length ? xs.map(f).join(", ") : "none");
   const pr = (u: PlanUnit) => `#${u.pr} (${u.slug})`;
-  const done = list(mine.filter(merged), pr), open = list(hold, pr), waits = list(mine.filter((u) => u.paused && !merged(u)), (u) => u.slug);
+  const paused = mine.filter((u) => u.paused && !merged(u) && !hold.includes(u));
+  // Every other live unit, so that each one is in exactly one list (a PR closed unmerged lands here).
+  const rest = mine.filter((u) => !merged(u) && !hold.includes(u) && !paused.includes(u));
+  const done = list(mine.filter(merged), pr), open = list(hold, pr), waits = list(paused, (u) => u.slug), idle = list(rest, (u) => u.slug);
   return {
-    card: STOPPED_CARD, stage: `merged ${done}; held ${open}; paused ${waits}`, title: `Stopped: ${name}`,
-    text: `You stopped this plan of ${d.squad}. Already merged: ${done}. Held open PRs: ${open}. Paused units: ${waits}. `
+    card: STOPPED_CARD, stage: `merged ${done}; held ${open}; paused ${waits}; not started ${idle}`, title: `Stopped: ${name}`,
+    text: `You stopped this plan of ${d.squad}. Already merged: ${done}. Held open PRs: ${open}. Paused units: ${waits}. Not started: ${idle}. `
       + "To release them, approve the plan again when the Thinker asks, or have its units cancelled.",
     why: hold.length ? "It stays while a PR is held." : `No PR is held. "${OK}" takes this card away; the plan stays stopped.`,
     options: hold.length ? [] : [OK],
