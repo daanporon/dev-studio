@@ -124,14 +124,20 @@ async function find(s: Store, label: string, folders: Folders, repos: string[], 
   for (const repo of repos) {
     const dflt = defaultBranch(s, repo);
     const commits = new Map<string, any>();
+    const unread = new Map<string, string[]>(); // reason -> the folders of this repo it hit
     for (const folder of folders.include) {
       try {
         const { rows, cut } = await pages(`repos/${repo}/commits?path=${encodeURIComponent(folder)}&since=${isoZ(since - LOOK_BACK)}`, COMMIT_PAGES);
         if (rows.length) seenFolders.add(folder);
         for (const c of rows) commits.set(String(c.sha), c);
         if (cut) found.problems.push(`${repo}, ${folder}: more than ${COMMIT_PAGES * 100} commits, the older ones are not listed`);
-      } catch (e) { unsure.add(folder); problem(`could not read the commits of ${folder} in ${repo}`, e); }
+      } catch (e) {
+        unsure.add(folder);
+        const why = (e as Error).message;
+        unread.set(why, [...(unread.get(why) ?? []), folder]);
+      }
     }
+    for (const [why, hit] of unread) found.problems.push(`could not read the commits of ${hit.join(", ")} in ${repo}: ${why}`);
 
     const prs = new Map<number, Promise<any>>();
     const pull = (n: number) => {

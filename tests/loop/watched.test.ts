@@ -219,6 +219,53 @@ describe("ds watched", () => {
     expect(out.split("\n").filter((l) => l.startsWith("Folder not found"))).toEqual(["Folder not found in any repo: contrcats"]);
   });
 
+  // Two repos with the same PR number: only the squad's own repo's one is the squad's.
+  for (const [how, pr16, observed] of [
+    ["a bare number in units.pr", "16", false],
+    ["a URL in units.pr", `https://github.com/${REPO}/pull/16`, false],
+    ["an observed_prs row", null, true],
+  ] as const) {
+    test(`another repo's PR with a squad PR's number is listed: ${how}`, () => {
+      const w = world({
+        [listing("contracts")]: [commit("a1", "squad (#16)", MON + H)],
+        [listing("contracts", APP)]: [commit("b1", "colleague (#16)", MON + 2 * H)],
+        ...pr(16, MON + H, "bo", [file("contracts/a")]),
+        ...pr(16, MON + 2 * H, "bo", [file("contracts/b")], {}, APP),
+      }, { folders: "contracts", repos: [REPO, APP], setup: (s) => {
+        insert(s, "squads", { project: L, topic: "sq", repo: "path:/x/0", status: "running", doc: {}, observed_at: T, updated_at: T });
+        insert(s, "units", { project: L, squad: "sq", slug: "u1", ord: 0, status: "done", pr: pr16, observed_at: T, updated_at: T });
+        if (observed) insert(s, "observed_prs", { project: L, ref: `${REPO}#16`, repo: REPO, pr: 16, state: "MERGED", merged_at: MON + H, unit: "sq/u1", observed_at: T });
+      } });
+      const out = w.watched().out;
+      expect(ids(out)).toEqual([`${APP}#16`]);
+      expect(out).toContain("Left out: 1 by this project's squads.");
+    });
+  }
+
+  test("one repo: a unit whose squad has no row is still left out as the squad's", () => {
+    const w = world({ [listing("contracts")]: [commit("a1", "squad (#16)", MON + H)], ...pr(16, MON + H, "bo", [file("contracts/a")]) }, {
+      folders: "contracts",
+      setup: (s) => insert(s, "units", { project: L, squad: "gone", slug: "u1", ord: 0, status: "done", pr: "16", observed_at: T, updated_at: T }),
+    });
+    expect(w.watched().out).toContain("Changes by others: 0. Left out: 1 by this project's squads");
+  });
+
+  test("a repo GitHub fails for is named once per reason, with the folders", () => {
+    const down = "gh: Server Error (HTTP 502)";
+    const w = world({
+      [listing("contracts")]: down, [listing("packages/core")]: down, [listing("docs")]: "gh: Forbidden (HTTP 403)",
+      [listing("contracts", APP)]: [commit("b1", "one (#1)", MON + H)], [listing("packages/core", APP)]: [], [listing("docs", APP)]: [],
+      ...pr(1, MON + H, "bo", [file("contracts/a")], {}, APP),
+    }, { folders: "contracts,packages/core,docs", repos: [REPO, APP] });
+    const r = w.watched();
+    expect(r.code).toBe(0);
+    expect(ids(r.out)).toEqual([`${APP}#1`]);
+    expect(r.out.split("\n").filter((l) => l.startsWith("Could not read all of it"))).toEqual([
+      `Could not read all of it — could not read the commits of contracts, packages/core in ${REPO}: ${down}`,
+      `Could not read all of it — could not read the commits of docs in ${REPO}: gh: Forbidden (HTTP 403)`,
+    ]);
+  });
+
   test("no --date or --since is a usage error", () => {
     const r = world({}).ds("watched", L);
     expect([r.code, r.err.includes("usage: ds watched")]).toEqual([2, true]);
