@@ -95,7 +95,7 @@ import { gitDir } from "../io/git-dir.ts";
 import { debriefTopic } from "../../board/card-place.ts";
 import { permissionMenu } from "../chat/menu.ts";
 import { cancellationReality, cancellationRepository, sharedBuilder, sharedPr, prNumber } from "../squad/cancel.ts";
-import { reviewOn } from "../squad/self-review.ts";
+import { reviewOn } from "../squad/review-window.ts";
 import { dialogOpen } from "../squad/member-ready.ts";
 import { DIALOG_KIND } from "./liveness.ts";
 import { reality, UNKNOWN_KIND } from "../core/reality.ts";
