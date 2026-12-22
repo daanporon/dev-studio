@@ -1958,8 +1958,11 @@ are read again, and the row then lists the host. A host whose link is down has i
 it; the login stays on the side host and links to that account's row by itself. Logins are per host and never
 copied, so each host takes its own login. A login of an account main does not know yet is made with **Add account**.
 
-**Log an account in again.** When an account's login ends, its **login ended** card points here.
-On the board, press **Log in again** on its row: in the Accounts section (the full-screen chat's account panel
+**Log an account in again.** When an account's login ends, a **login ended** card shows under Needs you.
+On the board, press **Log in again** on the card (or in the window it opens): it opens the login popup for that
+account, and the card goes away by itself after the login. The card has the button when the account's row has it,
+and reads **Continue login** while that login runs; **Logged in** and **Switch it off** work as before.
+The same button is on the account's row: in the Accounts section (the full-screen chat's account panel
 too) or in the **State** column of **Settings → Accounts**. The login popup opens: open the login page, paste the
 code, and it ends with `logged in again`. Closed early, the button reads **Continue login** and opens it again;
 after a failure, **Try again** (or the button) starts a new one. The button shows for a login on main of an agent
