@@ -122,12 +122,13 @@ key's source.
 A key whose comment in `conventions/limits.conf` starts with `[host]` is about a
 machine: `seats`, `builder_host_brake`, `restart_rss_gb`, `agent_mem_max_gb`, the `machine_*` lines,
 `host_tidy` and the `cleanup_tmp_*`/`cleanup_trim_globs` thresholds,
-`disk_card_free_pct`, `disk_watch_paths`, `tick_alarm_*`, `reset_auto_use_h`, `reset_heads_up_h`, `web_terminal` and `afk_working_hours` (side-loop-host U25,
+`disk_card_free_pct`, `disk_watch_paths`, `tick_alarm_*`, `reset_auto_use_h`, `reset_heads_up_h`, `web_terminal`, `afk_working_hours` and `dev_studio_review` (side-loop-host U25,
 KTD16). Its order is **env var on the host that reads it** beats **that host's
 override** beats **repo default**. A project's own row of a host key is never
 read: an old one stays in place, and a search in the board's Settings shows it as
 "now per host, unread". Main is the host `local`; a side host reads its own overrides from the
 settings copy main sends it.
+`dev_studio_review` is main's alone: a side host has no value of it.
 
     ds host set <host> <key> <value>    # one host's override (one config_history row)
     ds host rm <host> <key>             # back to the repo default
@@ -137,7 +138,7 @@ settings copy main sends it.
 main's value with source `env`, `host` or `default`.
 
 On the board, a host key is never on a project's page. Each category that has host
-keys (Accounts & model picking, Agents & nudges, Board & machine, Host tidy) has a
+keys (Accounts & model picking, Agents & nudges, Board & machine, Self-review, Host tidy) has a
 **Host** tab next to its **Project** tab, at `#settings/host-<slug>`; a host key with
 no category is under **Other**. The tab shows one host's keys (main first; a picker
 when there are side hosts), each with its source, and saves each one as `ds host set`
@@ -328,6 +329,7 @@ Review thresholds apply when a Builder runs `bin/review/review-unit.sh`:
 | `feedback_repo` | `-` | `owner/name` of the repo the issues are filed in; `-` = the dev-studio checkout's origin. Set with `ds config` or the environment only |
 | `feedback_draft_batch` | `20` | 1-100: notes the drafter reads per pass |
 | `self_review` | `off` | `off`, `on`; `on` = the project can start [self-review rounds](USAGE.md#self-review-a-squad-that-looks-back-at-the-week) |
+| `dev_studio_review` | `auto` | host key, main only: `auto`, `off` or a project label; which project's self-review [checks how dev-studio worked](USAGE.md#which-project-is-dev-studio-and-which-one-checks-it) on this machine. `auto` = the dev-studio project while its `self_review` is on, else nobody |
 | `review_time` | `off` | `HH:MM` (24h, host clock) the [weekly Self-review card](USAGE.md#the-weekly-card) is raised while `self_review` is on; `off` = no card |
 | `review_days` | `mon` | Days it is raised: `daily`, `mon-fri`, or a comma list/ranges (`mon,wed,fri`, `mon-wed,fri`). The board shows one chip per weekday (at least one pressed) and saves `daily`, `mon-fri` or a comma list |
 | `briefing_time` | `off` | `HH:MM` (24h, host clock) the Studio's morning brief is sent; `off` = no brief |

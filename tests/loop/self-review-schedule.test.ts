@@ -129,6 +129,15 @@ test("a quiet project round raises no card; a dev-studio round always does", asy
   expect(cards(state, "shop")).toHaveLength(1);
 });
 
+test("the project that checks dev-studio gets its card also in a week without work of its own", async () => {
+  const { s, state, run } = fixture();
+  set(s, "", "dev_studio_review", "shop");
+  await run(at(7, 8));
+  await run(at(7, 8, 30));
+  expect(cards(state, "shop").length).toBe(1);
+  expect(skips(s, "shop")).toEqual([]);
+});
+
 test("the next slot drops the older unanswered card", async () => {
   const { s, state, run } = fixture();
   await run(at(7, 8));

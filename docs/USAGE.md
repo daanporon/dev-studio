@@ -2232,9 +2232,8 @@ it needs the host's leak word list. Settings (`feedback`, `feedback_repo`, `feed
 ## Self-review: a squad that looks back at the week
 
 A self-review round is a squad in investigate mode that reads the past week's facts (`bin/ds review-input`)
-and asks you which fixes to do. A project whose repo holds `conventions/self-review.md` reviews dev-studio,
-across every project on the host; any other project reviews itself, and sends dev-studio findings to
-ds-feedback.
+and asks you which fixes to do. A dev-studio project's round reviews dev-studio, across every project on the
+host; any other project reviews itself, and sends dev-studio findings to ds-feedback.
 
 It is off by default. Switch **Self-review** on in Settings → Self-review (`self_review`), then start a round
 with the **Start a self-review now** button there, `/ds-review` in the Studio, or:
@@ -2268,6 +2267,23 @@ text changed. What they find goes into the findings as `audit hypothesis` items,
 facts back up. After running them the Thinker records it with `bin/ds review audited <label> --commit <sha>
 --findings <path>`. A project round never runs them.
 
+### Which project is dev-studio, and which one checks it
+
+A project is dev-studio when its GitHub repo is the origin of this host's dev-studio checkout, also when
+the project's own checkout is behind. A repo that holds `conventions/self-review.md` (a fork) counts too.
+
+One project checks how dev-studio worked on this machine. Settings → Self-review → **Host** tab picks it
+(`dev_studio_review`), and the line under the picker says what happens, for example
+"shop checks dev-studio on this machine and writes to feedback":
+
+- **Automatic** (`auto`, the default): the dev-studio project while its `self_review` is on, else nobody.
+- A project: the dev-studio project proposes fixes; any other writes what it finds to feedback.
+- **Nobody** (`off`). A project that no longer exists also reads as nobody, with that reason.
+
+```sh
+bin/ds host set local dev_studio_review <auto|off|label>
+```
+
 ### The weekly card
 
 Set `review_time` (`HH:MM`, host clock; default `off`) and `review_days` (default `mon`) in the
@@ -2281,7 +2297,7 @@ for the next allowed day. At the slot the board's Needs-you list gets one card:
   only **Skip this week**. For an undecided round, answer its direction question to start this week's review.
 
 The next slot replaces a card you never answered. A project round whose window saw no unit dispatched and
-no squad started gets no card; a dev-studio round always does. Switching `self_review` off ends an open card.
+no squad started gets no card; a dev-studio round always does, and so does the project that checks dev-studio. Switching `self_review` off ends an open card.
 
 ## Learnings
 
