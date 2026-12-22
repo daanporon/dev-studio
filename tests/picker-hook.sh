@@ -9,6 +9,7 @@ set -uo pipefail
 . "$(dirname "$0")/lib/hook-tree.sh"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 HOOK="$ROOT/bin/hooks/picker-hook.sh"
 FIX="$ROOT/tests/fixtures"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -213,7 +214,7 @@ eq "permission title" "$(entry "$P1" .title)" "builder-u1 asks: run this command
 eq "permission choices" "$(entry "$P1" '.choices|map(.label)|join(",")')" "Yes,No"
 eq "no helper agent on a main-session prompt" "$(entry "$P1" 'has("agent")')" "false"
 wait_events() { local end=$(( $(date +%s) + 10 )); while [ "$(date +%s)" -lt "$end" ]; do [ "$(events | wc -l)" -ge "$1" ] && return; sleep 0.2; done; }
-events() { bun -e "const {Database}=await import('bun:sqlite'); for (const r of new Database('$TMP/loop.db').query(\"SELECT project, squad, payload FROM events WHERE kind='permission_asked' ORDER BY id\").all()) console.log(r.project+' '+r.squad+' '+r.payload)"; }
+events() { bun -e "const {openDb}=require(process.env.OPEN_DB); for (const r of openDb('$TMP/loop.db').query(\"SELECT project, squad, payload FROM events WHERE kind='permission_asked' ORDER BY id\").all()) console.log(r.project+' '+r.squad+' '+r.payload)"; }
 wait_events 1
 eq "one permission_asked event" "$(events | wc -l)" "1"
 eq "event payload" "$(events | cut -d' ' -f1-2) $(events | cut -d' ' -f3- | jq -r '[.role,.tool,.via,(.agent|tostring),.text]|join("|")')" "st p1 builder-u1|Bash|hook|false|$CMD"

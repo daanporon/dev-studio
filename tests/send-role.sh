@@ -8,6 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 for f in bin conventions roles AGENTS.md; do ln -s "$ROOT/$f" "$TMP/$f"; done
@@ -32,7 +33,7 @@ bun="$(command -v bun 2>/dev/null || true)"
 
 pass=0; fail=0
 ck() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "  FAIL: $1 — want [$3] got [$2]" >&2; fi; }
-rows() { "${bun:-bun}" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+rows() { "${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
   console.log(d.query("SELECT COUNT(*) FROM messages").values()[0][0] + d.query("SELECT COUNT(*) FROM requests WHERE kind IN (\"send-role\", \"send-peer\")").values()[0][0] * 100)' "$S/loop.db"; }
 run() { (cd "$TMP" && "$@"); }
 : > "$FAKE_LOG"
@@ -69,10 +70,10 @@ ck "send-peer: own squad is refused, pointing to send-role" "$rc $(grep -c 'send
 
 # U285: from a folder in no squad (the host checkout) the sender is "unknown", never "operator";
 # ORCA_TERMINAL_HANDLE names the member whose terminal this is, whatever the folder.
-frm() { "${bun:-bun}" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+frm() { "${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
   console.log(d.query("SELECT from_role FROM messages WHERE id = ?").values(+process.argv[2])[0][0])' "$S/loop.db" "$1" 2>/dev/null || true; }
 ck "send-role: from a folder with no member the sender is unknown" "$(frm 1)" "unknown"
-"${bun:-bun}" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]);
+"${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]);
   d.run("INSERT INTO observed_terminals (project, handle, wt, observed_at) VALUES (?, ?, ?, ?)", ["fx", "term_lead", "wtl", 1800000000])' "$S/loop.db"
 rc=0; ORCA_TERMINAL_HANDLE=term_lead run bin/role/send-role.sh t1 thinker from-handle body --project fx >/dev/null 2>&1 || rc=$?
 ck "send-role: the terminal handle names the Lead" "$rc $(frm 3)" "0 lead"

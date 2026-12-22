@@ -6,6 +6,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib/hook-tree.sh"
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)/bin/hooks/rewake-hook.sh"
+OPEN_DB="$(cd "$(dirname "$0")" && pwd)/lib/open-db.ts"; export OPEN_DB
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/ds/bin/hooks" "$TMP/ds/bin/lib"
@@ -49,8 +50,8 @@ printf '{"units":[{"slug":"a","builder_wt":"wtDone","status":"done"},{"slug":"b"
 # exit 0 at once, no watch call, one `off` log line. No row, empty run_id, no db, the Studio: as today.
 mkdir -p "$TMP/ds/state"
 mkdb() { rm -f "$TMP/ds/state/loop.db"; bun -e '
-  import { Database } from "bun:sqlite";
-  const db = new Database(process.argv[1], { create: true });
+  const { openDb } = require(process.env.OPEN_DB);
+  const db = openDb(process.argv[1], { create: true });
   db.run("CREATE TABLE coordinators (project TEXT, squad TEXT, run_id TEXT, handle TEXT, PRIMARY KEY (project, squad))");
   db.run("INSERT INTO coordinators VALUES (?,?,?,?)", ["acme", "topic", process.argv[2], "h"]);' "$TMP/ds/state/loop.db" "$1"; }
 off() {  # off <cwd-worktree-name> <args...> -> "<rc> <watch-calls> <off-lines>"
@@ -66,7 +67,7 @@ eq "bound squad: Thinker hook is off"     "$(off ds-acme-thinker-topic --worktre
 eq "bound squad: Builder hook is off"     "$(off ds-acme-builder-u1-topic --worktree --done-check "$ST" wtWork)" "0 0 1"
 eq "bound squad: legacy suffix-last name is off" "$(off ds-acme-builder-topic-u1 --worktree)" "0 0 1"
 eq "bound squad: DS_PREFIX is honoured"   "$(DS_PREFIX=x- off x-acme-thinker-topic --worktree)" "0 0 1"
-bun -e 'import { Database } from "bun:sqlite"; new Database(process.argv[1]).run("INSERT INTO coordinators VALUES (?,?,?,?)", ["acme", "sweep-topic", "", "h"]);' "$TMP/ds/state/loop.db"
+bun -e 'const { openDb } = require(process.env.OPEN_DB); openDb(process.argv[1]).run("INSERT INTO coordinators VALUES (?,?,?,?)", ["acme", "sweep-topic", "", "h"]);' "$TMP/ds/state/loop.db"
 eq "longer unbound squad ending the same way wins: as today" "$(off ds-acme-builder-u1-sweep-topic --worktree)" "2 1 0"
 eq "other squad in same project: as today" "$(off ds-acme-thinker-other --worktree)"    "2 1 0"
 eq "Studio worktree: as today"            "$(off ds-acme-studio --worktree)"            "2 1 0"

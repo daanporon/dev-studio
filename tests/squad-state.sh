@@ -4,6 +4,7 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 [ -n "${SQUAD_STATE_MARKED:-}" ] || . "$ROOT/tests/lib/state-root.sh"  # temp DS_STATE_ROOT (the marked re-run gets its own from the parent): no write to the live state (U253)
 : "${DS_STATE_ROOT:?squad-state.sh: no temp state root}"
 SS="$ROOT/bin/role/squad-state.sh"
@@ -1644,11 +1645,11 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   out="$(cat "$MK.out")"
   check "the suite passes on a marked root" "0" "$rc"
   [ "$rc" -eq 0 ] || printf '%s\n' "$out" | grep -A2 '^FAIL' >&2
-  check "the marked re-run used the store" "yes" "$("${bun:-bun}" -e 'const { Database } = require("bun:sqlite");
-    console.log(new Database(process.argv[1], { readonly: true }).query("SELECT COUNT(*) AS n FROM squads").get().n > 20 ? "yes" : "no")' "$MK/loop.db" 2>/dev/null)"
+  check "the marked re-run used the store" "yes" "$("${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB);
+    console.log(openDb(process.argv[1], { readonly: true }).query("SELECT COUNT(*) AS n FROM squads").get().n > 20 ? "yes" : "no")' "$MK/loop.db" 2>/dev/null)"
   rm -rf "$MK"
 
-  sql() { "${bun:-bun}" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+  sql() { "${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
     for (const r of d.query(process.argv[2]).values()) console.log(r.map((v) => v ?? "").join("\t"))' "$MK/loop.db" "$1"; }
   steps() { # steps <file> — one sequence of writes, run on the marked and the unmarked root
     "$SS" "$1" set-task t-1 && "$SS" "$1" set-lead wt-l && "$SS" "$1" add-member lead "" wt-l \
@@ -1685,7 +1686,7 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   T2="$MK/p/squads/t.json"; "$SS" "$T2" set-type feature >/dev/null 2>&1
   "$SS" "$T2" add-unit ta "" /p.md >/dev/null 2>&1; "$SS" "$T2" add-unit tb "" /p.md >/dev/null 2>&1
   check "max_builders unset: every unblocked unit is ready" "ta tb" "$("$SS" "$T2" ready-units | paste -sd' ' -)"
-  sqlw() { "${bun:-bun}" -e 'const { Database } = require("bun:sqlite"); new Database(process.argv[1]).run(process.argv[2]);' "$MK/loop.db" "$1"; }
+  sqlw() { "${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); openDb(process.argv[1]).run(process.argv[2]);' "$MK/loop.db" "$1"; }
   sqlw "INSERT INTO config (project, file, key, value, observed_at) VALUES ('p', 'limits.conf', 'max_builders', '2', 1)"
   check "max_builders 2 with one live Builder: only the oldest unit is ready" "ta" "$("$SS" "$T2" ready-units | paste -sd' ' -)"
   sqlw "UPDATE config SET value = '1' WHERE key = 'max_builders'"

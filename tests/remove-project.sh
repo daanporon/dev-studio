@@ -4,6 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 # shellcheck source=tests/lib/state-root.sh
 . "$ROOT/tests/lib/state-root.sh"
 S="$DS_STATE_ROOT"
@@ -23,7 +24,7 @@ has() { if grep -qF -- "$3" <<<"$2"; then pass=$((pass + 1)); else fail=$((fail 
 bun="$(command -v bun 2>/dev/null || true)"; [ -n "$bun" ] || bun="$HOME/.bun/bin/bun"
 # Every row of every table, hashed, and every file but SQLite's own side files.
 snapshot() {
-  "$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1], { readonly: true });
+  "$bun" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
     const out = d.query("SELECT name FROM sqlite_master WHERE type = \"table\" ORDER BY name").values()
       .map(([t]) => t + JSON.stringify(d.query("SELECT * FROM " + t).values()));
     console.log(Bun.hash(out.join("\n")).toString())' "$S/loop.db"
@@ -51,7 +52,7 @@ dry --dry-run
 ck "no label: exit 2" "$rc" "2"
 ck "refusals: wrote nothing" "$(snapshot)" "$before"
 
-"$bun" -e 'const { Database } = require("bun:sqlite"); const d = new Database(process.argv[1]);
+"$bun" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1]);
   d.run("UPDATE squads SET status = \"closed\" WHERE project = \"fx\"");
   d.run("UPDATE members SET status = \"gone\", want = \"gone\" WHERE project = \"fx\"")' "$S/loop.db"
 rm "$S/fx/squads/t1.json"
