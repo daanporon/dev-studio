@@ -52,6 +52,22 @@ test("the bubble opens with the text box focused; Ask posts to the Studio, close
   } finally { await t.w.happyDOM.close(); }
 }, 15000);
 
+test("Is everything OK? sends that question in one tap, once, and keeps the typed text", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.type("half a ques");
+    const ok = t.$(".studio-ok");
+    ok.click(); await Bun.sleep(0); ok.click();   // the second tap lands while the first is being sent
+    await Bun.sleep(40);
+    expect(t.posted).toEqual([["api/ask", { project: "fixture", squad: "_studio", role: "studio", text: "Is everything OK?" }]]);
+    expect(t.n(".studio-bub")).toBe(0);
+    expect(t.$(".studio-say").textContent).toBe("I am on it");
+    await t.click(".studio-bot");
+    expect(t.$(".studio-in").value).toBe("half a ques");
+  } finally { await t.w.happyDOM.close(); }
+});
+
 test("a refused question keeps the bubble, its text and the reason", async () => {
   const t = await page([], 409);
   try {

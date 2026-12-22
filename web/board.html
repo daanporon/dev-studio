@@ -1136,6 +1136,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
 .studio-bh b{margin-right:auto;font-size:14px}
 .studio-x,.studio-bh .studio-menu{display:inline-flex;align-items:center;justify-content:center;min-width:36px;height:36px;border:0;border-radius:8px;background:none;color:var(--mut);cursor:pointer}
 .studio-x:hover,.studio-bh .studio-menu:hover{background:#28303d;color:var(--fg)}
+.studio-ok{flex:none;align-self:flex-start;min-height:36px;margin-bottom:8px}
 .studio-in{display:block;box-sizing:border-box;width:100%;height:72px;flex:none;resize:none;font:inherit;font-size:16px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:8px 10px}
 .studio-bf{display:flex;align-items:center;gap:8px;margin-top:10px;flex:none;flex-wrap:wrap}
 .studio-bf .btn{min-height:36px}
@@ -7667,13 +7668,15 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   const chat = (st) => { close(false); openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" }); };
   const questions = () => { const label = open.label; close(false); onQuestions({ squad: "_studio", project: label }); };
   const text = cur ? texts[cur.st.label] || "" : "";
-  const send = async () => {
-    if (!cur || busy || !text.trim() || chatCount(text) > ASK_MAX) return;
+  // `fixed` is a one-tap question: it goes as it is and what the box holds stays.
+  const send = async (fixed) => {
+    const q = fixed || text;
+    if (!cur || busy || !q.trim() || chatCount(q) > ASK_MAX) return;
     const label = cur.st.label;
     setBusy(true); setErr("");
     try {
-      await askSend({ project: label, squad: "_studio", role: "studio", text });
-      setTexts((t) => ({ ...t, [label]: "" }));
+      await askSend({ project: label, squad: "_studio", role: "studio", text: q });
+      if (!fixed) setTexts((t) => ({ ...t, [label]: "" }));
       close(true);
       setOnIt(true); clearTimeout(onItT.current); onItT.current = setTimeout(() => setOnIt(false), 2500);
     } catch (e) { setErr("not sent: " + (e.message || e)); }
@@ -7698,13 +7701,14 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   else if (cur && cur.face.kind !== "on") body = html`${head(cur.face.kind === "starting" ? (cur.st.restart ? "I am restarting…" : "I am starting…") : "I cannot take questions now", cur)}
     <p class="studio-why">${cur.face.kind === "starting" ? "Ask me again once I am up." : studioOffWhy(cur.st)}</p>`;
   else if (cur) body = html`${head("What do you want to know?", cur)}
+    <button type="button" class="btn sm studio-ok" disabled=${busy} onClick=${() => send("Is everything OK?")}>Is everything OK?</button>
     <textarea ref=${input} class="studio-in" aria-label="Your question for the Studio" placeholder="Ask me something…" value=${text}
       onInput=${(e) => { const v = e.target.value; setTexts((t) => ({ ...t, [cur.st.label]: v })); setErr(""); }}
       onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }}></textarea>
     ${chatCount(text) > ASK_MAX && html`<div class="studio-err">${chatCount(text) - ASK_MAX} characters too long</div>`}
     ${err && html`<div class="studio-err" role="alert">${err}</div>`}
     ${asked[cur.st.label] > 0 && html`<div class="studio-ql"><button type="button" class="studio-link" data-studio-history onClick=${questions}>${asked[cur.st.label] >= 50 ? "Your questions" : "Your questions (" + asked[cur.st.label] + ")"}</button></div>`}
-    <div class="studio-bf">${chatBtn(cur, "Open chat")}<span class="sp"></span><button type="button" class="btn sm pri studio-ask" disabled=${busy || !text.trim() || chatCount(text) > ASK_MAX} onClick=${send}>${busy ? "Asking…" : "Ask"}</button></div>`;
+    <div class="studio-bf">${chatBtn(cur, "Open chat")}<span class="sp"></span><button type="button" class="btn sm pri studio-ask" disabled=${busy || !text.trim() || chatCount(text) > ASK_MAX} onClick=${() => send()}>${busy ? "Asking…" : "Ask"}</button></div>`;
   return html`<div class="studio-corner">
     <button ref=${bot} type="button" class=${"studio-bot" + (lead.face.kind === "off" ? " off" : "") + (away ? " away" : "") + (hop ? " hop" : "") + (happy ? " happy" : "") + (spin && happy ? " spin" : "")} data-state=${lead.face.robot} aria-haspopup="dialog" aria-expanded=${isOpen ? "true" : "false"} aria-label=${name} title=${name}
       onClick=${tap}>
