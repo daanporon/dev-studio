@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open, type Row } from "../../bin/loop/core/store.ts";
+import { pause, type PauseOptions } from "../../bin/loop/pause/pause.ts";
 import { collect, MAX_LINES, render } from "../../bin/commands/status-input.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
@@ -90,7 +91,7 @@ describe("verdict", () => {
     const f = red(false);
     expect(f.facts().verdict).toBe("no");
     const t = f.text();
-    expect(t).toContain("Title u1 — 150 min");
+    expect(t).toContain("Title u1 — 2 h");
     expect(t).toContain("1 unit waits behind it");
     expect(t).toContain("Builder's last note: [decision] waiting on CI for <email>");
     expect(t).not.toContain("old note");
@@ -126,7 +127,7 @@ describe("verdict", () => {
     const f = setup();
     f.squad("a"); for (const u of ["u1", "u2"]) f.unit("a", u, "planned", { hold: 1 }, { hold: true, hold_reason: "later" });
     const x = f.facts();
-    expect(x.waiting).toEqual([{ squad: "a", units: 2, why: "held: later" }]);
+    expect(x.waiting).toEqual([{ squad: "a", units: 2, reasons: [{ why: "held: later", units: 2 }] }]);
     expect(x.verdict).toBe("nothing is moving");
   });
 
@@ -213,7 +214,7 @@ describe("verdict", () => {
     const f = setup();
     f.squad("a", inStatus("on-hold")); f.built("a", "u1", "idle", 150); f.built("a", "u2", "idle", 150);
     const x = f.facts();
-    expect(x.on_hold.map((h) => h.note)).toEqual(["the squad is on hold (2 open units)"]);
+    expect(x.on_hold.map((h) => h.note)).toEqual(["the squad is on hold: no reason on record (2 open units)"]);
     expect(x.stalled_units.length).toBe(0);
   });
 
@@ -318,5 +319,107 @@ describe("output", () => {
     expect(JSON.parse(run("p", "--json").stdout).verdict).toBe("yes");
     expect(run("nope").status).toBe(1);
     expect(run().status).toBe(2);
+  });
+});
+
+describe("wording", () => {
+  const DAY = 86400, ago = (days: number) => NOW - days * DAY;
+  const day = (at: number) => { const d = new Date(at * 1000); return `${d.getDate()} ${d.toLocaleString("en-GB", { month: "short" })}`; };
+  // A squad with two open units, paused by the given intents.
+  const open2 = (set: Row = {}) => {
+    const f = setup();
+    f.squad("a", set); f.built("a", "u1", "idle"); f.unit("a", "u2", "planned");
+    return f;
+  };
+  // The roles closed their terminals, as the loop leaves a finished pause.
+  const stop = (f: ReturnType<typeof setup>, target: Row, opts: PauseOptions, days: number) => {
+    pause(f.s, { project: "p", ...target } as any, opts, ago(days));
+    f.s.db.run("UPDATE pause_members SET state = 'paused'");
+  };
+  const builder = { scope: "member", squad: "a", role: "builder", suffix: "u1" };
+  const rows = (f: ReturnType<typeof setup>) => f.facts().on_hold.map((h) => [h.title, h.note, h.since]);
+
+  test("an operator pause says you, and since when", () => {
+    const f = open2();
+    stop(f, { scope: "squad", squad: "a" }, {}, 8);
+    expect(rows(f)).toEqual([[null, `paused by you since ${day(ago(8))} (2 open units)`, ago(8)]]);
+    expect(f.text()).toContain(`- a — paused by you since ${day(ago(8))} (2 open units)`);
+  });
+  test("a project pause says the whole project, with the squad's own pause beside it", () => {
+    const f = open2();
+    stop(f, { scope: "project" }, {}, 9);
+    stop(f, { scope: "squad", squad: "a" }, {}, 3);
+    expect(rows(f)).toEqual([[null, `the whole project is paused by you since ${day(ago(9))}, paused by you since ${day(ago(3))} (2 open units)`, ago(9)]]);
+  });
+  test("a spend pause says spend, and since when", () => {
+    const f = open2();
+    stop(f, builder, { by: "runaway" }, 4);
+    expect(rows(f)).toEqual([["Title u1", `paused for spend since ${day(ago(4))}`, ago(4)]]);
+  });
+  test("a dependency wait says what it waits on, and since when", () => {
+    const f = open2();
+    stop(f, builder, { source: "dependency", prerequisites: [{ kind: "unit", project: "p", squad: "a", slug: "u2" }] }, 5);
+    const [row] = rows(f);
+    expect(row![1]).toStartWith("waits on ");
+    expect(row![1]).toEndWith(` since ${day(ago(5))}`);
+    expect(row![2]).toBe(ago(5));
+  });
+  test("an on-hold squad with nothing on record says so, with its open units", () => {
+    const f = open2({ status: "on-hold", doc: JSON.stringify({ task_id: "a", repo: "path:/r/p", status: "on-hold" }) });
+    expect(rows(f)).toEqual([[null, "the squad is on hold: no reason on record (2 open units)", null]]);
+  });
+  test("one Waiting line per squad, counted by reason", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1");
+    f.unit("a", "u2", "planned", { deps: JSON.stringify(["u1"]) });
+    f.unit("a", "u3", "planned", { deps: JSON.stringify(["u2"]) });
+    f.unit("a", "u4", "planned", { hold: 1 }, { hold: true, hold_reason: "asked to" });
+    expect(f.facts().waiting.map((w) => [w.squad, w.units, w.reasons.map((r) => r.units)])).toEqual([["a", 3, [2, 1]]]);
+    expect(f.text()).toContain("- a: 3 units: 2 waiting on other work, 1 held: asked to");
+  });
+  test("done units with an agent at work are not 'no unit yet'", () => {
+    const f = setup();
+    f.squad("a"); f.unit("a", "u1", "done"); f.squad("b");
+    for (const sq of ["a", "b"]) f.worker(`wt_lead_${sq}`, "working", 1);
+    for (const sq of ["a", "b"]) f.s.db.run("UPDATE squads SET doc = json_set(doc, '$.worktrees', json_array(?)) WHERE topic = ?", [`wt_lead_${sq}`, sq]);
+    expect(f.facts().moving.sort((a, b) => a.squad.localeCompare(b.squad))).toEqual([{ squad: "a", units: ["all its units are done (an agent is working)"] }, { squad: "b", units: ["no unit yet (an agent is working)"] }]);
+  });
+  test("a done unit beside a cancelled one is not 'all done'", () => {
+    const f = setup();
+    f.squad("a"); f.unit("a", "u1", "done"); f.unit("a", "u2", "cancelled"); f.worker("wt_lead_a", "working", 1);
+    f.s.db.run("UPDATE squads SET doc = json_set(doc, '$.worktrees', json_array('wt_lead_a'))");
+    expect(f.facts().moving.map((m) => m.units)).toEqual([["no open unit left (an agent is working)"]]);
+  });
+  test("long hold reasons do not cut off the later counts", () => {
+    const f = setup();
+    f.squad("a");
+    for (const [i, why] of ["v", "w", "x", "y", "z"].entries()) f.unit("a", `u${i}`, "planned", { hold: 1 }, { hold: true, hold_reason: why.repeat(200) });
+    expect(f.text().match(/1 held: /g)?.length).toBe(3);
+    expect(f.text()).toContain(", 2 for other reasons");
+  });
+  test("a cut hold reason keeps no part of an email address", () => {
+    const f = setup();
+    f.squad("a"); f.unit("a", "u1", "planned", { hold: 1 }, { hold: true, hold_reason: `${"x".repeat(38)} someone@example.com` });
+    f.unit("a", "u2", "planned", { hold: 1 }, { hold: true, hold_reason: "later" });
+    expect(f.text()).not.toContain("someone");
+  });
+  test("long times read in hours from 120 min and days from 48 h; --json keeps minutes", () => {
+    const f = setup();
+    for (const [sq, min] of [["a", 119], ["b", 120], ["c", 2880]] as const) f.squad(sq, {}, min);
+    f.squad("d"); f.built("d", "u1", "idle", 150); f.ask("d", "q1", "Which?");
+    f.s.db.run("UPDATE questions SET asked_at = ?, doc = json_set(doc, '$.since', ?)", [ago(3), new Date(ago(3) * 1000).toISOString()]);
+    const t = f.text();
+    expect(t).toContain("(3 days)");
+    expect(t).toContain("squad b — 2 h since");
+    expect(t).toContain("squad c — 2 days since");
+    expect(t).toContain("Title u1 — 2 h — ");
+    expect(f.facts().stalled_squads.map((q) => q.minutes)).toContain(2880);
+    expect(f.facts().stalled_units[0]!.minutes).toBe(150);
+  });
+  test("a moving unit whose review stopped says the Builder is working", () => {
+    const f = setup();
+    f.squad("a"); f.built("a", "u1");
+    f.s.upsert("observed_reviews", { project: "p", squad: "a", slug: "u1" }, { state: "stopped", observed_at: NOW });
+    expect(f.facts().moving).toEqual([{ squad: "a", units: ["Title u1 (its last review did not finish, its Builder is working)"] }]);
   });
 });
