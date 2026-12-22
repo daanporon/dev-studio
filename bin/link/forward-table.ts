@@ -45,7 +45,7 @@ const ON_SIDE = ["stop-mine", "contract-backend", "hook-gate", "no-broad-kill-ho
 const ROW: Record<string, Kind> = Object.fromEntries([...PURE.map((c) => [c, "forward"]), ...[...WRAPPERS, ...ON_SIDE].map((c) => [c, "local"]),
   ["watch-ts", "split"], ["picker-hook-ts", "split"]]);
 // Only a Builder ends a unit with a PR and reviews it (roles/builder.md); a Tester or Researcher finishes with `ds finish`.
-const BUILDER: Record<string, Kind> = { "finish-unit-ts": "split", "review-unit-ts": "local" };
+const BUILDER: Record<string, Kind> = { "finish-unit-ts": "split", "review-unit-ts": "local", "unit-picture-ts": "local" };
 // u8b: the picker hook (bin/hooks/picker-hook.sh) is split by mode, see kindFor.
 /** picker-hook-ts modes that stay on the side host: they only start the detached `-async` half there. */
 export const PICKER_LOCAL = ["pre", "permission"];
