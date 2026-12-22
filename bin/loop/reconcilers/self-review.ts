@@ -8,7 +8,7 @@
 import type { Action, Reconciler } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { limit } from "../settings/limits.ts";
-import { previousRound, roundKind, windowStart } from "../squad/review-window.ts";
+import { devStudioReviewer, previousRound, roundKind, windowStart } from "../squad/review-window.ts";
 import { reviewBlock, reviewOn } from "../squad/self-review.ts";
 import { alertAction } from "./alerts.ts";
 import { badSetting, localDate, nextSlot, parseDays, parseTime, scheduleFrom } from "./briefing.ts";
@@ -78,7 +78,8 @@ export function reviewDue(store: Store, project: string, now: number): Action[] 
   const before = skipped(store, project, date);
   if (before === "quiet" || store.get("episodes", { project, subject: key, kind: "action:alert" })) return drops;
   const kind = roundKind(store, project);
-  if (kind === "project" && !active(store, project, windowStart(store, project, kind, now))) {
+  // The project that checks dev-studio has the whole machine to read, so a week without its own work is not quiet.
+  if (kind === "project" && !active(store, project, windowStart(store, project, kind, now)) && devStudioReviewer(store).project !== project) {
     store.event("review_skipped", { project, payload: { date, reason: "quiet" } });
     return drops;
   }

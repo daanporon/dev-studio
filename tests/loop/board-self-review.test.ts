@@ -2,10 +2,13 @@
 // happy-dom: the off|on switch with its kind hint, the start button only while on, its states, and the 409 toast;
 // U4: the weekly card's review_time and review_days in that row, and both forms of the card under Needs-you.
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mount, until } from "./board-mount";
 import { keys } from "./board-settings-dom";
+import { hostsJson } from "../../bin/board/board-data.ts";
+import { open } from "../../bin/loop/core/store.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
@@ -119,3 +122,17 @@ for (const [form, options, labels] of [["due", ["Start review", "Skip"], ["Start
     expect(r.errors).toEqual([]);
   });
 }
+
+test("the board lists dev_studio_review with every project and who checks dev-studio", () => {
+  const root = mkdtempSync(join(tmpdir(), "zzboardreview-"));
+  const s = open(root);
+  try {
+    mkdirSync(join(root, "shop", "squads"), { recursive: true });
+    s.upsert("projects", { label: "shop" }, { home_repo: `path:${root}`, observed_at: 1 });
+    s.upsert("config", { project: "", file: "limits.conf", key: "dev_studio_review" }, { value: "shop", observed_at: 1 });
+    s.upsert("config", { project: "shop", file: "limits.conf", key: "self_review" }, { value: "on", observed_at: 1 });
+    const host = hostsJson("shop", root).hosts[0]!;
+    expect(host.keys.find((k) => k.key === "dev_studio_review")).toMatchObject({ value: "shop", allowed: ["auto", "off", "shop"],
+      labels: { auto: "Automatic", off: "Nobody" }, hint: "shop checks dev-studio on this machine and writes to feedback" });
+  } finally { s.close(); rmSync(root, { recursive: true, force: true }); }
+});

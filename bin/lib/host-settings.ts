@@ -13,6 +13,8 @@ import { join } from "node:path";
 export const SELF = "local";
 /** The marker a host key's comment starts with in conventions/limits.conf. */
 export const HOST_TAG = "[host]";
+/** Host keys only main reads: a side host has no value of them. */
+export const MAIN_ONLY: ReadonlySet<string> = new Set(["dev_studio_review"]);
 
 const CODE_CONF = join(import.meta.dir, "..", "..", "conventions", "limits.conf");
 
