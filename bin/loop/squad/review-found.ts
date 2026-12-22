@@ -26,7 +26,7 @@ function windowFound(rows: Row[], where: (r: Row) => string): FoundWindow {
   const review = (r: Row) => `${r.host}\0${r.run}`;
   const ran = new Map<string, Set<string>>(), found = new Map<string, Set<string>>();
   const mark = (into: Map<string, Set<string>>, name: string, run: string) => { (into.get(name) ?? into.set(name, new Set()).get(name)!).add(run); };
-  const byFinding = new Map<string, Found & { file: string }>();
+  const byFinding = new Map<string, Found & { file: string; runs: Set<string> }>();
   let reviews = 0;
   for (const r of rows) {
     if (Number(r.n) === 0) {
@@ -38,11 +38,11 @@ function windowFound(rows: Row[], where: (r: Row) => string): FoundWindow {
     const file = String(r.file ?? "") || "(no file)", title = clip(r.title, 160);
     const key = JSON.stringify([r.squad, r.slug, file, title]);
     const have = byFinding.get(key);
-    if (have) { have.times++; have.line = r.line === null ? have.line : Number(r.line); continue; }
-    byFinding.set(key, { file, title, severity: r.severity as string | null, line: r.line === null ? null : Number(r.line), in: where(r), pre_existing: !!r.pre_existing, times: 1 });
+    if (have) { have.times = have.runs.add(review(r)).size; have.line = r.line === null ? have.line : Number(r.line); continue; }
+    byFinding.set(key, { file, title, severity: r.severity as string | null, line: r.line === null ? null : Number(r.line), in: where(r), pre_existing: !!r.pre_existing, times: 1, runs: new Set([review(r)]) });
   }
   const files = new Map<string, Found[]>();
-  for (const { file, ...f } of byFinding.values()) (files.get(file) ?? files.set(file, []).get(file)!).push(f);
+  for (const { file, runs, ...f } of byFinding.values()) (files.get(file) ?? files.set(file, []).get(file)!).push(f);
   const ordered = [...files].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
   const shown: FoundWindow["files"] = [];
   let room = FOUND_CAP;

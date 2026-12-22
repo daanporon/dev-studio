@@ -76,6 +76,11 @@ describe("What reviews found", () => {
     expect(facts().reviews!.now.findings).toBe(1);
   });
 
+  test("one review naming a title at two lines is not two reviews", () => {
+    review("r1", T - DAY, "u1", [{ title: "same", file: "a.ts" }, { title: "same", file: "a.ts" }]);
+    expect(facts().reviews!.now.files[0].items.map((i) => i.times)).toEqual([1]);
+  });
+
   test("the cap says how many findings and files it hides", () => {
     review("r1", T - DAY, "u1", [...Array.from({ length: FOUND_CAP + 3 }, (_, i) => ({ title: `t${i}`, file: "big.ts" })), { title: "other", file: "small.ts" }]);
     expect(block()).toContain("left out: 4 more findings, 1 files not named at all");
