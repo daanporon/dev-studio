@@ -7,6 +7,7 @@ import { memberUnit, mergedUnit, dependencyReasons } from "../pause/pause-condit
 import { lock } from "../squad/member-state.ts";
 import { babysitPrompt, syncPhase, unitPrHead } from "./phases.ts";
 import type { Row, Store } from "../core/store.ts";
+import { seatHold } from "../squad/running-hold.ts";
 import type { Reconciler } from "../core/plugins.ts";
 import { handoff, withRoleNotes } from "../squad/handoff.ts";
 import { STANDING } from "../drivers/types.ts";
@@ -95,7 +96,11 @@ export function resumePrompt(store: Store, m: Row, row: Row): string {
   if (Number(dep?.cleared_at ?? 0) >= Number(row.requested_at ?? 0)) try { refs = JSON.parse(String(dep?.prerequisites ?? "[]")); } catch { /* torn */ }
   const held = refs.find((p) => p.kind === "hold");
   if (held?.kind === "hold") {
-    prompt += ` Your Lead held this unit (${held.why}) and another unit needed your seat; the hold is lifted: merge the default branch into your branch and continue.`;
+    // The hold still stands when the operator resumed the member by name, or another unit of this Builder was let go.
+    const still = seatHold(store.get("units", { project: held.project, squad: held.squad, slug: held.slug }));
+    prompt += ` Your Lead held this unit (${held.why}) and another unit needed your seat; ${still
+      ? `the hold on ${held.slug} still stands: leave that unit alone until your Lead lifts it, and go on with any other started unit of yours that is not held.`
+      : "the hold is lifted: merge the default branch into your branch and continue."}`;
     if (refs.every((p) => p.kind === "hold")) waited = [];
   }
   if (waited.length) prompt += ` You were paused because this unit waited on ${waited.join(", ")}, which has merged: merge the default branch into your branch and continue.`;

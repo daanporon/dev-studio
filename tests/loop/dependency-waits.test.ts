@@ -263,6 +263,21 @@ test("the resumed Builder reads why it was held, not that a wait merged", async 
   expect(text).not.toContain("which has merged");
 });
 
+test("a Builder of two held units starts again when either hold is lifted, and reads which hold still stands", async () => {
+  const f = heldFixture(); await f.tick(); f.held(HOLD); f.wants(true);
+  const other = (hold: object | null) => f.store.upsert("units", { project: "p", squad: "one", slug: "other" }, { status: "dispatched", builder_wt: f.wt, doc: JSON.stringify(hold ? { running_hold: hold } : {}), observed_at: 1, updated_at: 1 });
+  const paused = () => projection(f.store, f.target).sources.filter((s) => s.source === "dependency").length;
+  other(HOLD); dependencyWaits.run(f.ctx());
+  expect(paused()).toBe(1);
+  dependencyWaits.run(f.ctx());
+  expect(paused()).toBe(1);
+  other(null); dependencyWaits.run(f.ctx());
+  expect(paused()).toBe(0);
+  const text = resumePrompt(f.store, f.store.get("members", { project: "p", squad: "one", role: "builder", suffix: "task" })!, f.store.get("pause_members", f.target)!);
+  expect(text).toContain("the hold on task still stands: leave that unit alone until your Lead lifts it");
+  expect(text).not.toContain("the hold is lifted");
+});
+
 test("a held Builder keeps its seat with --pr, with nobody waiting, with a free seat, while it works, or paused by hand", async () => {
   const keeps = async (set: (f: ReturnType<typeof heldFixture>) => void) => {
     const f = heldFixture(); await f.tick(); f.held(HOLD); f.wants(true); set(f);
