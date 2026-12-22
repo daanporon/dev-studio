@@ -593,7 +593,8 @@ squad or its owner (not when it is only down, and never on `ds unexpose`), the l
 once, in the owner's worktree (or the project's state folder when that is gone), for at most
 `expose_stop_s` seconds (default 90, 10-100), before the worktree is removed or the squad archives;
 two entries with the same owner and command stop once. A failed, timed-out or lost stop raises one
-Needs-you card. `--self` marks a tool only the member uses (not listed for you); `--ports` names
+Needs-you card, except when there was nothing to stop: the stop said only "No such process" or the
+stack was already down, and none of its ports listens in the owner's own worktree. `--self` marks a tool only the member uses (not listed for you); `--ports` names
 extra ports the entry covers (up to 16). A squad's `add-cleanup` command still runs at close for
 things nobody exposed; one that already ran as a stop command is skipped.
 

@@ -24,7 +24,7 @@ import { exposeStopOn } from "../../link/host-jobs.ts";
 type P = ActionPayload<"expose.stop">;
 
 function lost(a: Action, x: Exec, ids: number[], from: string, why: string, host: string): Result {
-  const got = settleStops(x.store, ids, from, "lost", { ids, why, host });
+  const got = settleStops(x.store, ids, from, "lost", { ids, why, host }, x.now);
   if (got.length) x.store.event("expose_stop", { project: a.project, squad: a.squad ?? null, payload: { ids: got, state: "lost", host, why } });
   return { done: true, result: `stop lost: ${why}` };
 }
