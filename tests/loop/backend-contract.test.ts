@@ -20,6 +20,7 @@ const FAKE = join(import.meta.dir, "..", "..", "bin", "loop", "fakes", "contract
 for (const caps of capabilityMixes()) {
   const label = `parents ${caps.parents}, state ${caps.state}, turn_confirm ${caps.turn_confirm}, keys ${caps.keys}`;
   conformance({ name: `fake (${label})`, make: () => fakeContract(caps), cwd: dir, wait: 200 });
+  conformance({ name: `fake (${label}, observe)`, make: () => fakeContract(caps, { observe: true }), cwd: dir, wait: 200, observe: true });
 }
 
 // The same fake behind a socket: every request and answer crosses as JSON.
@@ -48,7 +49,7 @@ describe("the contract's own checks", () => {
       const f = fakeContract();
       const t = await f.call("terminal.create", { cwd: dir, label: "x" });
       f.lie = op;
-      const req = op === "backend.info" || op === "terminal.list" ? {} : op === "terminal.create" ? { cwd: dir, label: "y" }
+      const req = op === "backend.info" || op === "terminal.list" || op === "terminal.observe" ? {} : op === "terminal.create" ? { cwd: dir, label: "y" }
         : op === "terminal.send" ? { id: t.ok ? t.terminal.id : "", text: "a" } : { id: t.ok ? t.terminal.id : "" };
       await expect(checked(f).call(op, req as never)).rejects.toThrow(ContractError);
     }

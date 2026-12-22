@@ -29,6 +29,7 @@ export type Subject = {
   cwd: string;              // a folder the terminals start in
   wait?: number;            // ms to wait for a screen to show typed output
   timeout?: number;         // per case, ms
+  observe?: boolean;        // it answers `terminal.observe`; else the op must be `unsupported`
   survive?: Survive;
 };
 
@@ -124,6 +125,32 @@ export function conformance(s: Subject): void {
       }
       const sent = await b.call("terminal.send", { id: t.id, text: "x" });
       expect(sent.ok ? "ok" : sent.error.code).toBe("not_found");
+    });
+
+    it(s.observe ? "terminal.observe answers each terminal as the single ops do" : "terminal.observe is unsupported", async ({ b, create, screenHas }) => {
+      const t1 = await create({ env: { DS_GEN: "g-observe" } }), t2 = await create(), m = marker();
+      await b.call("terminal.send", { id: t1.id, text: m });
+      expect(await screenHas(t1.id, m)).toBe(true);
+      if (!s.observe) {
+        const a = await b.call("terminal.observe", {});
+        expect(a.ok ? "ok" : a.error.code).toBe("unsupported");
+        return;
+      }
+      // Asked again until nothing moved between the two readings: a shell may still be drawing its prompt.
+      let whole: unknown, single: unknown;
+      await eventually(wait, async () => {
+        const a = await b.call("terminal.observe", {}), l = await b.call("terminal.list", {});
+        if (!a.ok || !l.ok) throw new Error("no answer");
+        const ours = (x: { id: string }) => x.id === t1.id || x.id === t2.id;
+        whole = a.terminals.filter(ours);
+        single = await Promise.all(l.terminals.filter(ours).map(async (t) => {
+          const [at, text, state] = [await b.call("terminal.last_output", { id: t.id }), await b.call("terminal.read", { id: t.id, screen: true }), await b.call("agent.state", { id: t.id })];
+          return { ...t, at: at.ok && at.at, text: text.ok && text.text, state: state.ok && state.state };
+        }));
+        return Bun.deepEquals(whole, single);
+      });
+      expect(whole).toEqual(single);
+      expect(whole).toHaveLength(2);
     });
 
     it("typed text shows on the screen, and terminal.last_output has a time after it", async ({ b, create, screenHas }) => {

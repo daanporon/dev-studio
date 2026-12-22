@@ -23,6 +23,8 @@
 //   - A group's workspace carries the token `ds_g` (a hash of the group name; the label shows the name).
 //   - `terminal.last_output` hashes the visible screen and keeps the hash and the time it last changed in
 //     `ds_oh`/`ds_oa`: the time is when a read first saw the change, not when the bytes arrived.
+//   - `terminal.observe` answers every terminal from one `pane.list` and one visible `pane.read` per pane, and
+//     keeps the same hash and time (changedAt).
 // Tokens are not restored after a herdr server restart; the restored panes are new shells anyway
 // (`resume_agents_on_restore = false`), so they are not listed and the loop starts its members again.
 // projectHerdr closes them right after it starts a server (clearRestored), so a reboot leaves none behind.
@@ -49,7 +51,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type AgentState, type Answer, type Backend, type Capabilities, type ErrorCode, type Key, type Op, type Request, type Terminal,
+  type AgentState, type Answer, type Backend, type Capabilities, type ErrorCode, type Key, type Observed, type Op, type Request, type Terminal,
   fail, okAnswer,
 } from "./contract.ts";
 import { type ServerHandle, defaultEnv, serverAlive, startServer, stopServer, unitName } from "./server-unit.ts";
@@ -199,6 +201,8 @@ export function herdrBackend(sock: string, opts: HerdrOptions = {}): Backend {
     if (!p) throw new Refused("not_found", `no herdr terminal ${id}`);
     return p;
   };
+  // The panes that are ours, each with the facts its tokens hold.
+  const ours = async () => (await panes()).flatMap((p) => { const m = tokensMeta(p.tokens); return m ? [{ p, m }] : []; });
   const tokens = (pane_id: string, t: Record<string, string>) => call("pane.report_metadata", { pane_id, source: SOURCE, tokens: t });
 
   async function create(req: Request<"terminal.create">): Promise<Terminal> {
@@ -240,10 +244,15 @@ export function herdrBackend(sock: string, opts: HerdrOptions = {}): Backend {
     } catch { return false; }
   }
 
-  async function list(): Promise<Terminal[]> {
-    const mine = (await panes()).flatMap((p) => { const m = tokensMeta(p.tokens); return m ? [{ p, m }] : []; });
-    return Promise.all(mine.map(async ({ p, m }) => ({ ...toTerminal(m), ...((await atShell(p)) ? { at_shell: true } : {}) })));
-  }
+  const listed = async (p: Pane, m: Meta): Promise<Terminal> => ({ ...toTerminal(m), ...((await atShell(p)) ? { at_shell: true } : {}) });
+  const list = async (): Promise<Terminal[]> => Promise.all((await ours()).map(({ p, m }) => listed(p, m)));
+
+  // A pane whose read fails keeps its place in the answer, with no text and no time.
+  const observe = async (): Promise<Observed[]> => Promise.all((await ours()).map(async ({ p, m }) => {
+    const [t, text] = await Promise.all([listed(p, m), visible(p).catch(() => null)]);
+    const at = text === null ? null : await changedAt(p, text).catch(() => null);
+    return { ...t, at, text, state: agentState(p.agent_status) };
+  }));
 
   async function close(id: string): Promise<boolean> {
     const p = (await panes()).find((x) => x.tokens?.ds_id === id);
@@ -301,11 +310,10 @@ export function herdrBackend(sock: string, opts: HerdrOptions = {}): Backend {
 
   async function read(req: Request<"terminal.read">): Promise<string> {
     const p = await find(req.id);
-    const params = req.screen
-      ? { source: "visible" }
-      : { source: "recent", lines: Math.max(1, Math.min(req.lines ?? 200, 10_000)) };
-    return tail(await paneText(p.pane_id, params), req.lines);
+    if (req.screen) return visible(p, req.lines);
+    return tail(await paneText(p.pane_id, { source: "recent", lines: Math.max(1, Math.min(req.lines ?? 200, 10_000)) }), req.lines);
   }
+  const visible = async (p: Pane, lines?: number): Promise<string> => tail(await paneText(p.pane_id, { source: "visible" }), lines);
 
   // Read with styles (`format: "ansi"`; `strip_ansi: false` alone still answers plain text) so faint text
   // can be dropped. herdr ends those rows with CRLF.
@@ -316,8 +324,13 @@ export function herdrBackend(sock: string, opts: HerdrOptions = {}): Backend {
 
   async function lastOutput(id: string): Promise<number | null> {
     const p = await find(id);
+    return changedAt(p, await visible(p));
+  }
+
+  // When the pane's visible screen last changed: `text` against the hash its tokens hold, kept there when it differs.
+  async function changedAt(p: Pane, text: string): Promise<number | null> {
     // Hashed without trailing blanks on any row, so a grey suggestion appearing or going is no output.
-    const h = screenHash(tail(await paneText(p.pane_id, { source: "visible" })).replace(/[^\S\n]+$/gm, ""));
+    const h = screenHash(text.replace(/[^\S\n]+$/gm, ""));
     if (p.tokens?.ds_oh !== h) {
       const at = now();
       await tokens(p.pane_id, { ds_oh: h, ds_oa: String(at) });
@@ -334,6 +347,7 @@ export function herdrBackend(sock: string, opts: HerdrOptions = {}): Backend {
       case "terminal.create": return okAnswer("terminal.create", { terminal: await create(req as Request<"terminal.create">) });
       case "worktree.parent": case "worktree.set_parent": return fail("unsupported", "herdr nests no worktrees");
       case "terminal.list": return okAnswer("terminal.list", { terminals: await list() });
+      case "terminal.observe": return okAnswer("terminal.observe", { terminals: await observe() });
       case "terminal.close": return okAnswer("terminal.close", { closed: await close((req as Request<"terminal.close">).id) });
       case "terminal.send": await send(req as Request<"terminal.send">); return okAnswer("terminal.send", { delivery: "accepted" });
       case "terminal.read": return okAnswer("terminal.read", { text: await read(req as Request<"terminal.read">) });
@@ -591,6 +605,7 @@ export function projectHerdr(project: string, o: { stateRoot: string; bin?: stri
       if (a.ok || a.error.code !== "failed" || !(await herdrAbsent(socket))) return a;
       inner = fresh();
       if (op === "terminal.list") return okAnswer("terminal.list", { terminals: [] }) as Answer<O>;
+      if (op === "terminal.observe") return okAnswer("terminal.observe", { terminals: [] }) as Answer<O>;
       if (op === "terminal.close") return okAnswer("terminal.close", { closed: false }) as Answer<O>;
       if (op === "backend.info") return a;
       return fail("not_found", `no herdr server on ${socket}`) as Answer<O>;
