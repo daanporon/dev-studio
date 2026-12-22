@@ -1,6 +1,6 @@
 // ds proposal — one proposed squad's full brief (proposal-discuss U4): what the Studio reads when the operator
 // presses Discuss on its card. Read-only: it opens loop.db read-only and starts, dismisses and changes nothing.
-// `<topic>` is the proposing squad, `-` a project-level proposal (Linear, MCP, another project's squad).
+// `<topic>` is the proposing squad, `-` a project-level proposal (Linear, Watched folders, MCP, another project's squad).
 import { openReadOnly } from "../loop/core/store.ts";
 import { parse } from "../loop/core/cli.ts";
 import { dsLabel } from "../lib/shared";

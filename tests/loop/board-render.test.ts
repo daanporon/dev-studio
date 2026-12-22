@@ -1525,6 +1525,22 @@ test("a Linear proposal's card says by Linear, with no (MCP), and Dismiss says i
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
 });
+test("a watched-folders proposal's card says by Watched folders, with no (MCP), and Dismiss says its changes are not proposed again", async () => {
+  const d = await proposalPage(null, [ownCard(own("c1", { topic: "rounding", from: "Watched folders", start: "investigate", framing: "The rounding changed." }))]);
+  try {
+    const note = d.doc.querySelector(".qnote") as any;
+    expect(note.querySelector(".sqn").textContent).toBe("Watched folders");
+    expect(note.querySelector(".prop-from").textContent).toBe("proposed by Watched folders · feature squad · start: investigate · autonomy: checkpoints");
+    await d.click(note);
+    expect(["Start…", "Discuss", "Dismiss"].filter((x) => !d.btns(d.doc.querySelector(".qfoot")).includes(x))).toEqual([]);
+    await d.click(d.btn(d.doc.querySelector(".qfoot"), "Dismiss"));
+    const box = d.doc.querySelector('[aria-label="Dismiss proposed squad rounding"]') as any;
+    expect(box.querySelector(".revoke-what").textContent).toBe("rounding leaves the board. The changes in it are not proposed again.");
+    expect(box.querySelector(".mut").textContent).toBe("(optional, kept with the proposal)");
+    expect(d.doc.body.textContent).not.toContain("(MCP)");
+    expect(d.r.errors).toEqual([]);
+  } finally { await d.w.happyDOM.close(); }
+});
 test("Dismiss on a project proposal says what the client sees, and posts topic \"\"", async () => {
   const d = await proposalPage(null, [ownCard(own("c1", { topic: "parity" }))]);
   try {
