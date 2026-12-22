@@ -1907,6 +1907,7 @@ export function pausedFacts(db: { s: any }, label: string, topic: string, bm: an
   const dep = sources.find((x) => x.source === "dependency");
   if (dep) {
     if ((dep.prerequisites ?? []).some((p: any) => p.kind === "plan")) return { paused_at, paused_why: "plan taken back" };
+    if ((dep.prerequisites ?? []).some((p: any) => p.kind === "hold")) return { paused_at, paused_why: typeof hold === "string" ? hold : "Lead hold" };
     const rem = (dep.remaining ?? []).map((r: string) => r.replace(/^[^:]*:\s*/, ""));
     return { paused_at, paused_why: rem.length ? `waits on ${rem.join(", ")}` : "waits on another unit" };
   }

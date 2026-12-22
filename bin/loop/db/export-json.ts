@@ -7,6 +7,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { derive } from "../squad/derive.ts";
+import { undash } from "../squad/unit-dash.ts";
 import type { Row, Store } from "../core/store.ts";
 import { importSquad, MEMBER_COLS, SQUAD_COLS, UNIT_COLS, type Kind } from "./import-json.ts";
 import { entryOf, pending } from "../messages/questions.ts";
@@ -76,7 +77,7 @@ export function squadDoc(store: Store, project: string, topic: string): Row | nu
     derive(doc, true, recorded);
   }
   if ("units" in doc) {
-    doc.units = units.map((u) => overlay(u.doc ? JSON.parse(String(u.doc)) : { slug: null, status: null, builder_wt: null, plan: null, plan_unit: null, deps: [], hold: false }, u, UNIT_COLS));
+    doc.units = units.map((u) => undash(overlay(u.doc ? JSON.parse(String(u.doc)) : { slug: null, status: null, builder_wt: null, plan: null, plan_unit: null, deps: [], hold: false }, u, UNIT_COLS)));
   }
   // The queue is the open questions (an answered one is kept in its table, not in the file).
   const open = pending(store, project, topic);

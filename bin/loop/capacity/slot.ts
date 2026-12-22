@@ -47,6 +47,7 @@
 //               builderLive is liveWhy != null), the `ds pick` holds and the seats used per lane
 //   seatable()  the queue() entries the walk seats now, less a planned unit whose Builder is live and a
 //               Builder whose pick waits on an account: what the host brake keeps from starting
+//   seatTakers() the waiting Builders one Builder's seat would let start, were it to give that seat up
 import { failedResume, intents, type Target } from "../pause/pause.ts";
 import { lastStart, lock, view } from "../squad/member-state.ts";
 import { existsSync } from "node:fs";
@@ -472,14 +473,23 @@ export function seats(store: Store, project: string, now: number): Seats {
 // host brake keeps from starting while it holds (the board's `held`). Two entries are dropped before the
 // walk because they would not start with the brake off either: a planned unit whose Builder is already
 // live (the line lists it again, as a planned entry), and a waiting Builder whose latest pick waits on an
-// account. Empty when the project has no limit. Only reads.
-export function seatable(store: Store, project: string, now: number, planned: Asker[] = []): Placed[] {
+// account. Empty when the project has no limit. `leaving`: the seats to count as free already. Only reads.
+export function seatable(store: Store, project: string, now: number, planned: Asker[] = [], leaving: (h: SeatHolder) => boolean = () => false): Placed[] {
   const q = lineOf(store, project, now, planned);
   if (!q) return [];
   const { n, c } = q;
   const line = q.line.filter((e) => (e.m ? !accountWait(store, e.m) : !c.liveKeys.has(`${e.squad}\0${e.suffix}`)));
-  const seat = walk(line, n, c.light, c.used, c.live);
+  const used = { ...c.used }, out = c.holders.filter(leaving);
+  for (const h of out) used[h.lane]--;
+  const seat = walk(line, n, c.light, used, c.live - out.length);
   return line.filter((_, i) => seat[i]);
+}
+// The waiting Builders that get a seat only when this Builder gives up its own. A seat a Builder being paused is
+// about to leave counts as free already, so one waiting unit never takes two Builders off theirs. Only reads.
+export function seatTakers(store: Store, project: string, now: number, squad: string, suffix: string): Placed[] {
+  const key = (e: Placed) => `${e.squad}\0${e.suffix}`;
+  const without = new Set(seatable(store, project, now, [], (h) => h.why === "pausing").map(key));
+  return seatable(store, project, now, [], (h) => h.why === "pausing" || (h.squad === squad && h.suffix === suffix)).filter((e) => !without.has(key(e)));
 }
 // A pick that waits on an account's room (the pick reconciler's `no account free`, with a wait time),
 // not on a start (a slot or the host brake).

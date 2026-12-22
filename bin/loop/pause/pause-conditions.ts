@@ -4,6 +4,7 @@ import { ticketStatus } from "../squad/ext-ref.ts";
 import type { Row, Store } from "../core/store.ts";
 import { basename } from "node:path";
 import { approvedPlans } from "../squad/plan-approved.ts";
+import { seatHold } from "../squad/running-hold.ts";
 
 export function memberUnit(store: Store, t: Target): Row | null {
   if (t.role !== "builder") return null;
@@ -39,6 +40,10 @@ export function dependencyReasons(store: Store, t: Target, refs: Prerequisite[])
   for (const p of refs) {
     if (p.kind === "plan") {
       if (!planApprovedNow(store, p)) reasons.push(`plan not approved: ${basename(p.plan)}`);
+      continue;
+    }
+    if (p.kind === "hold") {
+      if (seatHold(store.get("units", { project: p.project, squad: p.squad, slug: p.slug }))) reasons.push(`unit held: ${p.slug}`);
       continue;
     }
     if (p.kind === "ticket") {

@@ -138,7 +138,8 @@ Carries only the gaps Orca leaves:
   dependency pause on its Builder (`by wait-on`), unless that Builder has a pause already; the
   pause follows the unit's deps and clears when they merge (or at `wait-off <file> <slug>
   <dep-slug>`). A wait on a PR pauses the Builder once the loop has read that PR and it is not merged. A
-  planned unit's dep places no pause. The resumed Builder is told what it waited on.
+  planned unit's dep places no pause. The same pause takes a held Builder off its seat (`running_hold` without
+  `pr`) while a ready unit waits for one, and clears when the hold is lifted. The resumed Builder is told what it waited on.
 
 - `members[].account` / `members[].fallback` — the account the member runs on (missing = its
   agent's default login) and whether it is on a fallback model (`add-member --account <id>

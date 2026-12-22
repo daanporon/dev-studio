@@ -35,13 +35,19 @@ say `— blocks: <units>`, and then `register-plan` runs `wait-on` for you.
 ## A started unit that waits on something outside the squad
 
 An operator who said hold it. For a GitHub PR or a Linear ticket use `wait-on --ext-dep` (above): it frees the
-slot and restarts the Builder on the merge or the completed ticket. Use `--pr` here only when the Builder has to stay up until that PR
-merges. Run
+slot and restarts the Builder on the merge or the completed ticket. For anything else, such as a broken main, hold it here. Use `--pr` here
+only when the Builder has to stay up until that PR merges. Run
 `bin/role/squad-state.sh <state> set-unit-hold <slug> on --why "<reason>" [--pr <owner/repo#n>]`
-and tell its Builder to wait. The loop then sends that unit no pokes (no "unit still open" nudge, no PR
+and tell its Builder to wait. Without `--pr` the Builder gives up its seat once it is idle and a ready unit of the
+project waits for one: the loop pauses it, its worktree stays, and after the hold is lifted it starts again from its
+journal as soon as a seat is free, before planned units. With `--pr` it keeps its seat. The loop then sends that unit no pokes (no "unit still open" nudge, no PR
 stale or merge-ready poke, no auto-merge) and the board shows `Lead hold · <reason>`. Release it with
 `set-unit-hold <slug> off`. With `--pr`, that PR merging releases it and you get a message: tell the
 Builder to carry on. A closed, unmerged PR keeps the hold, so decide what the unit does next.
+
+A Builder that sits idle for an hour on a seat a ready unit waits for, with no hold or wait recorded, gets you one
+`idle-seat` message per idle spell. It names the waiting units and these commands: record what the unit waits on, or
+tell the Builder what to do.
 
 ## Retire a Builder mid-unit
 

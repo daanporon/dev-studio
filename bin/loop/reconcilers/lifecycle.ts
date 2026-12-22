@@ -73,6 +73,8 @@
 //   stall-checks U1  a running feature squad with open units that none can move, every member idle rest_min (30; 0 = off), no open question,
 //           PR or idle-Builder episode: one `at-rest` poke to its Lead per stop (squad/at-rest.ts, episode `lifecycle:at-rest`, event squad_at_rest);
 //           once the Lead turned working after it the stop is answered; wake() capped raises the "Squad at rest" card
+//   9c      a Builder idle for an hour on a seat a ready unit waits for, with no hold, wait or moving PR: one `idle-seat`
+//           poke to its Lead per idle spell (squad/idle-seat.ts, episode `lifecycle:idle-seat`)
 //   10      a feature squad all done (retest.ts; U238 a retest due instead, episode `retest|<topic>|<slug#pr,…>`): all_done_at, and one all-done nudge to an
 //           idle Lead quiet for DS_SWEEP_DONE_IDLE_MIN, episode `done|<topic>|<slug#pr,…>`. ds-feedback-triage-plan U4:
 //           the all-done, retest-due and parked pokes wait while the squad has an open blocking question, and a
@@ -110,6 +112,7 @@ import { wake } from "../pause/wake.ts";
 import { atPrompt } from "./liveness.ts";
 import { allDone as allDoneIn, retestDue, settleIn } from "../squad/retest.ts";
 import { chatReopened } from "../squad/chat-reopen.ts";
+import { IDLE_SEAT, idleSeats, idleSeatText } from "../squad/idle-seat.ts";
 import { answered, AT_REST, restKey, restText, restUnits } from "../squad/at-rest.ts";
 import { paused } from "../pause/pause.ts";
 import { onContract } from "../squad/backend.ts";
@@ -997,6 +1000,20 @@ export function run(ctx: TickCtx): Action[] {
     const all = !retest && allDoneIn(store.db, project, topic, t);
     const at = s.all_done_at ?? null;
     if (all !== (at !== null)) fact(store, "squads", Number(s.id), "all_done_at", all ? t : null, at, "squad_all_done", { project, squad: topic, payload: { all_done: all } });
+    // A Builder idle for an hour on a seat a ready unit waits for, nothing recorded: one poke per idle spell (squad/idle-seat.ts).
+    const prMoving = (u: Row): boolean => {
+      const pr = prRow(u.pr, String(u.slug));
+      if (!pr || pr.gone_at != null || pr.state === "CLOSED") return false;
+      return pr.state === "MERGED" || pr.ci === "pending" || reasonsOf(pr).includes("checks-running") || autoOn(pr)
+        || (pr.verdict === "ready" && ["merge-unclaimed", "merge-armed"].includes(String(store.get("episodes", { project, subject: `${topic}/${u.slug}`, kind: "lifecycle:merge-ready" })?.state)));
+    };
+    if (lead) for (const i of idleSeats(store, project, topic, us, t, prMoving)) {
+      const at = { project, subject: `${topic}/${i.slug}`, kind: IDLE_SEAT };
+      if (store.get("episodes", at)?.episode_key === i.key) continue;
+      const w = wake(ctx, lead, idleSeatText(i, stateFile(store, project, topic)), "idle-seat", i.key);
+      out.push(...w.actions);
+      if (w.status === "sent") store.upsert("episodes", at, { squad: topic, episode_key: i.key, state: "poked", started_at: t, ended_at: t, source: "loop", observed_at: t });
+    }
     // A done squad the operator chatted (squad/chat-reopen.ts): no wrap-up poke, the loop sets it done again once quiet.
     if (chatReopened(store, project, topic, t)) continue;
     // squad-done-definition U3: only held work is left (no retest due): one poke per held set, never a repeat.
