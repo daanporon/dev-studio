@@ -7,7 +7,7 @@
 #
 # The repo default is conventions/limits.conf. A per-project override is the project's
 # limits.conf row in state/loop.db (U256, written by bin/loop/settings/settings.ts). An env var
-# (DS_LIMIT_<KEY>, or the historical name) beats both; `show` marks it `env`.
+# (DS_LIMIT_<KEY>, or the historical name) beats both; `show` marks it `env`. `plan_self_start` has none.
 set -euo pipefail
 # U263: the work runs in TypeScript (bin/commands/limits-ts.ts); this path stays for its callers.
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

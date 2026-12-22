@@ -30,6 +30,7 @@ The checkpoints:
    operator for approval with `ask-operator.sh` and **waits**, and only hands the plan to the
    Lead once approved (`roles/thinker.md`). So the Lead always receives an already-approved plan;
    it does not ask again. Under `lfg` the Thinker skips the nod and hands straight over.
+   With the project's `plan_self_start` on, a small plan that does only what the operator picked starts by itself (below).
 2. **the loop's PR questions** — once only human gates remain on a PR (a review, sign-off or
    waiver), the loop asks the operator itself; no role asks about a PR (`roles/lead.md`). Tests
    green is not a checkpoint of its own: it is part of merge-ready, which the project's ship
@@ -59,6 +60,17 @@ the operator with `ask-operator.sh` — non-blocking where the rest of the work 
 With the project's AFK on, a `checkpoints` squad's Thinker decides its low and medium questions itself and only a
 high one waits for the operator; a Lead says only high (`conventions/afk.md`). A medium plan is the Thinker's
 own approval. `lfg` squads: AFK changes nothing.
+
+## A small plan that starts by itself
+
+With `plan_self_start` on (off by default, per project) a `checkpoints` squad's Thinker may start a small plan on a direction
+the operator picked on the board: `ask-operator.sh … --self-start "<line>" --direction <id>` (`roles/thinker.md`). The store
+checks every condition (`docs/USAGE.md`, "Small plans that start by themselves"); when one fails, the same call asks the operator.
+It is not the operator's approval: the answer is recorded via `self`, and no role says or writes that they approved it.
+
+Nothing waits for their OK. **Stop it** on the card takes the approval back, drops queued Builders, pauses running ones and holds
+the plan's open PRs in every autonomy, `lfg` included. Only the operator approving the plan again, or cancelling its units, releases
+them; no role does it for them.
 
 ## The one rule both modes share
 

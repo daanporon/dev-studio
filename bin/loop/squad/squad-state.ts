@@ -42,6 +42,7 @@ import { defaultTicketService, ticketService } from "../../tracker/source.ts";
 import { approvalOf } from "./approval.ts";
 import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
 import { RISKS, afkSpell, recordDecision } from "./afk.ts";
+import { endStop, reapproveProblem, recordSelfStart, selfStartOf, selfStartProblem } from "./self-start.ts";
 
 // Clears a card's "NEEDS YOU" note (set by ask-operator.sh) once no open question still sits on it. Best-effort:
 // the board is already right. A worktree off Orca (`local::`, U11b) has no card note: the question was the card.
@@ -113,6 +114,7 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   set-status       <running|blocked|waiting-on-you|suspended|done|failed>   (done refuses while a feature squad has a unit dispatched, planned or held — a unit is done when its PR merges)
   enqueue-question <id> <asker> <blocking:true|false> <question> [card_wt] [suggestion] [why] [options A|B|C] [title] [choices JSON [{label,does}]] [picker JSON {source,tool_use_id,transcript_path,picker_answerable}] [pr number] [doc_path]
   decide-question  <same arguments as enqueue-question> <decision JSON {risk,why,unit,plan}>   (afk-decide: the asking answered at once with its suggestion via afk and an afk_decisions row, in one write; never on the board; a loop root only)
+  self-start-plan  <same arguments as enqueue-question> <decision JSON {line,direction,plan}>   (a small plan approved without asking, when the project's plan_self_start is on and every condition holds (squad/self-start.ts): the question answered via self, the decision row and the approval, in one write; else exit 1 with the reason and nothing written; a loop root only)
   question         <id>    (prints the latest asking of <id> as JSON: its entry plus status open|answered and answer; exit 1 if there is none)
   resolve-question <id> [--answer <text>] [--via terminal|picker|board|reality|afk]   (clears card_wt's NEEDS YOU note once no open question uses it; the loop's store keeps the answer)
   answered-questions [--limit N] [--before <seq>]   (answered questions, newest first: seq\\tid\\tanswered_at\\tvia\\ttitle\\tanswer; none before the loop's switch)
@@ -685,6 +687,48 @@ function refusePlanResolve(file: string, id: string, b: ReturnType<typeof backen
   die(1, `squad-state: resolve-question: '${id}' is the ${asker}'s plan approval question — only its asker or the operator closes it, so it stays open (you are the ${who.role} of ${who.squad}). Tell the ${asker} what you know (send-role.sh ${topic} ${asker.split("-")[0]} …).`);
 }
 
+// By role, as refusePlanResolve: a scoped Thinker (thinker-<scope>) asking as `thinker` is still this squad's Thinker.
+function ownThinker(who: MemberId | null, b: StoreBackend, asker: string): boolean {
+  return who?.role === "thinker" && who.squad === b.topic && (who.project === "" || who.project === b.project) && asker.split("-")[0] === "thinker";
+}
+
+// small-plans-start-themselves: a plan the operator stopped, or one that started by itself and changed since, is approved
+// by the operator only. The operator, the loop and the Studio have no role here.
+function refuseStopped(cmd: string, plan: string, b: Backend): void {
+  if (!(b instanceof StoreBackend)) return;
+  const why = reapproveProblem(b.store, b.project, b.topic, plan);
+  if (!why) return;
+  const who = callerMember(b.topic, b);
+  if (who && who.role !== "studio") die(1, `squad-state: ${cmd}: ${why}`);
+}
+
+// small-plans-start-themselves: approve a small plan without asking, or exit 1 with the reason (ask-operator.sh then asks).
+// The checks run in the write itself, so two calls on one direction never both pass.
+function selfStartPlan(file: string, b: Backend, entry: Doc, dec: J): void {
+  const no = (why: string): never => die(1, `squad-state: self-start-plan: ${why}`);
+  if (!(b instanceof StoreBackend)) return no("it needs the loop's store (a loop root)");
+  if (typeof dec?.line !== "string" || typeof dec?.direction !== "string" || !dec?.plan) return die(2, "squad-state: self-start-plan: the decision JSON needs line, direction and plan");
+  if (!isPlanApproval(entry) || entry.suggestion !== "approved") return no("only a plan approval with the suggestion approved starts by itself");
+  const { store, project, topic } = b, plan = cliPlanPath(String(dec.plan)), asker = String(entry.asker);
+  if (!plan.endsWith("-plan.md")) return no("the plan's file name does not end in -plan.md");
+  let text = "";
+  try { text = readFileSync(plan, "utf8"); } catch { return no(`cannot read the plan '${dec.plan}'`); }
+  const thinker = ownThinker(callerMember(topic, b), b, asker), ticketFor = ticketProject(b, file, plan), service = bareTicketService(b, file, plan);
+  b.update((d) => {
+    if (!entry.doc_path || cliPlanPath(resolve(stateRoot(), String(entry.doc_path))) !== plan) return no("the question's plan file is not the plan to start");
+    const r = selfStartProblem(store, { project, squad: topic, plan, text, line: dec.line, direction: dec.direction }, d, thinker, now());
+    if ("why" in r) return no(r.why);
+    // The plan registers as it is: tried on a copy, the Lead registers it after the handoff.
+    const copy = structuredClone(d);
+    registerPlan(copy, text, plan, ticketFor, service, squadRepo(b, copy, file, plan));
+    questions.open(store, project, topic, { ...entry, self_start: r.started });
+    const row = questions.latest(store, project, topic, String(entry.id));
+    recordSelfStart(store, { project, squad: topic, question: String(entry.id), seq: Number(row!.seq), asker, plan: String(entry.doc_path), line: r.started.line, direction: dec.direction, direction_seq: r.seq }, now());
+    d.approved_plans = unique([...arr(d.approved_plans), plan]);
+    saveApprovedCopy(plan);
+  }, { id: String(entry.id), text: "approved", via: "self" });
+}
+
 // --- the command table -----------------------------------------------------------------------------
 function main(argv: string[]): void {
   if (argv.length < 2) usage();
@@ -909,6 +953,7 @@ function main(argv: string[]): void {
       let planText: string;
       const planPath = cliPlanPath(a[0]);
       refusePlanCopy("register-plan", planPath);
+      refuseStopped("register-plan", planPath, b);
       try { if (!statSync(planPath).isFile()) throw new Error(); planText = readFileSync(planPath, "utf8"); } catch { return die(1, `squad-state: register-plan: cannot read plan '${a[0]}'`); }
       let reopened: Reopen = { kind: "none" };
       const ticketFor = ticketProject(b, file, planPath);
@@ -1211,8 +1256,10 @@ function main(argv: string[]): void {
       // never re-builds an unapproved plan or re-asks for a nod already given.
       need(1);
       refusePlanCopy("approve-plan", cliPlanPath(a[0]));
+      refuseStopped("approve-plan", cliPlanPath(a[0]), b);
       return set((d) => {
         const p = cliPlanPath(a[0]);
+        if (b instanceof StoreBackend) endStop(b.store, b.project, b.topic, p, now());
         d.approved_plans = unique([...arr(d.approved_plans), p]);
         saveApprovedCopy(p);
         // U3: approving the plan again after a resume is its revalidation: its held units are marked,
@@ -1363,7 +1410,8 @@ function main(argv: string[]): void {
       return;
     }
     case "enqueue-question":
-    case "decide-question": {
+    case "decide-question":
+    case "self-start-plan": {
       need(4);
       if (a[2] !== "true" && a[2] !== "false") die(2, "squad-state: blocking must be true|false");
       // A bad choices/picker JSON fails as jq's --argjson did.
@@ -1392,6 +1440,7 @@ function main(argv: string[]): void {
           die(1, `squad-state: enqueue-question: the operator is away (AFK is on for ${b.project}): ask with ask-operator.sh and rate it (--afk-risk low|medium|high --risk-why "<why>", conventions/afk.md)`);
         return set((d) => { d.waiting_on_you = [...arr(d.waiting_on_you).filter((x) => x?.id !== id), entry]; });
       }
+      if (cmd === "self-start-plan") return selfStartPlan(file, b, entry, parse(a[13] || "{}"));
       // afk-decide: the asking is a row answered at once via afk, in the same write as its afk_decisions row, so no
       // reader ever sees it open. An open asking of the same id closes with it; the squad never waits on it.
       if (!(b instanceof StoreBackend)) die(1, "squad-state: decide-question: an AFK decision needs the loop's store (a loop root)");
@@ -1401,12 +1450,12 @@ function main(argv: string[]): void {
       // The store enforces the AFK rules itself (conventions/afk.md), whoever calls it: a spell is on, the caller is
       // this squad's Thinker deciding its own question, and a plan approval is only ever medium and `approved`.
       if (!afkSpell(b.store, b.project, now())) die(1, `squad-state: decide-question: AFK is off for ${b.project}; ask the operator`);
-      // By role, as refusePlanResolve: a scoped Thinker (thinker-<scope>) asking as `thinker` is still this squad's Thinker.
       const who = callerMember(b.topic, b);
-      if (!who || who.role !== "thinker" || who.squad !== b.topic || (who.project !== "" && who.project !== b.project) || asker.split("-")[0] !== "thinker")
+      if (!ownThinker(who, b, asker))
         die(1, `squad-state: decide-question: only the ${b.topic} Thinker decides its own question while AFK (you are ${who ? `the ${who.role} of ${who.squad}` : "unknown"}, the asker is ${asker})`);
       if (isPlanApproval(entry) && (dec.risk !== "medium" || sug !== "approved"))
         die(1, "squad-state: decide-question: a plan approval is decided only as medium with the suggestion approved");
+      if (isPlanApproval(entry) && dec.plan) refuseStopped(cmd, cliPlanPath(join(stateRoot(), String(dec.plan))), b);
       if (dec.asked && !isPlanApproval(entry)) die(1, "squad-state: decide-question: only a plan approval is marked as asked for by the operator");
       const { wt: card, left } = b.update((d) => {
         const gone = dropEntry(d, id);
@@ -1435,6 +1484,9 @@ function main(argv: string[]): void {
       // forged PR answer guard: `--via board` on the loop's PR question would look like the operator's answer
       // (fulfil/answer.ts acts on it), and only the board writes that: refused for every caller, a replayed child included.
       if (/^pr-\d+$/.test(id) && via === "board") die(1, `squad-state: resolve-question: '${id}' is the loop's PR question — only the board records the operator's answer to it, so --via board is refused.`);
+      // small-plans-start-themselves: a plan starts by itself on the operator's own board answer, so no role writes one.
+      const by = via === "board" ? callerMember(basename(file, ".json"), b) : null;
+      if (by && by.role !== "studio") die(1, `squad-state: resolve-question: --via board is the operator's own answer on the board, and you are the ${by.role} of ${by.squad}: close it with --via terminal.`);
       if (id.startsWith("plan-")) refusePlanResolve(file, id, b);
       refusePrResolve(file, id, b);
       // The last answer also ends waiting-on-you (set by ask-operator.sh).
@@ -1612,9 +1664,11 @@ function revokePlan(a: string[], b: Backend): void {
   const { store, project, topic } = st;
   store.event("plan_revoked", { project, squad: topic, payload: { plan: p, why, by, keep_started: keep, dropped, paused, moved: moved || null } });
   if (from!.role === "lead" && from!.squad === topic) return;
+  // A self-started plan needs the operator's approval (refuseStopped): the Lead's own approve-plan would be refused.
+  const ownStop = selfStartOf(store, project, topic, p) !== null;
   sendMessage(store, { to: { project, squad: topic, role: "lead", suffix: "" }, from: from!,
     subject: `Plan approval taken back: ${basename(p)}`,
-    body: [`${by} took back the approval of ${p}: ${why}`, ...lines, "approve-plan of it again releases the paused Builders; the ready units get new Builders."].join("\n"),
+    body: [`${by} took back the approval of ${p}: ${why}`, ...lines, ownStop ? "" : "approve-plan of it again releases the paused Builders; the ready units get new Builders."].filter(Boolean).join("\n"),
     key: `plan-revoked:${project}/${topic}:${p}:${at}` }, at);
 }
 

@@ -9,7 +9,7 @@
 // so the row outlives any one worker (a fresh Builder on the unit reads its predecessor's mail).
 import { createHash } from "node:crypto";
 import { now, type Row, type Store } from "../core/store.ts";
-import { caller, type Caller } from "../squad/exposed.ts";
+import { caller, toplevel, type Caller } from "../squad/exposed.ts";
 import { roleOf } from "../settings/skills.ts";
 import { redact } from "../core/redact.ts";
 import { parseMember, whoAmI } from "../core/whoami.ts";
@@ -72,6 +72,14 @@ export function senderAt(s: Store, top: string | null, env: Record<string, strin
   }
   const folder = top ?? tries[0] ?? process.cwd();
   return { project: roleOf(folder, projects)?.project ?? null, squad: null, role: "unknown", suffix: "", member: folder };
+}
+
+/** The squad role this process runs as, "" for the operator and the Studio. */
+export function squadRoleHere(s: Store): string {
+  const id = parseMember(whoAmI().member);
+  if (id) return id.squad === "_studio" || id.role === "studio" ? "" : whoAmI().member!;
+  const who = senderAt(s, toplevel());
+  return who.squad && who.role !== "studio" ? `${who.project}/${who.squad}/${who.role}` : "";
 }
 const wtDir = (wt: string) => (wt.includes("::") ? wt.slice(wt.indexOf("::") + 2) : wt);
 export const fromCaller = (c: Caller): Sender =>

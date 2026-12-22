@@ -19,11 +19,12 @@ import { join } from "node:path";
 import { limitValueProblem, SHIP_MODES } from "../../lib/operator.ts";
 import { backendChangeProblem } from "../../backend/backend-change.ts";
 import { confRows, confText } from "../db/import-config.ts";
-import { limitEnv } from "./limits.ts";
+import { limitEnv, limitFromEnv, SELF_START_SETTING } from "./limits.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { FOCUS_KEY, focusProblem, NO_FOCUS } from "../squad/focus.ts";
 import { retireLinearWatch } from "../squad/ticket-watch-config.ts";
 import { studioBackend } from "../squad/studio.ts";
+import { squadRoleHere } from "../messages/messages.ts";
 import { levelOf, PROJECT_PATTERN, ROLES, shippedRules, skillRuleProblem } from "./skills.ts";
 import { RETURNS } from "./roster.ts";
 import { dbPath, now as clock, openReadOnly, ROOT, stateRoot, type Store } from "../core/store.ts";
@@ -91,7 +92,7 @@ export function get(store: Store | null, project: string, file: string, key: str
       const h = hostLine(store?.db ?? null, SELF, key, limitEnv(key), join(conv(o), "limits.conf"));
       return { project, file: f, key, value: h.value, source: h.source, ...(h.source === "env" ? { env: h.env } : {}) };
     }
-    const env = limitEnv(key), ev = process.env[env];
+    const env = limitEnv(key), ev = limitFromEnv(key);
     if (ev) return { project, file: f, key, value: ev, source: "env", env };
   }
   const row = rowOf(store, project, f, key);
@@ -219,6 +220,9 @@ function history(store: Store, c: Change, actor: string, at: number): void {
 function write(store: Store, project: string, file: ImportFile, key: string, value: string | null, comment: string | null, actor: string, at: number): Change | null {
   const old = rowOf(store, project, file, key)?.value ?? null;
   if (old === value) return null;
+  // Every writer comes here. Whether plans start without the operator is theirs to say, as AFK is (ds afk).
+  const role = file === "limits.conf" && key === SELF_START_SETTING ? squadRoleHere(store) : "";
+  if (role) throw new SettingsError(`refused — ${role} is a squad role; only the operator or the Studio changes ${key}`);
   if (value === null) store.db.run("DELETE FROM config WHERE project = ? AND file = ? AND key = ?", [project, file, key]);
   else store.upsert("config", { project, file, key }, { value, comment, observed_at: at });
   const c: Change = { project, file, key, old, new: value };
@@ -411,7 +415,7 @@ export function writeExport(store: Store, project: string): string {
 // target as `set` would store it, and only the picked rows are written.
 
 // Keys that fit one project only: planned as `skip: project-specific`, unpicked, but can be picked.
-export const PROJECT_SPECIFIC_LIMITS = ["ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "watch_folders", "worktree_provider", "auto_merge", "expected_checks", "focus_squad", "review_risk_paths", "cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"] as const;
+export const PROJECT_SPECIFIC_LIMITS = ["ticket_url", "ticket_required", "tracker", "tracker_assignee", "ticket_watch", "ticket_watch_events", "plan_self_start", "watch_folders", "worktree_provider", "auto_merge", "expected_checks", "focus_squad", "review_risk_paths", "cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"] as const;
 // limits.conf keys the board never writes (a command the loop runs, absolute paths it clears; board-data's
 // FILE_ONLY_LIMITS): a board plan skips them as `shell only`, and only the shell imports them.
 export const SHELL_ONLY_LIMITS = ["cleanup_tmp_globs", "cleanup_trim_globs", "cleanup_on_close", "disk_watch_paths", "feedback_repo"] as const;

@@ -1,6 +1,6 @@
 // fulfil/merge-disarm.ts — kind `merge-disarm`: turn off GitHub auto-merge on a unit PR whose unit waits on a
 // person's approval (feedback-fixes-plan U1, squad/approval.ts), or whose branch has a run going the PR's checks do not
-// list (U2, observers/github.ts). The lifecycle reconciler emits one per PR head
+// list (U2, observers/github.ts), or whose plan started by itself and was stopped by the operator (squad/self-start.ts). The lifecycle reconciler emits one per PR head
 // while the observer still reads the PR armed (an auto-merge armed before the mark, or by hand), and another round
 // when GitHub still shows it armed after this one settled (after the third, one each merge_ready_nudge_min). `gh pr merge <n> -R <repo> --disable-auto` turns it off;
 // a refusal for GitHub's rate limit waits for the reset, any other refusal is recorded and left to the next round.
@@ -10,6 +10,7 @@ import type { Action } from "../core/plugins.ts";
 import { payloadOf } from "../core/kinds.ts";
 import { headOf } from "../squad/pr-ready.ts";
 import { approvalHolds } from "../squad/approval.ts";
+import { stopHolds } from "../squad/afk.ts";
 import { runHeld } from "../observers/github.ts";
 import { isRateLimit, resetWaitAt } from "../io/github-budget.ts";
 
@@ -21,7 +22,7 @@ const mergeDisarm: Fulfiller = {
   run: () => [],
 
   // The PR left the open state or moved past the head it was asked for, or a person approved that head meanwhile
-  // and no run on its branch holds it (feedback-fixes-plan U2).
+  // and neither a run on its branch (feedback-fixes-plan U2) nor a stopped plan holds it.
   stale(a: Action, x: Exec) {
     const p = payloadOf<"merge-disarm">(a);
     const row = x.store.get("observed_prs", { project: a.project, ref: p.ref });
@@ -29,7 +30,7 @@ const mergeDisarm: Fulfiller = {
     if (row?.state !== "OPEN" || (!!p.head && !!now && now !== p.head)) return true;
     let reasons: string[] = [];
     try { reasons = String(JSON.parse(String(row.reasons ?? '""'))).split(","); } catch { /* none */ }
-    return !approvalHolds(x.store, a.project, row, x.now, { topic: p.topic, slug: p.unit }).length && !runHeld(reasons).length;
+    return !approvalHolds(x.store, a.project, row, x.now, { topic: p.topic, slug: p.unit }).length && !runHeld(reasons).length && !stopHolds(x.store, a.project, p.topic, p.unit);
   },
 
   async exec(a: Action, x: Exec) {

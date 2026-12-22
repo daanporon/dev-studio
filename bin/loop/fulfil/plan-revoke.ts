@@ -7,9 +7,16 @@
 import { basename, join } from "node:path";
 import { failRequest, finishRequest, requestActions, type Exec, type Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
-import { spawn } from "../io/orca.ts";
+import { spawn, type Out } from "../io/orca.ts";
 import { ROOT } from "../core/store.ts";
 import { payloadOf } from "../core/kinds.ts";
+
+/** Takes a plan's approval back as the operator on the board; `plan` is the plan file's name in the squad's state folder. */
+export function revokePlan(root: string, project: string, squad: string, plan: string, why: string, keepStarted = false): Promise<Out> {
+  const dir = join(root, project, "squads");
+  return spawn([join(ROOT, "bin", "role", "squad-state.sh"), join(dir, `${squad}.json`), "revoke-plan", join(dir, plan), "--why", `${why} (board)`, ...(keepStarted ? ["--keep-started"] : [])],
+    { DS_STATE_ROOT: root, DS_WHO: "operator" }, 60_000);
+}
 
 const planRevoke: Fulfiller = {
   name: "plan-revoke",
@@ -22,9 +29,7 @@ const planRevoke: Fulfiller = {
     const why = String(p.why ?? "").trim();
     if (!project || !squad || !p.plan || !why) return { failed: "a plan revoke needs a project, a squad, a plan and a reason" };
     if (basename(p.plan) !== p.plan || !p.plan.endsWith("-plan.md")) return { failed: `${p.plan} is not a plan file of ${project}/${squad}` };
-    const dir = join(x.store.root, project, "squads");
-    const r = await spawn([join(ROOT, "bin", "role", "squad-state.sh"), join(dir, `${squad}.json`), "revoke-plan", join(dir, p.plan), "--why", `${why} (board)`, ...(p.keep_started ? ["--keep-started"] : [])],
-      { DS_STATE_ROOT: x.store.root, DS_WHO: "operator" }, 60_000);
+    const r = await revokePlan(x.store.root, project, squad, p.plan, why, !!p.keep_started);
     if (r.code !== 0) return { retry: `revoke-plan ${p.plan}: ${(r.err || r.out).trim().split("\n").pop()}` };
     const lines = r.out.trim().split("\n").filter(Boolean);
     finishRequest(x.store, a, { ok: true, plan: p.plan, lines }, x.now);

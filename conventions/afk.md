@@ -144,4 +144,6 @@ the decisions, not the switch, so it stays after AFK ends.
   each `merge held: <squad>/<unit> — waits on <id> …` line is a unit to leave alone until it is gone.
 - A merge GitHub had already armed before the decision is not taken back. A Change on work that already merged
   becomes a new change on top.
-- `lfg` squads decide for themselves: their merges are never held.
+- `lfg` squads decide for themselves: their merges are never held. One exception: a plan that started by itself and that
+  the operator stopped holds its units' merges in every autonomy, `lfg` included, until the operator approves it again on
+  the board or its units are cancelled (`docs/USAGE.md`, "Small plans that start by themselves"). `ds afk settled` does not end it.

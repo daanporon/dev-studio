@@ -18,7 +18,9 @@ import { json, now } from "../core/store.ts";
 // never the operator's own answer and never reopened (reopen() takes back only board and mcp: answers).
 export const VIAS = ["terminal", "picker", "board", "reality", "afk"] as const;
 // hermes-dev-studio-mcp U1 (KTD2): an MCP client answers as `mcp:<client>`, the operator relaying their own words.
-export type Via = (typeof VIAS)[number] | `mcp:${string}`;
+// `self` is a small plan that started by itself (squad/self-start.ts). It is no VIAS word, so resolve-question refuses it:
+// only the store writes it, with the decision row.
+export type Via = (typeof VIAS)[number] | "self" | `mcp:${string}`;
 // The operator answered it from a front (the board, or an MCP client): the loop delivers it, holds the unit
 // meanwhile and reopens it when delivery fails. OPERATOR_VIA_SQL is the same test on `q.answered_via`.
 export const operatorVia = (v: unknown): boolean => v === "board" || (typeof v === "string" && v.startsWith("mcp:"));
