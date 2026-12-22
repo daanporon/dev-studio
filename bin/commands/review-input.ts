@@ -18,6 +18,7 @@ import { mask, tokens } from "./briefing-input.ts";
 import { isPlanApproval } from "../board/needs-rules.ts";
 import { targetRef } from "../loop/io/tidy.ts";
 import { spawn } from "../loop/io/orca.ts";
+import { renderFound, reviewsFound, type ReviewsFound } from "../loop/squad/review-found.ts";
 import { auditFacts, auditLines, type AuditFacts } from "../loop/squad/audit-record.ts";
 import { renderSpend, renderSteering, spend, steering, type Spend, type Steering } from "../loop/squad/review-steering.ts";
 
@@ -49,7 +50,9 @@ type Dear = { project: string; squad: string; unit: string; tier: string | null;
 // afk-decide: what Thinkers decided while the operator was away, per risk level, and the operator's verdicts so far.
 type AfkCount = { decided: number; kept: number; changed: number };
 type Asked = { project: string; asked: number; plan_approvals: number; blocking_answered: number; median_blocking_answer_s: number | null;
-  afk?: { low?: AfkCount; medium?: AfkCount } };
+  afk?: { low?: AfkCount; medium?: AfkCount };
+  // Small plans that started by themselves (answered via `self`): never the operator's own answer, so not in `asked`.
+  self?: number };
 type Debrief = { project: string; squad: string; at: number; learned: string[]; still_open: string[] };
 type Line = { journal: string; at: number; kind: string; text: string };
 type Previous = {
@@ -77,6 +80,8 @@ export type Facts = Window & {
   debriefs: Section<Debrief>;
   journals: Section<Line>;
   previous: Previous | null;
+  // This label's own project in both scopes: another project's findings stay in its own round.
+  reviews: ReviewsFound | null;
   fixes?: Fixes;
   // The project `dev_studio_review` names, whatever its scope.
   tokens?: Spend;
@@ -224,12 +229,14 @@ export function collect(s: Store, w: Window): Facts {
   const entryOf = (r: Row): any => { try { return JSON.parse(String(r.doc)); } catch { return null; } };
   const asked: Asked[] = [];
   // A Thinker's AFK decision was never asked of the operator: it counts under `afk`, not as asked.
-  const rows = scoped(q("SELECT * FROM questions WHERE asked_at >= ? AND asked_at <= ?", since, until)).filter((r) => r.answered_via !== "afk");
+  const inWindow = scoped(q("SELECT * FROM questions WHERE asked_at >= ? AND asked_at <= ?", since, until));
+  const rows = inWindow.filter((r) => r.answered_via !== "afk" && r.answered_via !== "self");
   const decisions = scoped(q("SELECT project, risk, verdict FROM afk_decisions WHERE decided_at >= ? AND decided_at <= ?", since, until));
   for (const project of projects) {
     const of = rows.filter((r) => r.project === project);
     const ours = decisions.filter((d) => d.project === project);
-    if (!of.length && !ours.length) continue;
+    const self = inWindow.filter((r) => r.project === project && r.answered_via === "self").length;
+    if (!of.length && !ours.length && !self) continue;
     let afk: Asked["afk"];
     for (const risk of ["low", "medium"] as const) {
       const at = ours.filter((d) => d.risk === risk);
@@ -237,7 +244,7 @@ export function collect(s: Store, w: Window): Facts {
     }
     const waits = of.filter((r) => r.blocking && r.status === "answered" && r.answered_at && Number(r.answered_at) <= until && !MACHINE_CLOSED.has(String(r.answered_via ?? "")))
       .map((r) => Number(r.answered_at) - Number(r.asked_at));
-    asked.push({ project, asked: of.length, plan_approvals: of.filter((r) => isPlanApproval(entryOf(r))).length, blocking_answered: waits.length, median_blocking_answer_s: median(waits), ...(afk ? { afk } : {}) });
+    asked.push({ project, asked: of.length, plan_approvals: of.filter((r) => isPlanApproval(entryOf(r))).length, blocking_answered: waits.length, median_blocking_answer_s: median(waits), ...(afk ? { afk } : {}), ...(self ? { self } : {}) });
   }
   asked.sort((a, b) => b.asked - a.asked);
 
@@ -278,6 +285,7 @@ export function collect(s: Store, w: Window): Facts {
     debriefs: section(debriefs, CAP.debriefs),
     journals: section(journal, CAP.journal),
     previous: previousOf(s, w, planned),
+    reviews: reviewsFound(s, label, since, until),
   };
   if (facts.checks_dev_studio) {
     const every = q("SELECT label FROM projects ORDER BY label").map((r) => String(r.label));
@@ -417,7 +425,7 @@ export function render(f: Facts): string[] {
   const afkPart = (afk: Asked["afk"]): string => (["low", "medium"] as const).filter((r) => afk?.[r])
     .map((r) => `; AFK ${r}: ${afk![r]!.decided} decided, ${afk![r]!.kept} kept, ${afk![r]!.changed} changed`).join("");
   part("Operator questions by project", f.questions,
-    (a) => `- ${a.project}: ${a.asked} asked, ${a.plan_approvals} plan approvals, median blocking answer ${a.median_blocking_answer_s === null ? "unknown" : hours(a.median_blocking_answer_s)} (${a.blocking_answered} answered)${afkPart(a.afk)}`);
+    (a) => `- ${a.project}: ${a.asked} asked, ${a.plan_approvals} plan approvals, median blocking answer ${a.median_blocking_answer_s === null ? "unknown" : hours(a.median_blocking_answer_s)} (${a.blocking_answered} answered)${afkPart(a.afk)}${a.self ? `; ${a.self} started by itself (answered via self, not by the operator)` : ""}`);
   part("Debriefs written in the window", f.debriefs, (d) => [`- ${d.project}/${d.squad} (${day(d.at)})`,
     "  Learned:", ...(d.learned.length ? d.learned : ["(no such part)"]).map((l) => `  > ${l}`),
     "  Still open:", ...(d.still_open.length ? d.still_open : ["(no such part)"]).map((l) => `  > ${l}`)]);
@@ -431,6 +439,7 @@ export function render(f: Facts): string[] {
       L.push(...(x.files.items.length ? x.files.items.map((i) => `- ${i.file}: ${i.fixes}`) : ["- none"]), "");
     }
   }
+  L.push(...renderFound(f.reviews));
   L.push("## Previous round");
   if (!f.previous) L.push("- none", "");
   else {
