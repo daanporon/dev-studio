@@ -1448,7 +1448,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       return r.fulfill({ json: { asked, older: null } });
     });
     await reload(p);
-    if (!(await click(p, "button.studio-bot"))) { console.log("  studio-bubble-short: no robot"); return false; }
+    if (!(await click(p, "button.studio-bot"))) throw new Error("no robot");
     await p.locator("[data-studio-history]").waitFor({ timeout: 5000 }).catch(() => {});
     const size = p.viewportSize()!;
     await p.screenshot({ path: join(OUT, `studio-bubble-short-${size.width}x${size.height}.png`) });

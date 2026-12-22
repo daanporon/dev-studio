@@ -1176,7 +1176,7 @@ html:has(#settings){scrollbar-gutter:auto} /* the page reaches the window's edge
   .studio-say{right:calc(78px + env(safe-area-inset-right,0px));bottom:calc(30px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 92px)}
 }
 /* A short page (Android's keyboard shrinks it: resizes-content): the ask bubble covers the robot, so Ask stays on screen. */
-@media (max-height:480px){.studio-bub:not(.answer){bottom:calc(8px + env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 16px)}}
+@media (max-height:480px){.studio-bub:not(.answer){bottom:calc(8px + env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 16px - env(safe-area-inset-bottom,0px))}}
 .studio-bot.hop>.robot{animation:rb-hop .5s ease-out}
 @media (prefers-reduced-motion:reduce){.studio-bot{transition:none}.studio-bot.hop>.robot{animation:none}}
 .studio-start .glyph{margin-right:4px}
