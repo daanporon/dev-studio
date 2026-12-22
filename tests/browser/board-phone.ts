@@ -1427,8 +1427,8 @@ const KB_MEASURE = `((field) => {
 })`;
 const SIZES = [{ w: 375, h: 812, phone: true }, { w: 414, h: 896, phone: true }, { w: 1280, h: 800, phone: false }];
 const report: any = {}; const breaks: string[] = [];
-// `before` sets up routes between the standard ones and the load; `tag` names the files of a view that did not open.
-const shoot = async (size: any, v: View, base: boolean, before?: (p: any) => Promise<void>, tag = `${size.w}-${v.name}${base ? "-base" : ""}`) => {
+// `before` sets up routes between the standard ones and the load.
+const shoot = async (size: any, v: View, base: boolean, before?: (p: any) => Promise<void>) => {
   const ctx = await openContext(browser, { viewport: { width: size.w, height: size.h }, deviceScaleFactor: 2, isMobile: size.phone, hasTouch: size.phone });
   if (v.kind === "keyboard") await ctx.addInitScript(KB_STUB);
   const p = await ctx.newPage();
@@ -1439,7 +1439,7 @@ const shoot = async (size: any, v: View, base: boolean, before?: (p: any) => Pro
   if (before) await before(p);
   // Why the view did not open: the load's or the opener's own error (a strict view or not, that breaks), else what it waited for.
   const shut = async (error?: any) => {
-    const waited = await failed(p, join(OUT, `${tag}-failed`));
+    const waited = await failed(p, join(OUT, `${size.w}-${v.name}${base ? "-base" : ""}-failed`));
     await close(ctx);
     return { opened: false, m: null, why: error ? String(error.message ?? error).split("\n")[0] : waited, threw: !!error };
   };
@@ -2287,7 +2287,7 @@ if (mine("375/first-read-fails")) {
 if (mine("375/no-data")) {
   const key = "375/no-data", file = join(OUT, "375-no-data-failed");
   for (const ext of ["png", "txt"]) rmSync(`${file}.${ext}`, { force: true });
-  const r = await shoot(SIZES[0], { name: "no-data", strict: true, open: async () => true }, false, (p) => p.route("**/board.json*", (x: any) => x.abort()), "375-no-data");
+  const r = await shoot(SIZES[0], { name: "no-data", strict: true, open: async () => true }, false, (p) => p.route("**/board.json*", (x: any) => x.abort()));
   if (r.opened || !String(r.why).includes("the board's data")) breaks.push(`${key}: opened=${r.opened} why=${r.why}`);
   else if (!existsSync(`${file}.png`) || !existsSync(`${file}.txt`) || !readFileSync(`${file}.txt`, "utf8").includes("board.json failed")) breaks.push(`${key}: no screenshot and page text of the view that did not open`);
   else console.log(`ok   ${key}: did not open (${r.why.split(" at ")[0]}), screenshot and text saved`);

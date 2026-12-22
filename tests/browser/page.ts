@@ -8,14 +8,14 @@ import { writeFileSync } from "node:fs";
 
 export type Ready = { what: string; js: string };
 // board.html draws only its header, saying "loading…" or "board.json failed: …", until board.json has been read.
-export const BOARD: Ready = { what: "the board's data", js: `(() => { const r = document.getElementById("root"); if (!r || !r.firstElementChild) return false;
+const BOARD: Ready = { what: "the board's data", js: `(() => { const r = document.getElementById("root"); if (!r || !r.firstElementChild) return false;
   const m = r.querySelector(":scope > .wrap > .hdr:only-child > .meta"); return !(m && /^(loading…|board\\.json failed)/.test(m.textContent)); })()` };
 
 const LOAD_MS = 15000, CLICK_MS = 5000;
 const waited = new WeakMap<object, string>();   // page -> the last thing it waited for and did not get
 
 // --list runs without a browser.
-export const noBrowser = { newContext() { throw new Error("--list reached the browser: a check does not ask mine() first"); }, async close() {} };
+export const noBrowser = { newContext() { throw new Error("--list reached the browser: a check does not ask mine() first"); } };
 export const openContext = (browser: any, options: any): Promise<any> => browser.newContext(options);
 
 const drawn = async (p: any, ready: Ready) => {
