@@ -827,6 +827,19 @@ const loginKeys: Open = async (p, base) => {
   if (posts.join() !== "account-add" || !(await shown(p, ".login-dlg .login-body"))) throw new Error(`login keys: Enter reached something behind (${posts.join()})`);
   return true;
 };
+// Copy link over plain http uses a hidden text box, which the popup's hold on the focus must leave in focus.
+const loginCopy: Open = async (p, base) => {
+  if (!(await loginPopup("waiting_login")(p, base))) return false;
+  if (base) return true;
+  await p.evaluate(() => {
+    Object.defineProperty(window, "isSecureContext", { value: false, configurable: true });
+    document.execCommand = () => { (window as any).__copied = String(window.getSelection()) || (document.activeElement as HTMLTextAreaElement).value; return true; };
+  });
+  await p.getByRole("button", { name: "Copy link" }).click();
+  const got = await p.evaluate(() => ({ copied: (window as any).__copied, focus: document.activeElement!.textContent }));
+  if (got.copied !== "https://example.test/login" || got.focus !== "Copy link") throw new Error(`login copy: ${JSON.stringify(got)}`);
+  return true;
+};
 const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; chat?: string; paste?: boolean; open: Open }[] = [
   { name: "question", strict: true, open: (p) => click(p, ".qrow, .qnote") },
   { name: "chat", strict: true, open: async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) },
@@ -1273,6 +1286,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "login-done", strict: true, open: loginPopup("done") },
   { name: "login-ended-card", strict: true, open: loginCardWindow },
   { name: "login-keys", strict: true, open: loginKeys },
+  { name: "login-copy", strict: true, open: loginCopy },
   // The "While you were away" list: the fixture has no spell, so board.json gets one here.
   { name: "away", strict: true, open: async (p) => {
     await p.route("**/board.json*", async (route) => {
