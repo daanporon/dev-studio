@@ -314,6 +314,17 @@ describe("Elsewhere and try it", () => {
   }
   const block = (md: string) => { const i = md.indexOf(hdr), j = md.indexOf("\n## 4.", i); return md.slice(i, j).trimEnd().split("\n"); };
 
+  test("watch_folders set points to ds watched for the same day; off prints what it printed before", () => {
+    const off = world(() => {});
+    const on = world((s) => insert(s, "config", { project: ELS, file: "limits.conf", key: "watch_folders", value: "contracts", observed_at: T }));
+    try {
+      const line = `Watched folders are on: also run \`bin/ds watched ${ELS} --date 2026-11-10\` and add the "Watched folders" part (studio/studio.md).`;
+      expect(on.md().split("\n")).toContain(line);
+      expect(on.md().replace(`${line}\n\n`, "")).toBe(off.md());
+      expect(off.md()).not.toContain("ds watched");
+    } finally { rmSync(off.d, { recursive: true, force: true }); rmSync(on.d, { recursive: true, force: true }); }
+  });
+
   test("a merge that is also a unit PR shows only in section 3; groups, people, days, link and the day before", () => {
     const w = world((s, add) => {
       insert(s, "squads", { project: ELS, topic: "sq", status: "running", doc: {}, observed_at: T, updated_at: T });
