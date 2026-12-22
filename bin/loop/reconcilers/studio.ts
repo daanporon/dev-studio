@@ -68,7 +68,7 @@ export function adoptCard(ctx: TickCtx): Action[] {
     : `No ${v.agent} terminal outside a ds-loop pane in the Studio worktree${v.terms.length ? ` (terminals: ${v.terms.map(name).join(", ")})` : " (no terminals)"} — the loop has no Studio terminal to track; ${start ? "Start Studio has the loop start one there" : "start the Studio there"}`;
   return alertAction(store, { project, squad: null, key: KEY, episode, title: "Studio terminal not adopted", text,
     option: start ? "" : "done — one Studio terminal runs", why: "the loop only tracks the one Studio terminal it can tell apart",
-    ...(start ? { card: "studio_start", fields: { start: true, wt: v.wt, options: [START_STUDIO, START_LATER] } } : {}) });
+    card: "studio_adopt", ...(start ? { card: "studio_start", fields: { start: true, wt: v.wt, options: [START_STUDIO, START_LATER] } } : {}) });
 }
 
 // post-reboot-system-check U3: a project whose Studio is not running gets one "Studio not running" card (START_CARD)

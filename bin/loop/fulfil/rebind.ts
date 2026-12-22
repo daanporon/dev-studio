@@ -232,7 +232,7 @@ async function giveup(a: Action, x: Exec, p: P & { wt: string }): Promise<Result
   const squad = a.squad ?? "", tasks = (p.tasks ?? []).join(", ") || "none";
   const o = await alert(x.store, a.project, redoSubject(p.wt), CARD,
     `${p.wt} (${squad}) is up on ${p.handle ?? "its terminal"} but not in its Run: the loop rebound it ${p.count ?? "several"} times and none took. Failed rebind tasks: ${tasks}. Orca's status for the last one: ${p.status ?? "unknown"}. The loop stops rebinding it until it is live again or restarted.`,
-    { title: `Rebind failed: ${squad}`, fields: { kind: "rebind_failed", wt: p.wt, handle: p.handle } });
+    { title: `Rebind failed: ${squad}`, fields: { kind: "rebind_failed", squad, wt: p.wt, handle: p.handle } });
   if (o.code !== 0) return { retry: errOf(o, "alerts.sh") };
   x.store.event("member_rebind_gave_up", { project: a.project, squad, member: p.wt, payload: { wt: p.wt, tasks: p.tasks, status: p.status } });
   return { done: true };
@@ -245,7 +245,7 @@ async function settleGiveup(a: Action, x: Exec, p: P & { wt: string }): Promise<
   const squad = a.squad ?? "";
   const o = await alert(x.store, a.project, settleSubject(p.wt), `settle|${p.settle ?? "?"}`,
     `${p.wt} (${squad}) is bound on ${p.handle ?? "its terminal"} but the loop could not settle the rebind dispatch ${p.settle ?? "there"}: Run mail to it may be filed under its run instead of delivered. The loop tries no further settles for it; settle it by hand (dispatch-abandon) or restart the member.`,
-    { title: `Settle failed: ${squad}`, fields: { kind: "rebind_settle_failed", wt: p.wt, handle: p.handle, dispatch: p.settle } });
+    { title: `Settle failed: ${squad}`, fields: { kind: "rebind_settle_failed", squad, wt: p.wt, handle: p.handle, dispatch: p.settle } });
   if (o.code !== 0) return { retry: errOf(o, "alerts.sh") };
   x.store.event("member_rebind_settle_gave_up", { project: a.project, squad, member: p.wt, payload: { wt: p.wt, handle: p.handle, dispatch: p.settle } });
   return { done: true };

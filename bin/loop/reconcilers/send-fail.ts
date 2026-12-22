@@ -12,7 +12,7 @@ export function sendFail(ctx: TickCtx): Action[] {
   for (const r of rows) {
     const member = String(r.subject).slice(`send-fail:${project}/`.length), err = String(r.state ?? "").trim() || "send failed";
     const episode = `send-fail|${member}|${r.started_at}`;
-    out.push(...alertAction(store, { project, squad: null, key: `send-fail.${member}`, episode, idEpisode: episode,
+    out.push(...alertAction(store, { project, squad: null, key: `send-fail.${member}`, episode, idEpisode: episode, card: "send_failed",
       title: `Can't type into ${member}: ${err}`,
       text: `The last ${r.count} sends of a chat or message into ${member}'s terminal failed (${err}). The loop keeps retrying; the card clears on the next send that works.`,
       option: "ok — I'm looking", why: `${r.count} failed sends in a row (limit ${SEND_FAIL_CARD})` }));

@@ -48,7 +48,7 @@ const request: Fulfiller = {
     const what = restart ? `${p.who ?? "?"}${p.topic ? ` of ${p.topic}` : ""} (${p.cause ?? "?"} since ${hhmm(Number(p.since ?? x.now))})` : p.what ?? "?";
     if (p.target === "_operator") {
       const text = `${what} — nobody above it can restart it${restart ? "" : `; run: ${p.command ?? ""}`}`;
-      const o = await alert(x.store, a.project, p.key, a.episode, text, { option: "look at it, then restart it by hand (restart-role.sh)" });
+      const o = await alert(x.store, a.project, p.key, a.episode, text, { option: "look at it, then restart it by hand (restart-role.sh)", fields: { kind: "restart_by_hand" } });
       return o.code === 0 ? { done: true, result: "alert" } : { retry: (o.err || o.out).trim() };
     }
     const dir = join(x.store.root, a.project, "requests", p.target), file = join(dir, `${p.key}-${x.now}.txt`);
