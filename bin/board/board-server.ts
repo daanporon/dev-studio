@@ -44,6 +44,7 @@
 //   GET /healthz               {ok, pid, port}: the loop's ping (the loop runs this server, U16)
 //   GET /terminal, /terminal.js, /terminal.css, /terminal-handoff.js, /api/terminal/status, /api/terminal/ws   the web terminal (terminal.ts;
 //                              web_terminal, a [host] key the board may turn off and only a shell turns on)
+//   GET /api/unit-pictures?project=&topic=&unit=   the pictures a unit's Builder attached
 //   GET /page/<label>/pages/<topic>/<path>   one saved copy of a review page (sandboxed, read-only; saved-pages.ts)
 //   GET /review/<key>          one Lavish session's page in a plain view: its name and "review running" or
 //                              "review ended" over an iframe of GET /review/<key>/file/<path>, which serves the
@@ -166,6 +167,7 @@ import { nameProblem } from "../lib/account-folder.ts";
 import { dropLoginCode, loginCodeProblem } from "../lib/account-login-code.ts";
 import { lavishUp } from "../loop/io/lavish-up.ts";
 import { servePage, serveReview } from "./saved-pages.ts";
+import { listPictures } from "../lib/unit-pictures.ts";
 import { openRename, renameRefusal, squadName } from "../loop/squad/display-name.ts";
 import { MAX_BODY, NAME, isAskSquad, OperatorRefusal, answerCore, answerFields, askCore, askFields, seenCore, seenFields, clearCore, clearFields, chatCore, chatFields, chatTarget as coreChatTarget, noMember, oneLine, reviewCore, reviewFields, startCore, startFields, type ChatTarget } from "./operator-writes.ts";
 import { dbPath, now, open, openReadOnly, stateRoot, type Row, type Store } from "../loop/core/store.ts";
@@ -1785,6 +1787,16 @@ const waitPage = (why: string) => new Response(`<!doctype html><meta charset="ut
 <title>Starting Lavish</title><body style="font:15px system-ui;margin:2em">Lavish is starting (${why}); this page reloads until it is up.</body>`,
   { status: 202, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 
+// GET /api/unit-pictures?project=&topic=&unit= -> {pictures: [{name, url}]}: what the unit's Builder attached
+// (bin/lib/unit-pictures.ts); each url is a `/page/` path, so its path rules hold for the bytes.
+function unitPicturesGet(url: URL) {
+  const q = url.searchParams, project = q.get("project") ?? "", topic = q.get("topic") ?? "", unit = q.get("unit") ?? "";
+  if (!NAME.test(project) || !SQUAD.test(topic) || !NAME.test(unit)) return json(400, { error: "need project, topic and unit" });
+  if ((scope.project && scope.project !== project) || (scope.topic && scope.topic !== topic)) return json(403, { error: "target is outside this board's scope" });
+  const base = ["page", project, "pages", topic, "pictures", unit].map(encodeURIComponent).join("/");
+  return json(200, { pictures: listPictures(stateRoot(), project, topic, unit).map((name) => ({ name, url: `${base}/${encodeURIComponent(name)}` })) });
+}
+
 // GET /page/<label>/pages/<topic>/<path> -> one saved copy of a review page (or a css, js, image or font file it
 // links, by extension) from `<state root>/<label>/pages/<topic>/`, read-only (bin/board/saved-pages.ts). Served
 // under that path so a page's relative links resolve; its scripts run in an opaque origin (CSP sandbox), so they
@@ -1999,6 +2011,7 @@ async function get(req: Request, url: URL, server: Server<any>) {
   if (path === "/api/chat") return chatGet(url);
   if (path === "/api/feedback") return feedbackGet();
   if (path === "/api/chat-file") return chatFileGet(url);
+  if (path === "/api/unit-pictures") return unitPicturesGet(url);
   if (path === "/api/messages") return messagesGet(url);
   if (path === "/api/team") return teamGet(url);
   if (path === "/api/questions") return questionsGet(url);

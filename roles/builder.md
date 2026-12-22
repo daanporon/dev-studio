@@ -90,6 +90,13 @@ never a plan unit number.
   `expect(el).toBeNull()`). When such a check fails, the test runner prints the whole page object: the
   same failing check took 70 MB on a count and over 4 GB on an element, enough to run the host out of
   memory. A proof test fails on purpose, so this is where it happens.
+- **A unit that changes a screen: attach pictures of it.** With pictures you already made (a
+  screenshot from your check), run once `~/.dev-studio/bin/role/unit-picture.sh <state> <unit>
+  <file>...` in your worktree: 1 to 6 png, jpg or webp files of at most 2 MB each, inside the
+  worktree. Each call replaces the unit's earlier set, so pass the whole current set, and again after a
+  later change to that screen. Show made-up data only, and never commit the files: delete them from
+  the worktree once the call is done (an untracked file blocks the review receipt). A unit with no
+  visible change needs none; a refused call (a side host) blocks nothing.
 - **Update the docs before the PR.** When your change alters what a user sees or does (a
   command, a flag, a page, a setting, a default, a flow), update the project's docs that
   describe it in the same PR. When no doc applies, write
