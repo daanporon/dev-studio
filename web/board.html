@@ -10114,7 +10114,7 @@ function App() {
     ${data.live_waiting.length > 0 && html`<div class="live-list">Waiting for input, not yet enqueued (poke the Lead): ${data.live_waiting.join(", ")}</div>`}
 
     ${sky && html`<${SkyLine} hour=${new Date().getHours()} />`}
-    ${(needsShown.length + awayRows.length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>${needsShown.length + awayRows.length > 0 ? "blocking first, then oldest" + (needsShown.some((n) => n.proposal || (n.choices || []).length || (n.squad !== "_studio" && n.kind !== "done" && n.kind !== "held")) ? " — click one to answer" : "") : "nothing needs you"}</small></h2>`}
+    ${(needsShown.length + awayRows.length > 0) && html`<h2 id="needs" style=${{ marginTop: 0 }}>Needs you<small>blocking first, then oldest${needsShown.some((n) => n.proposal || (n.choices || []).length || (n.squad !== "_studio" && n.kind !== "done" && n.kind !== "held")) ? " — click one to answer" : ""}</small></h2>`}
     ${needsShown.length + awayRows.length > 0 && html`<div class="qlist">${awayRows.map((a) => html`<div key=${"away/" + a.project} class="qnote aw-row" onClick=${() => setAwayAt(a.project)}>
         <div class="l1"><span class="sq">${a.project}</span><span class="sp"></span><button class="btn sm" onClick=${(e) => { e.stopPropagation(); setAwayAt(a.project); }}>Open</button></div>
         <div class="l2">While you were away</div>

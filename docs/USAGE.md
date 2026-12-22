@@ -858,8 +858,8 @@ it moves to **Needs you**. It moves after `lead_card_needs_h` hours (12; `0` = a
 raised, and then says how long its Lead has had it. A refusal of the squad's request or a stopped review waits
 `refusal_needs_min` (4 hours) instead. While the squad is suspended or on hold the card stays on the row. A card whose
 squad has no row on the board is under **Needs you** at once. On the row a card does not end by age; once under
-**Needs you** it ends a day after it moved if nothing raised it again (a failed rebind and others that last until
-fixed stay).
+**Needs you** it ends a day after it moved if nothing raised it again (cards that last until fixed, such as a
+stopped board or a settings file problem, stay).
 
 **WORK ITEMS (the plan on the board).** Under each squad the board lists the plan's
 units from the squad state's `units[]`, each with a live status: `✓ done`,

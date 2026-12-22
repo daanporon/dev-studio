@@ -853,7 +853,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     await p.route("**/board.json*", async (r: any) => {
       const res = await r.fetch(), j = await res.json();
       const q = (j.squads || [])[0];
-      const card = (id: string, extra: object) => ({ id, project: q.label, squad: "_studio", label: q.label, title: "Red PR #123 on a-long-unit-name-that-must-wrap-on-a-phone", text: "The check tests failed again after the last push: https://github.com/o/r/pull/123/checks/a-very-long-check-name-without-any-space", why: null, age_min: 660, left_min: 60, pr: "123", repo_slug: "o/r", act: null, ...extra });
+      const card = (id: string, extra: object) => ({ id, project: q.label, squad: "_studio", label: q.label, title: "Red PR #123 on a-long-unit-name-that-must-wrap-on-a-phone", text: "The check tests failed again after the last push: https://github.com/o/r/pull/123/checks/a-very-long-check-name-without-any-space", why: null, age_min: 660, left_min: 60, pr: { num: "123", url: "https://github.com/o/r/pull/123" }, repo_slug: "o/r", act: null, ...extra });
       if (q) q.cards = [card("sc-1", {}), card("sc-2", { left_min: null, age_min: 3000 })];
       await r.fulfill({ response: res, json: j });
     });
