@@ -12,6 +12,9 @@ import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 const ENV_NAMES: Record<string, string> = { context_warn: "DS_RESUME_MAX_CTX", limit_pct: "DS_SWEEP_LIMIT_PCT",
   pick_session_max: "DS_PICK_SESSION_MAX", pick_weekly_max: "DS_PICK_WEEKLY_MAX", unit_token_x: "DS_UNIT_TOKEN_X",
   auto_merge: "DS_LOOP_AUTO_MERGE" };
+/** Whether a small plan may start by itself (squad/self-start.ts); settings.ts lets no squad role change it. */
+export const SELF_START_SETTING = "plan_self_start";
+
 export function limitEnv(key: string): string { return ENV_NAMES[key] ?? `DS_LIMIT_${key.toUpperCase()}`; }
 
 // The whole value of a key (KTD11): same env, project and default order as `limit()`, but not cut at

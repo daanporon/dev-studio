@@ -3,10 +3,12 @@
 // operator approves it again or its units are cancelled. Real scripts, fulfillers and ticks over a made-up squad; no network.
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import type { Exec } from "../../bin/loop/core/actuator.ts";
 import disarm from "../../bin/loop/fulfil/merge-disarm.ts";
+import { callTool } from "../../bin/mcp/tools.ts";
 import { afkSeen, heldUnits } from "../../bin/loop/squad/afk.ts";
-import { LINE, planText, selfStartRig, T, UNITS, type PlanParts, type Rig } from "./self-start-fixture.ts";
+import { LINE, planText, ROOT, selfStartRig, T, UNITS, type PlanParts, type Rig } from "./self-start-fixture.ts";
 
 const rigs: Rig[] = [];
 afterEach(() => { for (const r of rigs.splice(0)) { r.s.close(); rmSync(r.root, { recursive: true, force: true }); } });
@@ -268,4 +270,164 @@ test("Seen on the AFK list never hides a stopped plan", async () => {
   expect(f.decisions()[0]!.seen_at).toBeNull();
   await f.tick(T + 210);
   expect(f.cards().map((c) => c.kind)).toEqual(["plan_stopped"]);
+});
+
+const board = (f: Rig, at: number, answer = "approved", via = "board") => {
+  f.approval([], { at });
+  f.s.db.run("UPDATE questions SET status = 'answered', answer = ?, answered_via = ?, answered_at = ? WHERE id = 'plan-note' AND status = 'open'", [answer, via, at]);
+};
+test("a self-started plan whose approval was taken back on the board waits for the operator, edited or not", async () => {
+  for (const edited of [false, true]) {
+    const f = await started();
+    f.s.request("plan-revoke", { plan: basename(f.plan), why: "wait" }, { project: "shop", squad: "feat", by: "board" });
+    await f.tick(T + 100);
+    expect(f.approved()).toEqual([]);
+    if (edited) writeFileSync(f.plan, planText({ units: FOUR }));
+    for (const member of ["lead", "thinker"]) {
+      const r = f.ss(["approve-plan", f.plan], member, T + 200);
+      expect(r.err).toContain("its approval was taken back");
+      expect(r.code).toBe(1);
+    }
+    expect(f.approved()).toEqual([]);
+    board(f, T + 300);
+    expect(f.ss(["approve-plan", f.plan], "thinker", T + 301).code).toBe(0);
+    expect(f.approved()).toEqual([f.plan]);
+  }
+});
+
+test("only the operator's own \"approved\" releases a stopped plan", async () => {
+  const f = await started();
+  await stopped(f);
+  let at = T + 200;
+  for (const [answer, via] of [["changes", "board"], ["approved", "terminal"], ["approved", "afk"], ["approved", "self"]] as const) {
+    board(f, at += 10, answer, via);
+    const r = f.ss(["approve-plan", f.plan], "thinker", at + 1);
+    expect(r.err).toContain("the operator stopped this plan");
+    expect(r.code).toBe(1);
+  }
+  expect(f.decisions()[0]!.settled_at).toBeNull();
+});
+
+test("while AFK is on a Thinker cannot decide a stopped plan's approval itself", async () => {
+  const f = await started();
+  await stopped(f);
+  expect(f.approval([], { at: T + 200 }).code).toBe(0);
+  expect(f.ds(["afk", "shop", "on"]).code).toBe(0);
+  const r = f.approval(["--afk-risk", "medium", "--risk-why", "one page"], { at: T + 300 });
+  expect(r.code).not.toBe(0);
+  expect(r.err).toContain("the operator stopped this plan");
+  expect(f.approved()).toEqual([]);
+});
+
+test("an edited self-started plan does not register past the size limits", () => {
+  const f = rig();
+  f.pick("q-dir");
+  expect(f.start().code).toBe(0);
+  writeFileSync(f.plan, planText({ units: FOUR }));
+  const r = f.register();
+  expect(r.err).toContain("its file changed since");
+  expect(r.code).toBe(1);
+  expect(f.slugs()).toEqual([]);
+});
+
+test("the plan that starts is the one the question links", () => {
+  const f = rig();
+  f.pick("q-dir");
+  const other = f.plan.replace("feat-note", "feat-other");
+  writeFileSync(other, planText());
+  const r = f.ss(["self-start-plan", "plan-note", "thinker", "true", "Approve?", "", "approved", "small", "approved|changes", "Approve?", "[]",
+    '{"plan_approval":true}', "", other, JSON.stringify({ line: LINE, direction: "q-dir", plan: f.plan })], "thinker");
+  expect(r.err).toContain("the question's plan file is not the plan to start");
+  expect(f.approved()).toEqual([]);
+});
+
+test("Stop it tells the Lead who stopped it, and not to approve it", async () => {
+  const f = await started();
+  await stopped(f);
+  const { body } = f.s.db.query("SELECT body FROM messages WHERE to_role = 'lead'").get() as { body: string };
+  expect(body).toContain("the operator stopped this plan, which had started by itself");
+  expect(body).not.toContain("approve-plan");
+});
+
+test("a stop holds its own plan's PRs only", async () => {
+  const f = await started();
+  f.pr(U1, 7); f.pr(U2, 8);
+  f.s.db.run("UPDATE units SET plan = 'shop/squads/feat-other-plan.md' WHERE slug = ?", [U2]);
+  await stopped(f);
+  expect(heldUnits(f.s, "shop").map((h) => h.slug)).toEqual([U1]);
+  expect(await f.prActions(T + 120)).toEqual([`merge ${U2}`]);
+});
+
+test("a take-back that failed runs again until the plan is no longer approved", async () => {
+  const f = await started();
+  f.s.db.run("CREATE TRIGGER no_take_back BEFORE UPDATE ON squads WHEN NEW.doc LIKE '%revoked_plans%' BEGIN SELECT RAISE(ABORT, 'not now'); END");
+  f.press(f.cards()[0]!, "Stop it");
+  await f.tick(T + 100);
+  expect(f.approved()).toEqual([f.plan]);
+  f.s.db.run("DROP TRIGGER no_take_back");
+  for (const at of [T + 400, T + 1200, T + 4000]) await f.tick(at);
+  expect(f.approved()).toEqual([]);
+  expect(f.builders().map((b) => b.want)).toEqual(["gone", "gone"]);
+  // Approved again by the operator, it stays approved.
+  expect(approveAgain(f, T + 5000).code).toBe(0);
+  await f.tick(T + 5100);
+  expect(f.approved()).toEqual([f.plan]);
+});
+
+test("no squad role answers the card or switches the setting on; the operator does both", async () => {
+  const f = await started();
+  const id = String(f.cards()[0]!.id);
+  const press = ["nudge", "dismiss", "--project", "shop", "--json", JSON.stringify({ id, answer: "OK" })];
+  for (const member of ["lead", "thinker"]) {
+    const r = f.ds(press, member);
+    expect(r.err).toContain("a squad role cannot answer the card of a plan that started by itself");
+    expect(r.code).toBe(2);
+  }
+  const row = () => (f.s.db.query("SELECT value FROM config WHERE project = 'shop' AND key = 'plan_self_start'").get() as { value: string } | null)?.value;
+  for (const args of [["config", "set", "shop", "limits.conf", "plan_self_start", "off"], ["config", "rm", "shop", "limits.conf", "plan_self_start"], ["config", "reset", "shop", "limits.conf"],
+    ["nudge", "limits", "--project", "shop", "--json", '{"action":"set","key":"plan_self_start","value":"off"}']]) {
+    const r = f.ds(args, "thinker");
+    expect(r.err).toContain("a squad role");
+    expect(r.code).toBe(2);
+    expect(row()).toBe("on");
+  }
+  expect(f.run([join(ROOT, "bin", "commands", "limits.sh"), "set", "shop", "plan_self_start", "off"], "thinker").code).toBe(2);
+  expect(f.ds(["config", "set", "shop", "limits.conf", "auto_merge", "off"], "thinker").code).toBe(0);
+  expect(row()).toBe("on");
+  expect(f.ds(["config", "set", "shop", "limits.conf", "plan_self_start", "off"]).code).toBe(0);
+  expect(row()).toBe("off");
+});
+
+test("a held PR whose row GitHub no longer lists as open holds the Stopped card no longer", async () => {
+  const f = await started();
+  f.pr(U1, 7);
+  await stopped(f);
+  expect(f.cards()[0]!.options).toEqual([]);
+  f.s.db.run("UPDATE observed_prs SET gone_at = ? WHERE pr = 7", [T + 200]);
+  await f.tick(T + 210);
+  expect(f.cards()[0]!.options).toEqual(["OK"]);
+});
+
+test("an MCP client answers a card with its own words only", async () => {
+  const f = await started();
+  f.pr(U1, 7);
+  const answer = (said: string) => callTool("answer", { project: "shop", squad: "_studio", id: String(f.cards()[0]!.id), answer: said }, { via: "mcp:phone", readOnly: false, root: f.root }) as { isError?: boolean; content: unknown };
+  const filed = () => (f.s.db.query("SELECT count(*) AS n FROM requests WHERE kind = 'dismiss'").get() as { n: number }).n;
+  for (const said of ["stop", "please stop it", "ok?"]) {
+    const r = answer(said);
+    expect(r.isError).toBe(true);
+    expect(JSON.stringify(r.content)).toContain("answer OK or Stop it");
+  }
+  expect(filed()).toBe(0);
+  // The same words from anywhere else leave the card up too.
+  const typed = f.press(f.cards()[0]!, "please stop it");
+  await f.tick(T + 50);
+  expect(typed()).toMatchObject({ spend_refused: "answer OK or Stop it" });
+  expect(f.decisions()[0]!.verdict).toBeNull();
+  expect(answer(" stop IT ").isError).toBeFalsy();
+  await f.tick(T + 100);
+  expect(f.decisions()[0]!.verdict).toBe("change");
+  const held = answer("OK");
+  expect(held.isError).toBe(true);
+  expect(JSON.stringify(held.content)).toContain("a PR of the stopped plan is still held");
 });

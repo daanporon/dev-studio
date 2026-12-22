@@ -54,7 +54,7 @@ import { answerSpend, spendCard, type SpendCard } from "../squad/spend-card.ts";
 import { answerReset, cardGrant, unreadable, USE_NOW, type CardGrant } from "../capacity/reset-card.ts";
 import { clearLogin } from "../capacity/login.ts";
 import { answerMain, mainCardOf, type MainCard } from "../squad/main-health.ts";
-import { answerSelfStart, selfStartCardOf, type SelfStartCard } from "../squad/self-start.ts";
+import { answerSelfStart, selfStartCardOf, STOP_WHY, type SelfStartCard } from "../squad/self-start.ts";
 import { revokePlan } from "./plan-revoke.ts";
 import { BACKEND_WANTED, boardStart, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, restartEpisode, restartTry, restartWish, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
   studioRestartCmd, studioView } from "../squad/studio.ts";
@@ -444,16 +444,13 @@ const studio: Fulfiller = {
       }
       // Before the resolve: a replay finds the spell answered, so it never starts a second fix and never loses the answer.
       const mainDone = main ? store.tx(() => answerMain(store, a.project!, main!, said, at, "board")) : {};
-      // Recorded before the take-back, so the PRs are held from here on; a replay after a failed one takes it back again.
+      // Recorded before the take-back, so the PRs are held from here on; one that fails is taken back by reconcilers/self-start.ts.
       const own = selfStart ? store.tx(() => answerSelfStart(store, a.project!, selfStart!, said, at, "board")) : {};
       if (own.refused) {
         finishRequest(store, a, { ok: true, spend_refused: own.refused, kept: p.id }, at);
         return { done: true };
       }
-      if (own.stop) {
-        const r = await revokePlan(store.root, a.project, own.stop.squad, own.stop.plan, "you stopped the plan that started by itself");
-        if (r.code !== 0) return { retry: errOf(r, "revoke-plan") };
-      }
+      if (own.stop) await revokePlan(store.root, a.project, own.stop.squad, own.stop.plan, STOP_WHY);
       const o = await spawn([join(ROOT, "bin", "lib", "alerts.sh"), join(store.root, a.project, "alerts.json"), "resolve", p.id], {}, 30_000);
       if (o.code !== 0) return { retry: errOf(o, "alerts.sh") };
       store.db.run("DELETE FROM observed_alerts WHERE project = ? AND id = ?", [a.project, p.id]);

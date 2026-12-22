@@ -19,11 +19,12 @@ import { join } from "node:path";
 import { limitValueProblem, SHIP_MODES } from "../../lib/operator.ts";
 import { backendChangeProblem } from "../../backend/backend-change.ts";
 import { confRows, confText } from "../db/import-config.ts";
-import { limitEnv } from "./limits.ts";
+import { limitEnv, SELF_START_SETTING } from "./limits.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { FOCUS_KEY, focusProblem, NO_FOCUS } from "../squad/focus.ts";
 import { retireLinearWatch } from "../squad/ticket-watch-config.ts";
 import { studioBackend } from "../squad/studio.ts";
+import { squadRoleHere } from "../messages/messages.ts";
 import { levelOf, PROJECT_PATTERN, ROLES, shippedRules, skillRuleProblem } from "./skills.ts";
 import { RETURNS } from "./roster.ts";
 import { dbPath, now as clock, openReadOnly, ROOT, stateRoot, type Store } from "../core/store.ts";
@@ -219,6 +220,9 @@ function history(store: Store, c: Change, actor: string, at: number): void {
 function write(store: Store, project: string, file: ImportFile, key: string, value: string | null, comment: string | null, actor: string, at: number): Change | null {
   const old = rowOf(store, project, file, key)?.value ?? null;
   if (old === value) return null;
+  // Every writer comes here. Whether plans start without the operator is theirs to say, as AFK is (ds afk).
+  const role = file === "limits.conf" && key === SELF_START_SETTING ? squadRoleHere(store) : "";
+  if (role) throw new SettingsError(`refused — ${role} is a squad role; only the operator or the Studio changes ${key}`);
   if (value === null) store.db.run("DELETE FROM config WHERE project = ? AND file = ? AND key = ?", [project, file, key]);
   else store.upsert("config", { project, file, key }, { value, comment, observed_at: at });
   const c: Change = { project, file, key, old, new: value };

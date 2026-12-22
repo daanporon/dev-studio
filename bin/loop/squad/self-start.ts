@@ -15,14 +15,13 @@ import type { Row, Store } from "../core/store.ts";
 import { OPERATOR, sendMessage, splitRole } from "../messages/messages.ts";
 import { latest, operatorVia } from "../messages/questions.ts";
 import { intents } from "../pause/pause.ts";
-import { limit } from "../settings/limits.ts";
+import { limit, SELF_START_SETTING } from "../settings/limits.ts";
 import { afkSpell, isSelfStart, planName, samePlan, SELF_START, type Decision } from "./afk.ts";
 import { prNumber } from "./cancel.ts";
 import { approvedPlans, canonPath, planQuestions } from "./plan-approved.ts";
 import { PlanLineError, planUnits } from "./plan-lines.ts";
 import { prRow } from "../reconcilers/phases.ts";
 
-export const SELF_START_SETTING = "plan_self_start";
 export const MAX_UNITS = 3;
 const RISK_LABEL = "Risky or can't be undone";
 
@@ -101,15 +100,24 @@ function approvedSince(s: Store, d: Decision, since: number): boolean {
   return planQuestions(qs, d.squad, planName(String(d.plan))).some((q) => operatorVia(q.answered_via) && String(q.answer ?? "").trim().toLowerCase() === "approved");
 }
 
-/** Why a squad role may not record this plan as approved (approve-plan), or null. A stopped plan, and a self-started
- *  one whose file changed since, both need the operator's own approval on the board. */
+/** When the approval of a plan was last taken back (revoked_plans in the squad's state), 0 when it never was. */
+function takenBackAt(s: Store, project: string, squad: string, plan: string): number {
+  const sq = parse((s.db.query("SELECT doc FROM squads WHERE project = ? AND topic = ?").get(project, squad) as Row | null)?.doc);
+  const at = (Array.isArray(sq.revoked_plans) ? sq.revoked_plans as Row[] : []).filter((r) => samePlan(String(r?.plan ?? ""), plan)).map((r) => Date.parse(String(r.at ?? "")) / 1000);
+  return Math.max(0, ...at.filter(Number.isFinite));
+}
+
+/** Why a squad role may not record this plan as approved (approve-plan) or register it, or null. A stopped plan, one whose
+ *  approval was taken back and one whose file is not the copy that started all need the operator's own approval on the board. */
 export function reapproveProblem(s: Store, project: string, squad: string, plan: string): string | null {
   const d = selfStartOf(s, project, squad, plan);
   if (!d) return null;
   const ask = `ask the operator to approve it (ask-operator.sh ${d.question} … --doc ${plan}); only their answer on the board counts`;
   if (isStopped(d)) return approvedSince(s, d, Number(d.verdict_at)) ? null : `the operator stopped this plan, which had started by itself: ${ask}`;
+  const back = takenBackAt(s, project, squad, plan);
+  if (back >= d.decided_at) return approvedSince(s, d, back) ? null : `the plan started by itself and its approval was taken back: ${ask}`;
   const copy = approvedCopyPath(plan);
-  if (!existsSync(copy) || !existsSync(plan) || readFileSync(copy, "utf8") === readFileSync(plan, "utf8")) return null;
+  if (existsSync(copy) && existsSync(plan) && readFileSync(copy, "utf8") === readFileSync(plan, "utf8")) return null;
   return approvedSince(s, d, d.decided_at) ? null : `the plan started by itself and its file changed since: ${ask}`;
 }
 
@@ -121,11 +129,25 @@ export function endStop(s: Store, project: string, squad: string, plan: string, 
   s.event("plan_self_start_verdict", { project, squad, payload: { id: d.id, question: d.question, verdict: "approved again", by: OPERATOR } });
 }
 
+/** The stopped plans that still count as approved: their take-back failed or never ran. An approval by the operator ends
+ *  the stop in the same write (endStop), so it is never among them. */
+export const stoppedButApproved = (s: Store, project: string): { squad: string; plan: string }[] =>
+  rows(s, project).filter(isStopped).flatMap((d) => {
+    const sq = s.db.query("SELECT doc FROM squads WHERE project = ? AND topic = ? AND want IS NOT 'gone'").get(project, d.squad) as Row | null;
+    const approved = parse(sq?.doc).approved_plans;
+    return Array.isArray(approved) && approved.some((p) => samePlan(String(p), String(d.plan))) ? [{ squad: d.squad, plan: planName(String(d.plan)) }] : [];
+  });
+
 // ---------------------------------------------------------------- the cards
 export const STARTED_CARD = "plan_self_started";
 export const STOPPED_CARD = "plan_stopped";
 export const OK = "OK";
 export const STOP = "Stop it";
+/** What the Lead reads when Stop it took the approval back. */
+export const STOP_WHY = "the operator stopped this plan, which had started by itself. Its open PRs are held until they approve it again on the board or its units are cancelled";
+
+// A row GitHub no longer lists as open (gone_at) holds nothing, as in phases.ts and lifecycle.ts.
+const prState = (pr: Row | null | undefined): string => (pr?.state === "OPEN" && pr.gone_at != null ? "" : String(pr?.state ?? ""));
 
 type PlanUnit = { slug: string; status: string; pr: number; prState: string; paused: boolean };
 function unitsOf(s: Store, d: Decision): PlanUnit[] {
@@ -136,7 +158,7 @@ function unitsOf(s: Store, d: Decision): PlanUnit[] {
       const slug = String(u.slug), pr = prNumber(u.pr);
       const waits = intents(s, { project: d.project, squad: d.squad, role: "builder", suffix: slug })
         .some((i) => i.source === "dependency" && (JSON.parse(String(i.prerequisites ?? "[]")) as Row[]).some((p) => p.kind === "plan" && samePlan(String(p.plan), String(d.plan))));
-      return { slug, status: String(u.status ?? ""), pr, prState: String((pr && prRow(s, d.project, squad, slug, pr)?.state) || ""), paused: waits };
+      return { slug, status: String(u.status ?? ""), pr, prState: pr ? prState(prRow(s, d.project, squad, slug, pr)) : "", paused: waits };
     });
 }
 const live = (u: PlanUnit): boolean => u.status !== "cancelled";
@@ -192,6 +214,10 @@ export type SelfStartCard = { id: number; card: string; stage: string };
 export const selfStartCardOf = (doc: Row): SelfStartCard | null =>
   (doc?.kind === STARTED_CARD || doc?.kind === STOPPED_CARD) && typeof doc.self_start === "number" ? { id: doc.self_start, card: doc.kind, stage: String(doc.stage) } : null;
 
+/** An open card of the project by its id, or null when it is no self-start card. */
+export const openSelfStartCard = (s: Store, project: string, id: string): SelfStartCard | null =>
+  selfStartCardOf(parse((s.db.query("SELECT doc FROM observed_alerts WHERE project = ? AND id = ?").get(project, id) as Row | null)?.doc));
+
 const byId = (s: Store, project: string, id: number): Decision | null =>
   s.db.query("SELECT * FROM afk_decisions WHERE project = ? AND id = ?").get(project, id) as Decision | null;
 
@@ -201,17 +227,28 @@ export function selfStartCardOver(s: Store, project: string, c: SelfStartCard): 
   return !now ? "it was answered or released" : now.card === c.card && now.stage === c.stage ? null : "a newer card says how it stands";
 }
 
-/** Records the operator's answer to a card. `stop` names the plan whose approval the caller takes back (also on a
- *  replay, so a take-back that failed runs again); `refused` leaves the card up. Call it in a transaction. */
+/** Why this answer leaves the card up, or null. Only the card's own words count, so no other text is ever taken for OK. */
+export function answerRefused(s: Store, project: string, c: SelfStartCard, said: string): string | null {
+  const d = byId(s, project, c.id), word = said.trim().toLowerCase();
+  if (!d || !isSelfStart(d)) return null;
+  if (c.card === STOPPED_CARD) {
+    if (isStopped(d) && held(unitsOf(s, d)).length) return "a PR of the stopped plan is still held";
+    return ["", "dismiss", OK.toLowerCase()].includes(word) ? null : `answer ${OK}`;
+  }
+  return ["", "dismiss", OK.toLowerCase(), STOP.toLowerCase()].includes(word) ? null : `answer ${OK} or ${STOP}`;
+}
+
+/** Records the operator's answer to a card. `stop` names the plan whose approval the caller takes back; `refused` leaves the card up. Call it in a transaction. */
 export function answerSelfStart(s: Store, project: string, c: SelfStartCard, said: string, at: number, by: string): { stop?: { squad: string; plan: string }; refused?: string } {
   const d = byId(s, project, c.id);
   if (!d || !isSelfStart(d)) return {};
+  const refused = answerRefused(s, project, c, said);
+  if (refused) return { refused };
   if (c.card === STOPPED_CARD) {
-    if (isStopped(d) && held(unitsOf(s, d)).length) return { refused: "a PR of the stopped plan is still held" };
     s.db.run("UPDATE afk_decisions SET seen_at = COALESCE(seen_at, ?) WHERE id = ?", [at, d.id]);
     return {};
   }
-  const stop = said === STOP.toLowerCase();
+  const stop = said.trim().toLowerCase() === STOP.toLowerCase();
   if (d.verdict == null || (stop && d.verdict === "keep")) {
     const verdict = stop ? "change" : "keep";
     s.db.run("UPDATE afk_decisions SET verdict = ?, verdict_text = ?, verdict_at = ?, verdict_by = ? WHERE id = ?", [verdict, stop ? STOP : null, at, by, d.id]);

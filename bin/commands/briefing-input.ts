@@ -289,7 +289,9 @@ export function collect(s: Store, w: Window): Facts {
   // 3. Started, finished, decided.
   const startedSquads = [...new Set(events(["squad_run"]).map((e) => String(e.squad)))];
   const unitsStarted = new Set(events(["unit_dispatched"]).map((e) => `${e.squad}/${e.unit}`)).size;
-  const decidedEv = events(["question_answered"]);
+  // A plan that started by itself is answered via `self`: the operator decided nothing there.
+  const byOperator = (evs: Row[]) => evs.filter((e) => obj(e.payload)?.via !== "self");
+  const decidedEv = byOperator(events(["question_answered"]));
   const decided = decidedEv.map((e) => { const p = obj(e.payload) ?? {}; return { squad: String(e.squad ?? ""), title: oneLine(p.title ?? "", 100), answer: oneLine(p.answer ?? "", 60) }; });
 
   // 4. Progress per squad. A unit finished in the window has a unit_done event or a PR merged in
@@ -399,7 +401,7 @@ export function collect(s: Store, w: Window): Facts {
     elsewhere: elsewhereOf(s, label, since, until, w.prev_upto),
     opened: { total: openedNow.size, before: openedBefore.size, stuck },
     started: { squads: startedSquads, units: unitsStarted },
-    decided: { total: decided.length, before: events(["question_answered"], prevSince, since).length, items: decided },
+    decided: { total: decided.length, before: byOperator(events(["question_answered"], prevSince, since)).length, items: decided },
     quiet, finished,
     spend: { squads: spendSquads, total: spendSquads.reduce((n, x) => n + x.tokens, 0), before: spendBefore, baseline: w.baseline !== null, accounts: spendAccounts },
     signals: { no_progress: noProgress, restarts: [...restarts].filter(([, n]) => n > 1).map(([squad, count]) => ({ squad, count })) },

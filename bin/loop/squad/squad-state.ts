@@ -42,7 +42,7 @@ import { defaultTicketService, ticketService } from "../../tracker/source.ts";
 import { approvalOf } from "./approval.ts";
 import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
 import { RISKS, afkSpell, recordDecision } from "./afk.ts";
-import { endStop, reapproveProblem, recordSelfStart, selfStartProblem } from "./self-start.ts";
+import { endStop, reapproveProblem, recordSelfStart, selfStartOf, selfStartProblem } from "./self-start.ts";
 
 // Clears a card's "NEEDS YOU" note (set by ask-operator.sh) once no open question still sits on it. Best-effort:
 // the board is already right. A worktree off Orca (`local::`, U11b) has no card note: the question was the card.
@@ -715,6 +715,7 @@ function selfStartPlan(file: string, b: Backend, entry: Doc, dec: J): void {
   try { text = readFileSync(plan, "utf8"); } catch { return no(`cannot read the plan '${dec.plan}'`); }
   const thinker = ownThinker(callerMember(topic, b), b, asker), ticketFor = ticketProject(b, file, plan), service = bareTicketService(b, file, plan);
   b.update((d) => {
+    if (!entry.doc_path || cliPlanPath(resolve(stateRoot(), String(entry.doc_path))) !== plan) return no("the question's plan file is not the plan to start");
     const r = selfStartProblem(store, { project, squad: topic, plan, text, line: dec.line, direction: dec.direction }, d, thinker, now());
     if ("why" in r) return no(r.why);
     // The plan registers as it is: tried on a copy, the Lead registers it after the handoff.
@@ -952,6 +953,7 @@ function main(argv: string[]): void {
       let planText: string;
       const planPath = cliPlanPath(a[0]);
       refusePlanCopy("register-plan", planPath);
+      refuseStopped("register-plan", planPath, b);
       try { if (!statSync(planPath).isFile()) throw new Error(); planText = readFileSync(planPath, "utf8"); } catch { return die(1, `squad-state: register-plan: cannot read plan '${a[0]}'`); }
       let reopened: Reopen = { kind: "none" };
       const ticketFor = ticketProject(b, file, planPath);
@@ -1662,9 +1664,11 @@ function revokePlan(a: string[], b: Backend): void {
   const { store, project, topic } = st;
   store.event("plan_revoked", { project, squad: topic, payload: { plan: p, why, by, keep_started: keep, dropped, paused, moved: moved || null } });
   if (from!.role === "lead" && from!.squad === topic) return;
+  // A self-started plan needs the operator's approval (refuseStopped): the Lead's own approve-plan would be refused.
+  const ownStop = selfStartOf(store, project, topic, p) !== null;
   sendMessage(store, { to: { project, squad: topic, role: "lead", suffix: "" }, from: from!,
     subject: `Plan approval taken back: ${basename(p)}`,
-    body: [`${by} took back the approval of ${p}: ${why}`, ...lines, "approve-plan of it again releases the paused Builders; the ready units get new Builders."].join("\n"),
+    body: [`${by} took back the approval of ${p}: ${why}`, ...lines, ownStop ? "" : "approve-plan of it again releases the paused Builders; the ready units get new Builders."].filter(Boolean).join("\n"),
     key: `plan-revoked:${project}/${topic}:${p}:${at}` }, at);
 }
 

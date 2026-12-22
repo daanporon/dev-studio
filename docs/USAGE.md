@@ -1324,7 +1324,8 @@ bin/ds config set your-app limits.conf plan_self_start on    # off again: off (t
 
 When you pick a direction on the board and the Thinker's plan does only that, a second question ("approve the plan?")
 adds nothing. With `plan_self_start` on, such a plan starts at once and a card tells you. It is off until you switch it
-on, per project: here, or in Settings → Agents & nudges (`plan_self_start`).
+on, per project: here, or in Settings → Agents & nudges (`plan_self_start`). Only you or the Studio can change it: a squad's
+own agents are refused.
 
 A plan starts by itself only when all of this holds; the loop's store checks it, not the Thinker's word:
 
@@ -1346,11 +1347,17 @@ project's normal rule. The card stays until you answer it, also after the work m
   plan's open PRs are held, with GitHub's auto-merge switched off where it was already on. What merged stays merged; the Thinker gets your stop
   and can plan the change back out.
 
+Only those words count as an answer, on the board and through an MCP client: any other text is refused and the card stays.
+
 **After Stop it** a card *Stopped: <plan>* names the merged PRs, the held PRs and the paused units. Only two things release them: you approve the
 plan again when the Thinker asks, or its units are cancelled. Switching the squad to `lfg` or `ds afk settled` does not. The card stays while a
 PR is held; after that **OK** takes it away.
 
-A plan that started by itself is never recorded as approved by you, and it is not in the *While you were away* list.
+Taking the approval back on the squad's Plans list instead, or changing the plan file after it started, also means your approval on the board is
+needed before it counts as approved again.
+
+A plan that started by itself is never recorded as approved by you: it is not in the *While you were away* list, nor among what you decided in
+the morning brief.
 
 ## Answer questions
 

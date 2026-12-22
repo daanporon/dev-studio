@@ -10,6 +10,7 @@
 import { STUDIO_SQUAD } from "../loop/squad/studio.ts";
 import type { Row, Store } from "../loop/core/store.ts";
 import { cardGrant, useRefused, USE_NOW } from "../loop/capacity/reset-card.ts";
+import { answerRefused, openSelfStartCard } from "../loop/squad/self-start.ts";
 import { spendCard, spendRefused } from "../loop/squad/spend-card.ts";
 import { AUTONOMIES, SQUAD_TYPES, STARTS, TOPIC_RULE, briefError, topicOk } from "../loop/squad/start-rules.ts";
 import { answer as answerQuestion, operatorVia, pressRefused, type Via } from "../loop/messages/questions.ts";
@@ -101,6 +102,11 @@ export function answerCore(s: Store, b: any, via: string): Row {
     if (isMcp(via) && ans) {
       const spend = spendCard(JSON.parse(String(one(s, "SELECT doc FROM observed_alerts WHERE project = ? AND id = ?", project, id)?.doc ?? "{}")));
       const why = spend && spendRefused(s, project, spend, ans);
+      if (why) no(409, `the card stays up: ${why}`);
+    }
+    // And so is a self-started plan's card: only its own words answer it, and none does while a stop holds a PR.
+    if (isMcp(via)) {
+      const own = openSelfStartCard(s, project, id), why = own && answerRefused(s, project, own, ans);
       if (why) no(409, `the card stays up: ${why}`);
     }
     // U264: the answer goes along; only the card's own suggestion ("move it") approves a Studio move.
