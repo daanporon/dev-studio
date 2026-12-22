@@ -36,7 +36,7 @@ function tellLeads(store: Store, project: string, m: Main, now: number): void {
       to: { project, squad, role: "lead", suffix: "" }, from: { project, squad, role: "loop", suffix: "", member: null },
       subject: `Main is red: ${name}`,
       body: `The workflow ${name} fails on ${branch} of ${m.repo}: ${runUrl(m.repo, last.id)}\n`
-        + "The operator was told on a board card. Do not ask the operator about it and do not start a fix. Tell a Builder whose PR fails on the same thing to leave it, and go on with work it does not block.",
+        + "The operator was told on a board card. Do not ask the operator about it and do not start a fix. A unit that is red only because of this waits for it: `squad-state.sh <state> wait-on <unit> main --why \"<why>\"` pauses its Builder, frees the seat and starts it again once main is green. Go on with work it does not block.",
       key: `main-red:${m.subject}:${s.run}:${project}/${squad}`,
     }, now);
   }

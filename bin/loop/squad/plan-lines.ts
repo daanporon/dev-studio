@@ -3,7 +3,7 @@
 // counts the same units the Lead later registers. A bad line throws PlanLineError; register-plan turns it
 // into its exit 1, planUnitFacts into null.
 
-import { EXT_REF_FORMS, parseExtRef } from "./ext-ref.ts";
+import { EXT_REF_FORMS, NO_REPO, parseExtRef } from "./ext-ref.ts";
 
 export type UnitText = { about?: string; done?: string; check?: string; links?: string[] };
 export type PlanUnit = { n: number; id: string; title: string; deps: string[]; ext: string[]; tier: string; held: boolean; blocks: string[]; lane: string | null; laneRule: string | null; person: boolean; text: UnitText };
@@ -15,7 +15,7 @@ const lower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());   // a
 // A line that starts a unit (a bullet is allowed); the same test register-plan uses to pick them.
 export const UNIT_LINE = /^\s*(?:[-*]\s+)?U[0-9]+[a-z]?\s*(?:—|--)/;
 
-export function parsePlanLine(n: number, line: string, service = "linear"): PlanUnit {
+export function parsePlanLine(n: number, line: string, service = "linear", repo?: string): PlanUnit {
   const m = line.match(/^\s*(?:[-*] )?(?<id>U[0-9]+[a-z]?) (?:—|--) (?<rest>[^\n]*)$/);
   if (!m?.groups) fail(`line ${n}: malformed unit line (want \`U<n> — <title> — deps: … — Tier: …\`): ${line}`);
   const id = m.groups.id;
@@ -70,12 +70,14 @@ export function parsePlanLine(n: number, line: string, service = "linear"): Plan
   const bids = [...new Set([...bt.matchAll(/\bU[0-9]+[a-z]?\b(?!-)/g)].map((x) => x[0]))];
   if (f.blocks !== null && !bids.length) fail(`line ${n}: ${id} blocks: has no unit id: ${bt}`);
   if (bids.includes(id)) fail(`line ${n}: ${id} lists itself in blocks:`);
-  // `— ext-deps: <squad>/<slug>[, acme/app#12, ABC-12, …]`: another squad's unit in this project (U46), a GitHub PR or
-  // a ticket (ext-ref.ts; a bare ticket id is `service`'s), recorded as ext_deps.
+  // `— ext-deps: <squad>/<slug>[, acme/app#12, ABC-12, …]`: another squad's unit in this project (U46), a GitHub PR, a
+  // ticket (ext-ref.ts; a bare ticket id is `service`'s) or a red main (a bare `main` is `repo`'s: "" when the squad's
+  // is not known, which refuses it; no `repo` at all when only the text is shown), recorded as ext_deps.
   const ext: string[] = [];
   if (f.ext !== null) {
     for (const r of f.ext.split(/[\s,]+/).filter((x) => x !== "" && !/^none$/i.test(x))) {
-      const x = parseExtRef(r, service);
+      const x = parseExtRef(r, service, repo) ?? (r === "main" && repo === undefined ? { text: r } : null);
+      if (!x && r === "main") fail(`line ${n}: ${id} ext-deps: ${NO_REPO}`);
       if (!x) fail(`line ${n}: ${id} ext-deps: '${r}' is not ${EXT_REF_FORMS} (another project's unit is out of scope)`);
       if (!ext.includes(x.text)) ext.push(x.text);
     }

@@ -60,6 +60,7 @@ import { approvedPlans, readyLine } from "../loop/reconcilers/ready.ts";
 import { canonPath } from "../loop/squad/plan-approved.ts";
 import { unitWishes } from "../loop/squad/queued-builder.ts";
 import { holdOf, localTime } from "../loop/squad/running-hold.ts";
+import { mainRepo, mainState, mainWords, type MainState } from "../loop/squad/main-wait.ts";
 import { extStatusDone, parseExtRef, prRefUrl, prState, TICKET_KIND, ticketInfo } from "../loop/squad/ext-ref.ts";
 import { defaultTicketService } from "../tracker/source.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
@@ -976,7 +977,7 @@ function tierLabel(u: any, builder: any, f: ReturnType<typeof crewFacts> | null)
 }
 
 const nid = (s: unknown) => "n" + String(s).replace(/[^A-Za-z0-9]/g, "_");
-// ext_deps (loop/squad/ext-ref.ts): a GitHub PR with its state as the loop read it and its page, or another squad's
+// ext_deps (loop/squad/ext-ref.ts): a GitHub PR with its state as the loop read it and its page, a red main, or another squad's
 // unit resolved against the sibling squads' rows, then the closed squads (documents rows of
 // archive/<squad>-*.json). Fail-closed: absent -> "missing".
 type ExtDep = { ref: string; status: string; url?: string; ticket?: true };
@@ -988,6 +989,10 @@ function extDepList(db: Db, label: string, u: any): ExtDep[] {
     if (x?.kind === "ticket") {
       const t = ticketInfo(db.one("SELECT count, result FROM episodes WHERE project = '' AND subject = ? AND kind = ?", x.text, TICKET_KIND));
       return { ref, status: t.state ?? "not read yet", ticket: true, ...(t.url?.startsWith("https://") ? { url: t.url } : {}) };
+    }
+    if (x?.kind === "main") {
+      const st = mainState(db.s, x.repo, Number(u?.main_since?.[ref] ?? 0));
+      return { ref, status: st === "green" ? "done" : st };
     }
     const [sq, un] = ref.split("/");
     let status: string | null = null;
@@ -1006,10 +1011,10 @@ function extDepList(db: Db, label: string, u: any): ExtDep[] {
   });
 }
 // The graph's colours know a unit's status: a merged PR is done, an open one runs, one that will not finish reads as cancelled.
-const extNodeState = (status: string) => (extStatusDone(status) ? "done" : status === "open" ? "dispatched" : ["closed", "cancelled", "missing"].includes(status) ? "cancelled" : status);
+const extNodeState = (status: string) => (extStatusDone(status) ? "done" : status === "open" || status === "red" ? "dispatched" : ["closed", "cancelled", "missing"].includes(status) ? "cancelled" : status);
 const extOpenOf = (deps: ExtDep[]) => deps.filter((d) => !extStatusDone(d.status));
 // What a waiting unit's Flow card names: a PR or ticket that is not simply open says how it stands.
-const extNote = (d: ExtDep) => ((d.url || d.ticket) && d.status !== "open" ? `${d.ref} (${d.status})` : d.ref);
+const extNote = (d: ExtDep) => (mainRepo(d.ref) ? mainWords(mainRepo(d.ref)!, d.status as MainState) : (d.url || d.ticket) && d.status !== "open" ? `${d.ref} (${d.status})` : d.ref);
 
 // The closed squads of a project: documents rows of archive/*.json, parsed (st null when it won't).
 const archivedDocs = (db: Db, label: string) => db.memo(`archived:${label}`, () => readArchivedDocs(db, label));
@@ -2383,7 +2388,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   const phase = activity.state !== "active" ? { status: shown, note: null, stuck: false } : phaseFact(db, label, topic, st, status, shown, ready);
   const nodes = u.map((x) => ({ id: nid(x?.slug ?? "?"), s: x?.slug ?? "?", st: x?.status ?? "planned", deps: depList(x), ext: extDepList(db, label, x) }));
   // What the units wait on outside the squad: one node per ref, however many units wait on it.
-  const extNodes = [...new Map(nodes.flatMap((n) => n.ext).map((d) => [d.ref, { id: nid(`ext:${d.ref}`), label: `${d.ref} · ${d.status}`, st: extNodeState(d.status) }])).values()];
+  const extNodes = [...new Map(nodes.flatMap((n) => n.ext).map((d) => [d.ref, { id: nid(`ext:${d.ref}`), label: mainRepo(d.ref) && d.status !== "done" ? extNote(d) : `${d.ref} · ${d.status}`, st: extNodeState(d.status) }])).values()];
   const cls = (name: string, pick: (s: string) => boolean) => {
     const ids = [...nodes, ...extNodes].filter((n) => pick(n.st)).map((n) => n.id);
     return ids.length ? [`  class ${ids.join(",")} ${name}`] : [];

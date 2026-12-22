@@ -36,7 +36,8 @@ import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, unitParts, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
 import { holdOf, localTime, prRef, untilOf } from "./running-hold.ts";
-import { EXT_REF_FORMS, extStatusDone, parseExtRef, prRefState, prState, ticketStatus } from "./ext-ref.ts";
+import { EXT_REF_FORMS, extStatusDone, NO_REPO, parseExtRef, prRefState, prState, ticketStatus } from "./ext-ref.ts";
+import { mainRepo, mainState, stampMainWaits } from "./main-wait.ts";
 import { defaultTicketService, ticketService } from "../../tracker/source.ts";
 import { approvalOf } from "./approval.ts";
 import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
@@ -66,16 +67,16 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   mark-member-restarting <wt>   (restart-role.sh, before it stops the member: its stop is no crash)
   set-member-wait <wt> <epoch>   (a stopped member waiting for a restart pick)
   add-worktree     <worktree_id>    (legacy; prefer add-member)
-  add-unit         <slug> [builder_worktree_id] [plan|-] [deps] [--hold] [--tier standard|hard] [--about <text>] [--link <url>]... [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>]...   (--link = an http(s) page with more on the unit; --about = what the unit does, shown in the board overlay; deps = comma-separated unit slugs it waits on; --hold = minor follow-up, never auto-dispatched; --tier = the Thinker's Builder tier; --ext-dep = another squad's unit, or a GitHub PR (as here or its URL), it waits on)
-  register-plan    <plan>    (takes exactly these two arguments; a relative <plan> that exists from the current directory is read there; register every unit line of an approved plan — \`U<n> — <title> — deps: U<m>… | none — Tier: standard|hard [— ext-deps: <squad>/<slug>|<owner>/<repo>#<n>[, …]] [— Lane: light|normal [(rule: <id>)]] [— HELD]\` —
+  add-unit         <slug> [builder_worktree_id] [plan|-] [deps] [--hold] [--tier standard|hard] [--about <text>] [--link <url>]... [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>|main]...   (--link = an http(s) page with more on the unit; --about = what the unit does, shown in the board overlay; deps = comma-separated unit slugs it waits on; --hold = minor follow-up, never auto-dispatched; --tier = the Thinker's Builder tier; --ext-dep = another squad's unit, a GitHub PR (as here or its URL), or this squad's red main, it waits on)
+  register-plan    <plan>    (takes exactly these two arguments; a relative <plan> that exists from the current directory is read there; register every unit line of an approved plan — \`U<n> — <title> — deps: U<m>… | none — Tier: standard|hard [— ext-deps: <squad>/<slug>|<owner>/<repo>#<n>|main[, …]] [— Lane: light|normal [(rule: <id>)]] [— HELD]\` —
                    with plan, deps as slugs, tier; all-or-nothing (exit 1 names the bad line, writes nothing); idempotent.
                    A unit keeps its slug across re-runs (matched by plan + U<n>); a new one's slug is a backticked \`u<n>-…\` in the
                    title, else u<n>- + the title in kebab case, first 4 words, max 32 chars (-2, -3 on a clash).
                    Prints <slug>\\t<added|updated|unchanged|adopted>\\t<tier>\\t<deps>)
-  wait-on          <slug> [<dep-slug>] [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>]... --why <text>   (a started unit now waits on another unit or a GitHub PR: adds the dep and the reason; the loop pauses its Builder until the dep merges; refused for a done/cancelled/unknown unit, itself or a cycle; idempotent)
-  wait-off         <slug> [<dep-slug>] [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>]...   (remove the wait; the loop clears the pause it made)
-  drop-ext-dep     <slug> <squad>/<slug>|<owner>/<repo>#<n>    (stop waiting on it, e.g. a missing peer unit or a PR that was closed)
-  ext-deps-status  <slug>    (per ext dep: <squad>/<slug>\\t<done|dispatched|planned|closed-done|missing>, or <owner>/<repo>#<n>\\t<merged|open|closed|missing|not read yet>)
+  wait-on          <slug> [<dep-slug>|main] [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>|main]... --why <text>   (a started unit now waits on another unit, a GitHub PR or a red main (main = this squad's repo; main:<owner>/<repo> = another): adds the dep and the reason; the loop pauses its Builder until the dep merges or main is green, and then takes a wait on main off the unit; refused for a done/cancelled/unknown unit, itself or a cycle; idempotent)
+  wait-off         <slug> [<dep-slug>|main] [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>|main]...   (remove the wait; the loop clears the pause it made)
+  drop-ext-dep     <slug> <squad>/<slug>|<owner>/<repo>#<n>|main    (stop waiting on it, e.g. a missing peer unit or a PR that was closed)
+  ext-deps-status  <slug>    (per ext dep: <squad>/<slug>\\t<done|dispatched|planned|closed-done|missing>, or <owner>/<repo>#<n>\\t<merged|open|closed|missing|not read yet>, or main:<owner>/<repo>\\t<red|green|not read yet>)
   unit-tier        <slug>    (prints the unit's Builder tier; untagged or unknown = hard)
   set-unit-tier    <slug> <standard|hard>    (standard -> hard also marks it escalated)
   ready-units         (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
@@ -233,13 +234,15 @@ function cliPlanPath(p: string): string {
   return canonPath(p);
 }
 
-// ext_deps are refs to another squad's unit in the same label dir, to a GitHub PR or to a ticket (ext-ref.ts); returns
-// the ref as it is stored, so a PR's or ticket's URL and its short form are one. `service`: whose ticket a bare id is.
-function needExtRef(r: string, service: string): string {
-  const x = parseExtRef(r, service);
+// ext_deps are refs to another squad's unit in the same label dir, to a GitHub PR, to a ticket or to a red main
+// (ext-ref.ts); returns the ref as it is stored, so a PR's or ticket's URL and its short form are one. A bare ticket id is
+// the project's own service's, a bare `main` the squad's own repo's.
+function needExtRef(r: string, b: Backend, file: string): string {
+  const main = r.trim() === "main", x = main ? parseExtRef("main", "", squadRepo(b, b.load())) : parseExtRef(r, bareTicketService(b, file));
+  if (!x && main) die(2, `squad-state: ${NO_REPO}`);
   return x ? x.text : die(2, `squad-state: invalid ext dep '${r}' (want ${EXT_REF_FORMS})`);
 }
-const NOT_FOUND_BY = { pr: "GitHub does not find", ticket: "its ticket service does not find", unit: "is not a known squad unit" };
+const NOT_FOUND_BY = { pr: "GitHub does not find", ticket: "its ticket service does not find", unit: "is not a known squad unit", main: "the loop cannot read" };
 const EXT_DEP_VALUE = `squad-state: --ext-dep needs a value (${EXT_REF_FORMS})`;
 
 // --- backends --------------------------------------------------------------------------------------
@@ -358,14 +361,20 @@ function backend(file: string, cmd: string, args: string[]): Backend {
 const unitsOf = (doc: Doc): J[] => arr(doc.units);
 const firstUnit = (units: J[], slug: J) => units.find((u) => u?.slug === slug) ?? null;
 
+// The `<owner>/<repo>` of the squad's repo as the loop resolved it, or "" when it did not (or there is no loop).
+function squadRepo(b: Backend, doc: Doc): string {
+  if (!(b instanceof StoreBackend)) return "";
+  const { store, project, topic } = b;
+  const repo = (store.get("squads", { project, topic })?.repo as string | undefined) || (typeof doc.repo === "string" ? doc.repo : "");
+  return repo ? (store.get("config", { project, file: "github", key: `repo:${repo}` })?.value as string) || "" : "";
+}
+
 // The state (OPEN, CLOSED, MERGED) the loop last observed for a unit's PR, or null when it has no row:
 // found the way the lifecycle reconciler's prRow finds it (by `<nwo>#<pr>`, else by `<topic>/<slug>`).
 function observedPrState(b: StoreBackend, doc: Doc, slug: string, pr: string): string | null {
   const { store, project, topic } = b, m = pr.match(/(\d+)\/?$/);  // lifecycle.ts num(): '#12', a URL
   if (!m) return null;
-  const n = Number(m[1]);
-  const repo = (store.get("squads", { project, topic })?.repo as string | undefined) || (typeof doc.repo === "string" ? doc.repo : "");
-  const nwo = repo ? (store.get("config", { project, file: "github", key: `repo:${repo}` })?.value as string) || "" : "";
+  const n = Number(m[1]), nwo = squadRepo(b, doc);
   const row = (nwo && store.get("observed_prs", { project, ref: `${nwo}#${n}` }))
     || (store.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(project, `${topic}/${slug}`, n) as Row | null);
   return row?.state ? String(row.state) : null;
@@ -485,8 +494,8 @@ function unitText(lines: string[], at: number): UnitText {
 const pfx = (id: string) => lower(id) + "-";
 function planError(msg: string): never { return die(1, `squad-state: register-plan: ${msg}`); }
 // parseLine lives in the pure plan-lines.ts (KTD3); a bad line there is a PlanLineError, here a register-plan exit 1.
-function parseLine(n: number, line: string, service: string): PlanUnit {
-  try { return parsePlanLine(n, line, service); } catch (e) { if (e instanceof PlanLineError) planError(e.message); throw e; }
+function parseLine(n: number, line: string, service: string, repo: string): PlanUnit {
+  try { return parsePlanLine(n, line, service, repo); } catch (e) { if (e instanceof PlanLineError) planError(e.message); throw e; }
 }
 
 function autoslug(id: string, title: string): string {
@@ -498,6 +507,7 @@ function autoslug(id: string, title: string): string {
   return (head + (k === "" ? "" : "-" + k)).slice(0, 32 + head.length - id.length).replace(/-+$/, "");
 }
 
+const withExt = (refs: J[]) => (refs.length ? { ext_deps: refs } : {});
 const laneFields = (p: PlanUnit) => (p.lane === null ? {} : { lane: p.lane, ...(p.laneRule === null ? {} : { lane_rule: p.laneRule }) });
 function withoutLane(u: J): J { const { lane: _l, lane_rule: _r, ...rest } = u; return rest; }
 // title/about/done/check/links follow the plan line on every re-registration; a field the plan no longer carries is dropped.
@@ -505,9 +515,9 @@ const textFields = (p: PlanUnit) => ({ title: p.title, ...p.text });
 function withoutText(u: J): J { const { title: _t, about: _a, done: _d, check: _c, links: _l, ...rest } = u; return rest; }
 
 // Upsert one unit per unit line of the plan; returns the printed rows and the notes for stderr.
-function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | null, service: string): { rows: string[]; notes: string[]; ext: { slug: string; ref: string }[] } {
+function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | null, service: string, repo: string): { rows: string[]; notes: string[]; ext: { slug: string; ref: string }[] } {
   const U = unitsOf(st);
-  const L = planText.split("\n").flatMap((line, i) => (UNIT_LINE.test(line) ? [{ ...parseLine(i + 1, line, service), text: unitText(planText.split("\n"), i) }] : []));
+  const L = planText.split("\n").flatMap((line, i) => (UNIT_LINE.test(line) ? [{ ...parseLine(i + 1, line, service, repo), text: unitText(planText.split("\n"), i) }] : []));
   if (!L.length) planError(`no unit lines in ${P} (want \`U<n> — <title> — deps: … — Tier: …\`, conventions/plan-shape.md step d)`);
   const dup = unique(L.map((p) => p.id).filter((id, i, all) => all.indexOf(id) !== i));
   if (dup.length) planError(`unit id ${dup.join(", ")} appears more than once in ${P}`);
@@ -547,6 +557,8 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
     if (byPfx.length > 1) planError(`line ${p.n}: ${p.id} dep ${d} matches more than one unit (${byPfx.map(interp).join(", ")})`);
     return planError(`line ${p.n}: ${p.id} dep ${d} is not in this plan or the squad state`);
   }) }));
+  // A wait on a red main ends for good when main is green, so a re-run gives it back to a planned unit only.
+  const mayWait = (old: J) => (ref: string) => !mainRepo(ref) || old.status === "planned";
   // A re-run never touches status/builder_wt/pr/wait_until/ext_deps/escalated; an escalated unit stays hard.
   // hold: only a PLAN hold is released, when its line no longer says HELD (hold_by "plan", or no marker and
   // matched by (plan, plan_unit)). A hold with a hold_reason, another hold_by, or one that comes from
@@ -558,9 +570,9 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
   const out = R.map((p) => {
     const old = p.idx === null ? null : U[p.idx];
     let nu: J;
-    if (old === null) nu = { slug: p.slug, status: "planned", builder_wt: "", plan: P, plan_unit: p.id, deps: p.deps, ...(p.ext.length ? { ext_deps: p.ext } : {}), hold: p.held, ...(p.held ? { hold_by: "plan" } : {}), tier: p.tier, ...laneFields(p), ...textFields(p) };
+    if (old === null) nu = { slug: p.slug, status: "planned", builder_wt: "", plan: P, plan_unit: p.id, deps: p.deps, ...withExt(p.ext), hold: p.held, ...(p.held ? { hold_by: "plan" } : {}), tier: p.tier, ...laneFields(p), ...textFields(p) };
     else {
-      nu = { ...withoutText(withoutLane(old)), plan: P, plan_unit: p.id, deps: unique([...p.deps, ...Object.keys(old.wait_on ?? {}).filter((k) => !parseExtRef(k))]), ...(p.ext.length || arr(old.ext_deps).length ? { ext_deps: unique([...arr(old.ext_deps), ...p.ext]) } : {}), tier: old.escalated === true ? "hard" : p.tier, ...laneFields(p), ...textFields(p), ...(p.text.about === undefined && p.how === "adopted" && old.about ? { about: old.about } : {}) };
+      nu = { ...withoutText(withoutLane(old)), plan: P, plan_unit: p.id, deps: unique([...p.deps, ...Object.keys(old.wait_on ?? {}).filter((k) => !parseExtRef(k))]), ...withExt(unique([...arr(old.ext_deps), ...p.ext.filter(mayWait(old))])), tier: old.escalated === true ? "hard" : p.tier, ...laneFields(p), ...textFields(p), ...(p.text.about === undefined && p.how === "adopted" && old.about ? { about: old.about } : {}) };
       const bare = truthy(alt(old.hold, false)) && alt(old.hold_reason, "") === "";
       if (bare && alt(old.hold_by, "") === "" && p.how === "adopted") nu.hold_by = "parked";
       else if (bare && !p.held && !["done", "cancelled"].includes(String(old.status)) && (old.hold_by === "plan" || (alt(old.hold_by, "") === "" && p.how === "match"))) {
@@ -600,10 +612,11 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
 // "not read yet"). Another squad's unit: from the sibling squad and that squad's archives (close-squad
 // writes archive/<squad>-<ts>.json with .topic). Fail-closed: absent = missing. done in the live
 // squad -> done; else done in an archive -> closed-done; else the live status.
-function extStatus(file: string, b: Backend, ref: string): string {
+function extStatus(file: string, b: Backend, ref: string, u?: J): string {
   const x = parseExtRef(ref);
   if (x?.kind === "pr") return b instanceof StoreBackend ? prRefState(b.store, b.project, x.ref) : prState(null);
   if (x?.kind === "ticket") return b instanceof StoreBackend ? ticketStatus(b.store, x.text) : "not read yet";
+  if (x?.kind === "main") return b instanceof StoreBackend ? mainState(b.store, x.repo, Number(u?.main_since?.[x.text] ?? 0)) : "not read yet";
   const squad = ref.slice(0, ref.indexOf("/")), slug = ref.slice(ref.indexOf("/") + 1);
   const sdir = dirname(file), ldir = basename(sdir) === "squads" ? dirname(sdir) : sdir;
   const live = b.sibling(squad);
@@ -620,8 +633,7 @@ function extStatus(file: string, b: Backend, ref: string): string {
   }
   return st === "" ? "missing" : raw(st);
 }
-const extDone = (file: string, b: Backend, doc: Doc): string[] => unique(unitsOf(doc).filter((u) => u?.status === "planned").flatMap((u) => arr(u.ext_deps)))
-  .filter((r) => extStatusDone(extStatus(file, b, r)));
+const extUnmet = (file: string, b: Backend, u: J): J[] => arr(u.ext_deps).filter((r) => !extStatusDone(extStatus(file, b, raw(r), u)));
 
 // An open plan approval question belongs to its asker and the operator: another role closing it takes
 // the card off the board while the plan stays unapproved. A role is known by DS_MEMBER, else by the
@@ -676,7 +688,7 @@ function main(argv: string[]): void {
   const [file, cmd, ...a] = argv;
   const need = (n: number) => { if (a.length < n) usage(); };
   const b = backend(file, cmd, a);
-  const set = <T,>(fn: (doc: Doc) => T): T => b.update(fn);
+  const set = <T,>(fn: (doc: Doc) => T): T => b.update((d) => { const r = fn(d); stampMainWaits(unitsOf(d), Math.ceil(Date.now() / 1000)); return r; });
   // A done squad that gets open work is running again in the same write, so the loop seats its Builders
   // (slot.ts leaves out every done squad). Only status `done` moves; a close in flight (squads.want = 'gone')
   // keeps it done. A held unit alone does not reopen it (settle()'s planned/dispatched lists).
@@ -853,7 +865,7 @@ function main(argv: string[]): void {
         else if (a[i] === "--tier") tier = value(i++, "squad-state: --tier needs a value (standard|hard)");
         else if (a[i] === "--about") about = squash(value(i++, "squad-state: --about needs a value (what the unit does)"), 1200);
         else if (a[i] === "--link") { const x = value(i++, "squad-state: --link needs a value (an http(s) URL)"); if (!links.includes(x)) links.push(x); }
-        else if (a[i] === "--ext-dep") { const x = needExtRef(value(i++, EXT_DEP_VALUE), bareTicketService(b, file)); ext = unique([...ext, x]); }
+        else if (a[i] === "--ext-dep") { const x = needExtRef(value(i++, EXT_DEP_VALUE), b, file); ext = unique([...ext, x]); }
         else if (slug === "") slug = a[i];
         else pos.push(a[i]);
       }
@@ -897,7 +909,7 @@ function main(argv: string[]): void {
       try { if (!statSync(planPath).isFile()) throw new Error(); planText = readFileSync(planPath, "utf8"); } catch { return die(1, `squad-state: register-plan: cannot read plan '${a[0]}'`); }
       let reopened: Reopen = { kind: "none" };
       const ticketFor = ticketProject(b, file, planPath);
-      const res = set((d) => { const r = registerPlan(d, planText, planPath, ticketFor, bareTicketService(b, file, planPath)); reopened = reopenDone(d); return r; });
+      const res = set((d) => { const r = registerPlan(d, planText, planPath, ticketFor, bareTicketService(b, file, planPath), squadRepo(b, d)); reopened = reopenDone(d); return r; });
       for (const n of res.notes) warn(`squad-state: ${n}`);
       reopenNote(reopened);
       // U46: a ref to a squad or unit that does not exist is reported, not refused; the unit waits and the loop raises one card.
@@ -912,13 +924,15 @@ function main(argv: string[]): void {
       const refs: string[] = [], pos: string[] = [];
       let why = "";
       for (let i = 1; i < a.length; i++) {
-        if (a[i] === "--ext-dep") refs.push(needExtRef(value(i++, EXT_DEP_VALUE), bareTicketService(b, file)));
+        if (a[i] === "--ext-dep") refs.push(needExtRef(value(i++, EXT_DEP_VALUE), b, file));
         else if (a[i] === "--why" && cmd === "wait-on") why = value(i++, `squad-state: ${cmd}: --why needs text`);
         else pos.push(a[i]);
       }
       if (pos.length > 1) usage();
       const service = pos.length ? bareTicketService(b, file) : undefined;
-      const deps = unique([...pos.map((p) => parseExtRef(p, service)?.text ?? p), ...refs]);
+      // `main` is the repo's main, unless this squad has a unit of that name.
+      const asMain = (p: string) => p === "main" && !firstUnit(unitsOf(b.load()), p);
+      const deps = unique([...pos.map((p) => (asMain(p) ? needExtRef(p, b, file) : parseExtRef(p, service)?.text ?? p)), ...refs]);
       if (!deps.length) usage();
       if (cmd === "wait-on" && !why.trim()) die(2, "squad-state: wait-on requires --why <text>");
       // A PR or ticket the loop has not read yet is taken; one that is not found can still be dropped.
@@ -945,7 +959,7 @@ function main(argv: string[]): void {
     case "drop-ext-dep":
       // Edit a unit's ext_deps after add-unit; drop-ext-dep is how the Lead unblocks a unit whose peer is missing.
       need(2);
-      a[1] = needExtRef(a[1], bareTicketService(b, file));
+      a[1] = needExtRef(a[1], b, file);
       if (cmd === "add-ext-dep") warnTicketKeys([{ slug: a[0], ref: a[1] }]);
       return set((d) => {
         if (!unitsOf(d).some((u) => u?.slug === a[0])) die(1, `squad-state: ${cmd}: no unit '${a[0]}'`);
@@ -959,7 +973,7 @@ function main(argv: string[]): void {
     case "ext-deps-status": {
       need(1);
       const doc = b.load();
-      for (const r of unique(unitsOf(doc).filter((u) => u?.slug === a[0]).flatMap((u) => arr(u.ext_deps)))) say(`${raw(r)}\t${extStatus(file, b, raw(r))}`);
+      for (const r of unique(unitsOf(doc).filter((u) => u?.slug === a[0]).flatMap((u) => arr(u.ext_deps)))) say(`${raw(r)}\t${extStatus(file, b, raw(r), firstUnit(unitsOf(doc), a[0]))}`);
       return;
     }
     case "unit-tier":
@@ -977,13 +991,13 @@ function main(argv: string[]): void {
     case "ready-units": {
       // Planned units whose EVERY dep is satisfied -> dispatchable now (the Lead fans them out each tick).
       // An ext dep counts only when the peer unit is done (live or archived) or the PR is merged; missing blocks.
-      const doc = b.load(), us = unitsOf(doc), xd = extDone(file, b, doc), t = Date.now() / 1000;
+      const doc = b.load(), us = unitsOf(doc), t = Date.now() / 1000;
       const waits = b instanceof StoreBackend ? questions.waiting(b.store, b.project, b.topic).map(questions.entryOf) : arr(doc.waiting_on_you);
       const given = b instanceof StoreBackend ? slotted(b.store, b.project, t) : null;
       for (const u of us.filter((x) => x?.status === "planned")) {
         if (truthy(alt(u.hold, false)) || questions.blockingForUnit(waits, raw(u.slug))) continue;
         if (!arr(u.deps).every((s) => satisfied(us, s, u.slug))) continue;
-        if (arr(u.ext_deps).some((x) => !has(xd, x))) continue;
+        if (extUnmet(file, b, u).length) continue;
         if (cmp(alt(u.wait_until, 0), t) > 0) continue;
         // max_builders (U146): only the unit a free Builder slot would go to is ready.
         if (given && !given.has(`${b.topic}\0${raw(u.slug)}`)) continue;
@@ -1527,10 +1541,10 @@ function cancelUnit(file: string, a: string[], b: Backend): void {
   const fin = alt(us.filter((u) => u?.slug === slug).map((u) => u.superseded_by)[0], "");
   say(fin === "" ? `cancelled ${slug}` : `cancelled ${slug} -> ${raw(fin)}`);
   // One line per planned dependent, so the Lead sees what this unblocked.
-  const xd = extDone(file, b, doc), t = Date.now() / 1000;
+  const t = Date.now() / 1000;
   for (const d of us.filter((u) => u?.status === "planned" && arr(u.deps).some((x) => eq(x, slug)))) {
     const unmet = arr(d.deps).filter((s) => !satisfied(us, s, d.slug));
-    const unmetx = arr(d.ext_deps).filter((e) => !has(xd, e));
+    const unmetx = extUnmet(file, b, d);
     const self = interp(d.slug);
     if (unmet.length) say(`dependent ${self}: now blocked by ${interp(unmet[0])}${dropped(firstUnit(us, unmet[0])) ? ` ${DROPPED}` : ""}`);
     else if (unmetx.length) say(`dependent ${self}: now blocked by ${interp(unmetx[0])}`);

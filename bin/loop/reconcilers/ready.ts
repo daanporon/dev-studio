@@ -31,11 +31,12 @@ import { liveSquads } from "./liveness.ts";
 import { blockingForUnit, entryOf, waiting } from "../messages/questions.ts";
 import { repairDashes } from "../squad/unit-dash.ts";
 import { settleWithdrawn, withdrawRefused } from "../squad/queued-builder.ts";
+import { mainRead, mainRepo, mainSince } from "../squad/main-wait.ts";
 import { extDone, extProblem, parseExtRef, ticketInfo, ticketRow } from "../squad/ext-ref.ts";
 import { approvedPlans, canonPath, planQuestionId, planQuestions } from "../squad/plan-approved.ts";
 
 type Unit = { id: number; slug: string; status: string | null; deps: string | null; ext_deps: string | null; hold: number | null;
-  wait_until: number | null; superseded_by: string | null; into_merged: number | null; tier: string | null; plan: string | null };
+  wait_until: number | null; superseded_by: string | null; into_merged: number | null; tier: string | null; plan: string | null; doc?: string | null };
 
 // U3 (thinker-start-triage): a suspended feature squad's resume holds its not-started approved
 // units with this reason (fulfil/squad.ts); the Thinker's check or register-plan of the approved plan frees them.
@@ -71,7 +72,7 @@ export function readyLine(store: Store, project: string, now: number): { topic: 
     const topic = String(sq.topic);
     // A paused project, squad or Lead cannot use a slot, so it would starve the rest.
     if ((sq.type ?? "feature") !== "feature" || intents(store, { project, squad: topic, role: "lead", suffix: "" }).length) continue;
-    const units = store.db.query("SELECT id, slug, status, deps, ext_deps, hold, wait_until, superseded_by, into_merged FROM units WHERE project = ? AND squad = ? ORDER BY slug")
+    const units = store.db.query("SELECT id, slug, status, deps, ext_deps, hold, wait_until, superseded_by, into_merged, doc FROM units WHERE project = ? AND squad = ? ORDER BY slug")
       .all(project, topic) as Unit[];
     const qs = waiting(store, project, topic).map(entryOf);
     for (const u of readyUnits(store, project, units, now, qs)) cand.push({ topic, id: u.id, slug: u.slug });
@@ -112,7 +113,7 @@ export function depsDone(store: Store, project: string, units: Unit[]): (u: Unit
     }
     return false;
   };
-  return (u) => list(u.deps).every((d) => satisfied(d, u.slug)) && list(u.ext_deps).every((r) => extDone(store, project, r));
+  return (u) => list(u.deps).every((d) => satisfied(d, u.slug)) && list(u.ext_deps).every((r) => extDone(store, project, r, mainSince(u, r)));
 }
 
 // One Builder member wish for a ready unit, shaped like the Lead's `ds request builder --unit`
@@ -177,8 +178,12 @@ function cards(store: Store, project: string, prefix: string, want: Map<string, 
   return actions;
 }
 
-// How a card names a PR or ticket that will not get done by itself.
-function extSays(store: Store, ref: string, kind: string, why: string): string {
+// How a card names a PR, ticket or main that will not get done by itself.
+function extSays(store: Store, ref: string, kind: string, why: string, now: number): string {
+  if (kind === "main") {
+    const repo = mainRepo(ref) ?? "", read = mainRead(store, repo);
+    return `main of ${repo}, which the loop ${read ? `has not read for ${Math.floor((now - read) / 60)} minutes` : "never read"}`;
+  }
   if (kind === "pr") return why === "closed" ? `${ref}, which was closed without merging` : `${ref}, which GitHub does not find (it does not exist, or this host cannot read the repo)`;
   if (why === "cancelled") return `${ref}, which was cancelled`;
   if (why === "no key") return `${ref}, which this host cannot read: ${ticketInfo(ticketRow(store, ref)).error}`;
@@ -189,6 +194,8 @@ function extSays(store: Store, ref: string, kind: string, why: string): string {
 function extFix(bad: { kind: string; why: string }[]): string {
   const outside = bad.filter((b) => b.kind !== "unit");
   if (!outside.length) return "Fix the ref";
+  if (outside.every((b) => b.kind === "main")) return "Check that `gh` on this host can read the workflow runs of that repo and that a squad works in it, name the right repo";
+  if (outside.some((b) => b.kind === "main")) return "Make each of them readable from this host or finish it, name the right ones";
   if (outside.some((b) => b.why === "no key" || b.why === "unreadable")) return "Make the ticket readable from this host, name another one";
   const lost = outside.filter((b) => b.why === "missing");
   const of = (bs: typeof outside, pr: string, ticket: string, both: string) =>
@@ -198,26 +205,27 @@ function extFix(bad: { kind: string; why: string }[]): string {
   return of(outside, "Reopen and merge the PR, name the right one", "Reopen and complete the ticket, name the right one", "Reopen and finish them, name the right ones");
 }
 function extWhat(kind: string, why: string): string {
+  if (kind === "main") return "a main the loop cannot read";
   if (kind === "pr") return why === "closed" ? "a PR that was closed without merging" : "a PR that GitHub does not find";
   return why === "cancelled" ? "a ticket that was cancelled" : why === "missing" ? "a ticket that is not found" : "a ticket the loop cannot read";
 }
 
 export function extDepCards(store: Store, project: string, now = 0): Action[] {
   const want = new Map<string, Card>();
-  const rows = store.db.query(`SELECT squad, slug, status, ext_deps FROM units u WHERE project = ? AND ext_deps IS NOT NULL AND ext_deps != '[]'
+  const rows = store.db.query(`SELECT squad, slug, status, ext_deps, doc FROM units u WHERE project = ? AND ext_deps IS NOT NULL AND ext_deps != '[]'
     AND NOT EXISTS (SELECT 1 FROM squads s WHERE s.project = u.project AND s.topic = u.squad AND s.status = 'closed')`).all(project) as Row[];
   for (const u of rows) {
     // A started unit's PR counts too: its Builder is paused until the PR merges (dependency-waits.ts).
     const status = String(u.status);
     if (status !== "planned" && status !== "dispatched") continue;
     const bad = list(u.ext_deps as string | null).flatMap((ref) => {
-      const why = extProblem(store, project, ref), kind = parseExtRef(ref)?.kind ?? "unit";
-      // Another squad's unit counts for a planned unit only; a PR or a ticket for a started one too.
+      const why = extProblem(store, project, ref, now, mainSince(u, ref)), kind = parseExtRef(ref)?.kind ?? "unit";
+      // Another squad's unit counts for a planned unit only; a PR, a ticket or a main for a started one too.
       return why && (kind !== "unit" || status === "planned") ? [{ ref, why, kind }] : [];
     });
     if (!bad.length) continue;
     const outside = bad.filter((b) => b.kind !== "unit"), refs = bad.filter((b) => b.kind === "unit").map((b) => b.ref);
-    const says = [...(refs.length ? [`${refs.join(", ")}, which no squad has`] : []), ...outside.map((b) => extSays(store, b.ref, b.kind, b.why))];
+    const says = [...(refs.length ? [`${refs.join(", ")}, which no squad has`] : []), ...outside.map((b) => extSays(store, b.ref, b.kind, b.why, now))];
     const what = !outside.length ? "a unit that does not exist" : bad.length > 1 ? "work that will not finish" : extWhat(outside[0].kind, outside[0].why);
     const fix = extFix(bad);
     want.set(`${EXT_CARD}${u.squad}/${u.slug}`, { squad: String(u.squad), key: bad.map((b) => (b.kind !== "unit" ? `${b.ref}:${b.why}` : b.ref)).join(","), payload: {
@@ -258,7 +266,7 @@ export function ready(ctx: TickCtx): Action[] {
     // gone row is settled so the unit can be wished again.
     withdrawRefused(store, project, topic, now);
     settleWithdrawn(store, project, topic, now);
-    const units = store.db.query("SELECT id, slug, status, deps, ext_deps, hold, wait_until, superseded_by, into_merged, tier, plan FROM units WHERE project = ? AND squad = ? ORDER BY slug")
+    const units = store.db.query("SELECT id, slug, status, deps, ext_deps, hold, wait_until, superseded_by, into_merged, tier, plan, doc FROM units WHERE project = ? AND squad = ? ORDER BY slug")
       .all(project, topic) as Unit[];
     const questions = waiting(store, project, topic).map(entryOf);
     for (const u of readyUnits(store, project, units, now, questions)) {
