@@ -224,8 +224,58 @@ test("a stop that failed with 'No such process' and nothing listening raises no 
 test("'No such process' with a port of the group still listening raises a card", async () => {
   const f = fixture();
   await stopped(f, NO_PROCESS, { ports: "[5555]" });
-  f.s.upsert("observed_procs", { project: "p", wt: f.w.lead }, { observed_at: 1, listen: JSON.stringify([{ port: 5555, since: 1, comm: "x", addr: "any", src: "proc" }]) });
+  listen(f, f.w.tester);
   expect(alerts(f.run(1_002))).toHaveLength(1);
+});
+
+const listen = (f: ReturnType<typeof fixture>, wt: string, ports = [5555]) =>
+  f.s.upsert("observed_procs", { project: "p", wt }, { observed_at: 1, listen: JSON.stringify(ports.map((port) => ({ port, since: 1, comm: "x", addr: "any", src: "proc" }))) });
+const DAY = 86_400;
+
+test("another worktree listening on the same port raises no card, at once or a day later", async () => {
+  for (const later of [false, true]) {
+    const f = fixture();
+    await stopped(f, NO_PROCESS, { ports: "[5555]" });
+    if (!later) listen(f, f.w.lead);
+    expect(alerts(f.run(1_002))).toHaveLength(0);
+    listen(f, f.w.lead);
+    expect(alerts(f.run(1_002 + DAY))).toHaveLength(0);
+  }
+});
+
+test("a stop is judged once: a port the owner's worktree opens later raises no card", async () => {
+  const f = fixture();
+  const id = await stopped(f, NO_PROCESS, { ports: "[5555]" });
+  expect(alerts(f.run(1_002))).toHaveLength(0);
+  expect(f.result(id)).toMatchObject({ card: false, code: 1 });
+  listen(f, f.w.tester);
+  expect(alerts(f.run(1_003))).toHaveLength(0);
+});
+
+test("a stop judged as failed keeps its card after the port closes and after a day", async () => {
+  const f = fixture();
+  const id = await stopped(f, NO_PROCESS, { ports: "[5555]" });
+  listen(f, f.w.tester);
+  expect(alerts(f.run(1_002))).toHaveLength(1);
+  expect(f.result(id).card).toBe(true);
+  listen(f, f.w.tester, []);
+  expect(alerts(f.run(1_002 + 2 * DAY))).toHaveLength(1);
+});
+
+test("a stop with no verdict and over a day old raises nothing", async () => {
+  const f = fixture();
+  const id = await stopped(f, "exit 3");
+  expect(alerts(f.run(2_000 + DAY + 1))).toHaveLength(0);
+  expect(f.result(id)).toMatchObject({ card: false, code: 3 });
+});
+
+test("a stop found lost a day after it was claimed still raises one card", () => {
+  const f = fixture();
+  const a = f.entry(f.w.tester, "squad", "echo x");
+  f.s.db.run(`UPDATE exposed SET gone_at = 900, gone_why = 'squad-done', stop_state = 'running', stop_at = 1000, stop_result = '{"ids":[${a}]}'`);
+  f.s.db.run("UPDATE squads SET status = 'done'");
+  expect(alerts(f.run(1_000 + 2 * DAY))).toHaveLength(1);
+  expect(alerts(f.run(1_001 + 2 * DAY))).toHaveLength(1);
 });
 
 test("'No such process' beside another error raises a card", async () => {
@@ -377,6 +427,17 @@ test("a side owner's stop settles lost once its host or the owner is fenced, or 
     expect(events(f.s, "expose_stop").at(-1)?.payload).toContain(why);
     expect(JSON.stringify(alerts(f.run(1_100)))).toContain(`was lost (${why}`);
   }
+});
+
+test("a side stop held for days and then settled lost by the fulfiller still raises one card", async () => {
+  const f = sideFixture();
+  const id = f.entry(f.owner, "member", "make down");
+  f.s.db.run("UPDATE members SET status = 'gone' WHERE wt = ?", [f.owner]);
+  const [a] = stops(f.run(1_000));
+  f.s.db.run("UPDATE hosts SET fenced_at = 900");
+  await f.exec(a, 1_000 + 2 * DAY);
+  expect(f.row(id).stop_state).toBe("lost");
+  expect(alerts(f.run(1_001 + 2 * DAY))).toHaveLength(1);
 });
 
 test("a side stop whose link breaks mid-run settles lost, never retried on main", async () => {
