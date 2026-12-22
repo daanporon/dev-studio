@@ -752,6 +752,10 @@ jt "project proposals: a Linear one is from Linear; a withdrawn one is left out"
 render "$PPL" > "$TMP/pp.txt"
 txt_has "text board: a Linear proposal's line" "◇ $PPL: proposed squad prd-26962 by Linear (feature) — start it on the web board" "$TMP/pp.txt"
 txt_lacks "text board: a withdrawn proposal shows nothing" "gone-withdrawn" "$TMP/pp.txt"
+dbw "INSERT INTO project_proposals (project, id, \"from\", slug, framing, type, start, status, created_at, updated_at) VALUES ('$PPL', 'c8', 'watch', 'rounding', 'The rounding changed.', 'feature', 'investigate', 'proposed', 1, 1)"
+render "$PPL" > "$TMP/pp.txt"
+txt_has "text board: a watched-folders proposal's line" "◇ $PPL: proposed squad rounding by Watched folders (feature, investigate) — start it on the web board" "$TMP/pp.txt"
+dbw "DELETE FROM project_proposals WHERE project = '$PPL' AND id = 'c8'"
 
 # proposal-home U2: another project's squad files a proposal here; this project has no squads.
 PSQ="zzpsq_$$"

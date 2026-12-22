@@ -525,6 +525,7 @@ squad: its Needs you card names it `<client> (MCP)` (a project with no squads sh
 and **the reason you type is shown to the client**.
 A proposal whose slug is already a squad of the project is refused when the client files it.
 The Linear watch is a source too: its cards say `by Linear` ([Tickets assigned to you](#tickets-assigned-to-you)).
+So are the watched folders: `by Watched folders` ([Watched folders](#watched-folders)).
 
 This creates the squad's Run + task and starts **the Lead + the Thinker** (the
 Lead `run-use`s the Run to become its coordinator). **Builders are on-demand** —
@@ -1715,7 +1716,19 @@ account the host is signed in with are left out and only counted; a bot's change
 large change is read only in part, and the brief says so. When GitHub could not be read, or no repo has a
 folder you named, the brief says that in one line.
 
-To see the facts the Studio gets, run `bin/ds watched your-app --date <YYYY-MM-DD>`.
+Next to the brief, each piece of work has a proposed squad on the board, `by Watched folders`: its card says what
+changed and what is worth a look, and lists the changes with their links. **Start…** starts a squad that reviews them
+([`watch-review.md`](../conventions/watch-review.md)), in investigate mode. **Discuss** talks it through with the Studio, which can also
+split the proposal or join it with another one when you say so. **Dismiss** takes it off the board, and its changes are not proposed again.
+
+- More changes to the same work are added to the open proposal, so you do not get a second card.
+- A change that cannot matter (only comments or formatting) is named in the brief and gets no card.
+- At most 10 of these proposals are open at once. A change that has no card yet, for this or another reason, comes
+  back in the next brief, for up to 7 days. That starts with the first brief that filed or skipped a change; changes from
+  before it are not listed again.
+
+To see the facts the Studio gets, the open proposals included, run `bin/ds watched your-app --date <YYYY-MM-DD>`. The Studio files with
+`bin/ds watched propose` and records a change that cannot matter with `bin/ds watched skip`.
 
 ## Connect an MCP client
 

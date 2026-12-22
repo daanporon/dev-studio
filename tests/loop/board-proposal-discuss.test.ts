@@ -72,6 +72,14 @@ test("Discuss sits before Start…, posts one chat message to the Studio, opens 
   } finally { await t.close(); }
 });
 
+test("a watched-folders proposal is discussed as by Watched folders", async () => {
+  const t = await open(proposal({ from: "Watched folders" }));
+  try {
+    await t.click(t.button());
+    expect(t.posts[0].text).toContain("(c1, proposed by Watched folders)");
+  } finally { await t.close(); }
+});
+
 test("a refusal is toasted with the chat route's words and the card stays as it was", async () => {
   const t = await open(proposal());
   try {
