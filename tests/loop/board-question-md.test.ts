@@ -191,3 +191,20 @@ test("a card that advises waiting says why not now, on the Needs-you card and th
   expect((await t.dock()).querySelector('[data-ev="why-not-now"]')?.textContent).toBe("Why not now: u2 rewrites the same file");
   await t.r.window.happyDOM.close();
 }, 30000);
+
+test("an approval asked because the plan could not start by itself says why, on both cards; another card does not", async () => {
+  const why = { self_start_refused: "a unit is hard" };
+  const t = await open([need("q-why", why)], [chatQ("q-why", why)]);
+  await t.click(t.row);
+  const line = await t.until(() => t.d.querySelector('.qbody [data-ev="self-start-refused"]') as any, "the reason on the card");
+  expect(line.textContent).toBe("Not started by itself: a unit is hard");
+  await t.click(t.d.querySelector(".chat-btn"));
+  expect((await t.dock()).querySelector('[data-ev="self-start-refused"]')?.textContent).toBe("Not started by itself: a unit is hard");
+  await t.r.window.happyDOM.close();
+
+  const plain = await open([need("q-plain", {})], [chatQ("q-plain", {})]);
+  await plain.click(plain.row);
+  await plain.until(() => plain.d.querySelector(".qbody"), "the card");
+  expect(plain.d.querySelectorAll('[data-ev="self-start-refused"]').length).toBe(0);
+  await plain.r.window.happyDOM.close();
+}, 30000);

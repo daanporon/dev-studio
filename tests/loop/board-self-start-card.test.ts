@@ -85,7 +85,7 @@ test("after Stop it the Stopped card names the merged PR, the held PR, the pause
     const p = await page(f);
     expect(p.titles).toEqual(["Stopped: note"]);
     const text = await p.open();
-    for (const part of [`Already merged: #7 (${U1}).`, `Held open PRs: #8 (${U2}).`, `Paused units: ${U2}.`, "approve the plan again when the Thinker asks, or have its units cancelled", "It stays while a PR is held."])
+    for (const part of [`Already merged: #7 (${U1}).`, `Held open PRs: #8 (${U2}).`, "Paused units: none.", "Not started: none.", "approve the plan again when the Thinker asks, or have its units cancelled", "It stays while a PR is held."])
       expect(text).toContain(part);
     expect(p.answers()).toEqual([]);
     expect(p.away).toEqual([]);
@@ -104,6 +104,34 @@ test("after Stop it the Stopped card names the merged PR, the held PR, the pause
     f.press(f.cards()[0]!, "OK");
     await f.tick(T + 500);
     expect(f.cards()).toEqual([]);
+  } finally { over(f); }
+});
+
+test("the Stopped card names a unit that had not started, a paused one and a closed one, each in one list", async () => {
+  const f = await started();
+  try {
+    f.press(f.cards()[0]!, "Stop it");
+    await f.tick(T + 100);
+    const said = () => f.cards().map((c) => String(c.question));
+    expect(said()[0]).toContain(`Paused units: none. Not started: ${U1}, ${U2}.`);
+
+    // U1's PR was closed without a merge, and no Builder of it is paused: it is still named.
+    f.pr(U1, 7, { state: "CLOSED" });
+    await f.tick(T + 200);
+    expect(said()).toHaveLength(1);
+    expect(said()[0]).toContain(`Held open PRs: none. Paused units: none. Not started: ${U1}, ${U2}.`);
+  } finally { over(f); }
+});
+
+test("a paused unit with no PR is under Paused units, not under Not started", async () => {
+  const f = await started();
+  try {
+    f.pr(U1, 7);
+    f.s.db.run("UPDATE units SET pr = NULL WHERE slug = ?", [U1]);
+    f.press(f.cards()[0]!, "Stop it");
+    await f.tick(T + 100);
+    const p = await page(f);
+    expect(await p.open()).toContain(`Paused units: ${U1}. Not started: ${U2}.`);
   } finally { over(f); }
 });
 
