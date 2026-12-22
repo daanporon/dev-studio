@@ -343,6 +343,14 @@ test("the login ended card and its window have Log in again, which opens the pop
     expect(d.all(".login-dlg").length).toBe(0);
     expect(d.all(".modal .tabs").length).toBe(1);   // Escape closed the popup only
     expect(d.all(".modal .opt.on").length).toBe(0);
+
+    // With an option picked, Enter on the button presses the button only: the pick is not sent.
+    d.doc.body.dispatchEvent(new d.w.KeyboardEvent("keydown", { key: "2", bubbles: true, cancelable: true }));
+    await wait();
+    expect(d.all(".modal .opt.on").length).toBe(1);
+    d.$(".modal .qfoot .acct-relogin").dispatchEvent(new d.w.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await wait();
+    expect(d.posts.filter((p) => p[0] === "api/answer").length).toBe(0);
   } finally { await d.w.happyDOM.close(); }
 });
 

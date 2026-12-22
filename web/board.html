@@ -6962,7 +6962,7 @@ function AskOverlay({ items, at, setAt, onClose, onShow, toast, onPlan, planOpen
       </div>
       <div class="qfoot">
         ${studioCard && hasAct && html`<${ActBtn} n=${n} toast=${toast} pri=${n.choices.length === 0} />`}
-        ${acts.filter((a) => a.key === "relogin").map((a) => html`<button key=${a.key} class="btn acct-relogin" onClick=${() => onAction(n, a)}>${a.label}</button>`)}
+        ${acts.filter((a) => a.key === "relogin").map((a) => html`<button key=${a.key} class="btn acct-relogin" onClick=${() => onAction(n, a)} onKeyDown=${(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>${a.label}</button>`)}
         ${acts.some((a) => a.key === "show") && html`<button class="btn qsec" onClick=${() => { onClose(); onShow(n.label, n.card_squad || n.squad); }}>Show squad</button>`}
         ${openAct && html`<button class="btn qsec" data-ev="open-debrief" onClick=${() => onDebrief(n)}>Open debrief</button>`}
         ${!studioCard && hasAct && html`<${ActBtn} n=${n} toast=${toast} />`}
