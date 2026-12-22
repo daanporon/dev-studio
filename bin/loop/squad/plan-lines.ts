@@ -113,12 +113,16 @@ export function unitParts(lines: string[], at: number, onLink: (line: number, te
   return parts;
 }
 
+/** A plan text's parsed unit lines; throws PlanLineError on the first one that does not parse. */
+export const planUnits = (text: string, service = "linear"): PlanUnit[] =>
+  text.split("\n").flatMap((line, i) => (UNIT_LINE.test(line) ? [parsePlanLine(i + 1, line, service)] : []));
+
 // {steps, hard, start_now} counted from a plan's unit lines; null when there are none or any line does not parse.
 // start_now = units with no deps, no unfinished ext dep and no hold (the ready-units rule); `extDone` says which
 // refs are done, and without it every ref counts as unfinished.
 export function planUnitFacts(text: string, extDone: (ref: string) => boolean = () => false, service = "linear"): { steps: number; hard: number; start_now: number } | null {
   try {
-    const us = text.split("\n").flatMap((line, i) => (UNIT_LINE.test(line) ? [parsePlanLine(i + 1, line, service)] : []));
+    const us = planUnits(text, service);
     if (!us.length) return null;
     return { steps: us.length, hard: us.filter((u) => u.tier === "hard").length, start_now: us.filter((u) => !u.deps.length && !u.held && u.ext.every(extDone)).length };
   } catch (e) { if (e instanceof PlanLineError) return null; throw e; }

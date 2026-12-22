@@ -189,7 +189,7 @@ export function limitValueProblem(key: string, val: string): string {
   if (key === "afk_hours" && !/^[1-9][0-9]{0,4}$/.test(val)) return `${key} must be whole hours, 1 or more (got '${val}')`;
   if (key === "thinker_rule_min" && !/^[0-9]+$/.test(val)) return `${key} must be whole minutes (got '${val}')`;
   if (key === "unblock_first" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
-  if (key === "ticket_required" && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
+  if ((key === "ticket_required" || key === "plan_self_start") && !["on", "off"].includes(val)) return `${key} must be on or off (got '${val}')`;
   if (key === "tracker" && !["none", "linear"].includes(val)) return `${key} must be none or linear (got '${val}')`;
   if (key === "worktree_provider" && !(PROVIDER_SETTINGS as readonly string[]).includes(val)) return `${key} must be ${PROVIDER_SETTINGS.join(", ")} (got '${val}')`;
   switch (key) {

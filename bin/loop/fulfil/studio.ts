@@ -16,6 +16,8 @@
 //            switches the account off (setAccountEnabled false); by "board" either way
 //            a red-main card (`main`, squad/main-health.ts) records its answer in the red spell, and Start a fix
 //            files its one squad start in that same write; Dismiss counts as "Someone else has it"
+//            a self-started plan's card (`self_start`, squad/self-start.ts) records its answer first: Stop it then takes
+//            the plan's approval back (plan-revoke.ts), Dismiss counts as OK, and a Stopped card stays while a PR is held
 //   studio-move {handle, agent, account, model, effort, from, why}  U264, from limits.ts: move the Studio to the
 //            picked account. Right before it closes anything the handle must still be the Studio's and
 //            studioReady() must still hold (not for a limit move with `menu: true`: Claude's limit menu is on its screen, nothing is typed into it), else nothing happens (limits.ts asks again after its settle
@@ -52,6 +54,8 @@ import { answerSpend, spendCard, type SpendCard } from "../squad/spend-card.ts";
 import { answerReset, cardGrant, unreadable, USE_NOW, type CardGrant } from "../capacity/reset-card.ts";
 import { clearLogin } from "../capacity/login.ts";
 import { answerMain, mainCardOf, type MainCard } from "../squad/main-health.ts";
+import { answerSelfStart, selfStartCardOf, type SelfStartCard } from "../squad/self-start.ts";
+import { revokePlan } from "./plan-revoke.ts";
 import { BACKEND_WANTED, boardStart, MOVE, openSquads, RESTART_APPROVED, RESTART_STUDIO, restartEpisode, restartTry, restartWish, START_STUDIO, START_WANTED, STUDIO_SQUAD, studioBackend, studioFolder, studioFolderThere, studioCandidates, studioMember, studioPrompt, studioReady, studioTerms,
   studioRestartCmd, studioView } from "../squad/studio.ts";
 import { defaultProvider, isBackend } from "../../backend/registry.ts";
@@ -398,7 +402,7 @@ const studio: Fulfiller = {
       const card = store.db.query("SELECT doc FROM observed_alerts WHERE project = ? AND id = ?").get(a.project, p.id) as Row | null;
       // A move card (studio_move ask) approves the move only when answered with its own suggestion
       // ("move it"); Dismiss (an empty answer) or any other text, e.g. after restarting it by hand, only clears it.
-      let askMove = false, moveUp = false, restart: string | null = null, start: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null, reset: CardGrant | null = null, spend: SpendCard | null = null, main: MainCard | null = null;
+      let askMove = false, moveUp = false, restart: string | null = null, start: string | null = null, credits: { agent: string; account: string; enabled: boolean } | null = null, loggedIn: { agent: string; account: string } | null = null, reset: CardGrant | null = null, spend: SpendCard | null = null, main: MainCard | null = null, selfStart: SelfStartCard | null = null;
       const said = (p.answer ?? "").trim().toLowerCase();
       // Self-review U4: the weekly card answered Start review. Any other answer (Skip) only clears it.
       const reviewDate = CARD_ID.exec(p.id)?.[1];
@@ -418,6 +422,7 @@ const studio: Fulfiller = {
         reset = cardGrant(doc);
         spend = spendCard(doc);
         main = mainCardOf(doc);
+        selfStart = selfStartCardOf(doc);
         // claude-login-ended U3: a login-ended card (login-card.ts) answered Logged in ends the hold, Switch it off disables the account.
         const l = doc?.login;
         if (l && typeof l.agent === "string" && typeof l.account === "string") {
@@ -439,6 +444,16 @@ const studio: Fulfiller = {
       }
       // Before the resolve: a replay finds the spell answered, so it never starts a second fix and never loses the answer.
       const mainDone = main ? store.tx(() => answerMain(store, a.project!, main!, said, at, "board")) : {};
+      // Recorded before the take-back, so the PRs are held from here on; a replay after a failed one takes it back again.
+      const own = selfStart ? store.tx(() => answerSelfStart(store, a.project!, selfStart!, said, at, "board")) : {};
+      if (own.refused) {
+        finishRequest(store, a, { ok: true, spend_refused: own.refused, kept: p.id }, at);
+        return { done: true };
+      }
+      if (own.stop) {
+        const r = await revokePlan(store.root, a.project, own.stop.squad, own.stop.plan, "you stopped the plan that started by itself");
+        if (r.code !== 0) return { retry: errOf(r, "revoke-plan") };
+      }
       const o = await spawn([join(ROOT, "bin", "lib", "alerts.sh"), join(store.root, a.project, "alerts.json"), "resolve", p.id], {}, 30_000);
       if (o.code !== 0) return { retry: errOf(o, "alerts.sh") };
       store.db.run("DELETE FROM observed_alerts WHERE project = ? AND id = ?", [a.project, p.id]);

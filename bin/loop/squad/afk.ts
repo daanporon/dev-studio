@@ -171,7 +171,11 @@ export type Decision = {
   id: number; project: string; squad: string; question: string; seq: number | null; spell: number | null; asker: string | null;
   risk: string; why: string; unit: string | null; plan: string | null; decided_at: number;
   verdict: string | null; verdict_text: string | null; verdict_at: number | null; verdict_by: string | null; settled_at: number | null; seen_at?: number | null; asked?: string | null;
+  /** `self-start`: a small plan that started by itself (squad/self-start.ts), on the answer `direction_seq`. Null: decided while away. */
+  kind?: string | null; direction_seq?: number | null;
 };
+export const SELF_START = "self-start";
+export const isSelfStart = (d: Decision): boolean => d.kind === SELF_START;
 
 /** One decision row, in the caller's transaction (squad-state.sh decide-question). */
 export function recordDecision(s: Store, d: { project: string; squad: string; question: string; seq: number | null; asker: string; risk: Risk;
@@ -192,6 +196,8 @@ export function decisionOf(s: Store, project: string, squad: string, question: s
 const mustFind = (s: Store, project: string, squad: string, question: string): Decision => {
   const d = decisionOf(s, project, squad, question);
   if (!d) throw new AfkError(`no AFK decision '${question}' in ${project}/${squad}`);
+  // Its verdicts are the board card's (OK, Stop it), and only an approval of the plan ends a stop.
+  if (isSelfStart(d)) throw new AfkError(`'${question}' is a plan that started by itself, not an AFK decision: answer its card on the board`);
   return d;
 };
 const questionOf = (s: Store, d: Decision): { title: string; answer: string } => {
@@ -207,9 +213,10 @@ function verdictOn(s: Store, project: string, squad: string, question: string, r
   return d;
 }
 
-/** The operator read the away list (its Seen button): every decision up to the newest one it showed, `row`. */
+/** The operator read the away list (its Seen button): every decision up to the newest one it showed, `row`. A
+ *  self-started plan is never on that list. */
 export function afkSeen(s: Store, project: string, row: number, at: number): void {
-  s.db.run("UPDATE afk_decisions SET seen_at = ? WHERE project = ? AND id <= ? AND seen_at IS NULL", [at, project, row]);
+  s.db.run("UPDATE afk_decisions SET seen_at = ? WHERE project = ? AND id <= ? AND seen_at IS NULL AND kind IS NOT ?", [at, project, row, SELF_START]);
 }
 
 /** The operator keeps a decision, which also marks it read. Kept twice is the same; a changed one is refused. */
@@ -270,41 +277,48 @@ export const AFK_HOLD = "afk hold";
 const holding = (d: Decision): boolean => d.verdict === "change" && d.settled_at == null;
 // ask-operator.sh stores `--doc` relative to the state root and a unit its plan's absolute path: the file name decides,
 // and a plan's approved copy (`<plan>.approved.md`) is that plan.
-const planName = (p: string): string => basename(p).replace(/\.approved\.md$/, ".md");
-const samePlan = (a: string, b: string): boolean => a === b || planName(a) === planName(b);
+export const planName = (p: string): string => basename(p).replace(/\.approved\.md$/, ".md");
+export const samePlan = (a: string, b: string): boolean => a === b || planName(a) === planName(b);
 
 /** The decisions unit `slug`'s merge waits on, oldest first; [] when it may merge. A decision holds the unit it names
  *  (`--unit`), every unit of the plan it names (`--doc`), and with neither (or a `--doc` that is no unit's plan) every
  *  unit of the squad. An lfg squad
- *  decides for itself: nothing holds its merges. */
+ *  decides for itself: none of these holds its merges. A self-started plan the operator stopped holds that plan's units
+ *  (never another's) in every autonomy, until the plan is approved again (squad/self-start.ts). */
 export function mergeHolds(s: Store, project: string, squad: string, slug: string): Decision[] {
-  const sq = s.db.query("SELECT autonomy FROM squads WHERE project = ? AND topic = ?").get(project, squad) as Row | null;
-  if (sq?.autonomy === "lfg") return [];
-  const rows = (s.db.query(`SELECT * FROM afk_decisions WHERE project = ? AND squad = ?
-    AND id IN (SELECT MAX(id) FROM afk_decisions WHERE project = ? AND squad = ? GROUP BY question) ORDER BY id`)
-    .all(project, squad, project, squad) as Decision[]).filter(holding);
-  if (!rows.length) return [];
+  const all = s.db.query("SELECT * FROM afk_decisions WHERE project = ? AND squad = ? ORDER BY id").all(project, squad) as Decision[];
+  if (!all.some(holding)) return [];
   const units = s.db.query("SELECT slug, plan FROM units WHERE project = ? AND squad = ?").all(project, squad) as Row[];
   const plans = units.map((u) => String(u.plan ?? "")).filter(Boolean);
   const plan = String(units.find((u) => u.slug === slug)?.plan ?? "");
+  const ofPlan = (d: Decision): boolean => !!d.plan && !!plan && samePlan(d.plan, plan);
+  const stops = all.filter((d) => isSelfStart(d) && holding(d) && ofPlan(d));
+  const sq = s.db.query("SELECT autonomy FROM squads WHERE project = ? AND topic = ?").get(project, squad) as Row | null;
+  if (sq?.autonomy === "lfg") return stops;
+  const newest = new Map(all.filter((d) => !isSelfStart(d)).map((d) => [d.question, d]));
   // A `--doc` that is no unit's plan (a brainstorm, a note) names no units: it holds the squad, as naming nothing does.
   const squadWide = (d: Decision): boolean => !d.unit && (!d.plan || !plans.some((p) => samePlan(d.plan!, p)));
-  return rows.filter((d) => squadWide(d) || d.unit === slug || (!!d.plan && !!plan && samePlan(d.plan, plan)));
+  return [...stops, ...[...newest.values()].filter((d) => holding(d) && (squadWide(d) || d.unit === slug || ofPlan(d)))].sort((x, y) => x.id - y.id);
 }
 
-/** One line for a held merge: what it waits on. */
-export const holdWhy = (ds: Decision[]): string => ds.map((d) => `${d.question} (changed, not settled)`).join(", ");
+/** Whether the operator's stop of a self-started plan holds unit `slug`'s merge. */
+export const stopHolds = (s: Store, project: string, squad: string, slug: string): boolean => mergeHolds(s, project, squad, slug).some(isSelfStart);
 
-/** The project's units that are not done and whose merge waits on a decision, for `ds afk <project>`. */
-export function heldUnits(s: Store, project: string): { squad: string; slug: string; why: string }[] {
+/** One line for a held merge: what it waits on. */
+export const holdWhy = (ds: Decision[]): string => ds.map((d) => (isSelfStart(d)
+  ? `${d.question} (the operator stopped this plan: until they approve it again or its units are cancelled)` : `${d.question} (changed, not settled)`)).join(", ");
+
+/** The project's units that are not done and whose merge waits on a decision, for `ds afk <project>`. `away`: on one
+ *  decided while the operator was away, not only on a self-started plan they stopped (that has its own card). */
+export function heldUnits(s: Store, project: string): { squad: string; slug: string; why: string; away: boolean }[] {
   const squads = s.db.query("SELECT DISTINCT squad FROM afk_decisions WHERE project = ?").all(project) as Row[];
-  const out: { squad: string; slug: string; why: string }[] = [];
+  const out: { squad: string; slug: string; why: string; away: boolean }[] = [];
   for (const { squad } of squads) {
     const units = s.db.query("SELECT slug FROM units WHERE project = ? AND squad = ? AND COALESCE(status, '') NOT IN ('done', 'cancelled') ORDER BY slug")
       .all(project, String(squad)) as Row[];
     for (const { slug } of units) {
       const ds = mergeHolds(s, project, String(squad), String(slug));
-      if (ds.length) out.push({ squad: String(squad), slug: String(slug), why: holdWhy(ds) });
+      if (ds.length) out.push({ squad: String(squad), slug: String(slug), why: holdWhy(ds), away: !ds.every(isSelfStart) });
     }
   }
   return out;

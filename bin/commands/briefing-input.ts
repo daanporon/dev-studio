@@ -387,7 +387,7 @@ export function collect(s: Store, w: Window): Facts {
   }
 
   // The board's held-merges row (afk-quieter), listed and counted here too.
-  const held = heldUnits(s, label).length;
+  const held = heldUnits(s, label).filter((h) => h.away).length;
   if (held) alerts.push({ id: "held-merges", title: held === 1 ? "1 merge waits on you" : `${held} merges wait on you`, text: "You changed a decision and its Thinker has not settled it yet.", age: null, new: false, ref: undefined, place: "needs", card: undefined });
   return {
     label, date: w.date, since, until,
