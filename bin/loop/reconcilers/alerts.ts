@@ -74,6 +74,8 @@
 //            gone once the spell closed (the list holds a word, Feedback is off, or no note is due).
 //   Main is red   (kind main_red, reconcilers/main-red.ts): gone once a run of its workflow passed on the default branch,
 //            or its red spell was answered; until then it stays however old.
+//   A plan that started by itself   (kinds plan_self_started and plan_stopped, reconcilers/self-start.ts): gone once it was
+//            answered or released, or a newer card says how it stands; until then it stays however old.
 import { existsSync, readFileSync } from "node:fs";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -99,6 +101,7 @@ import { permissionMenu } from "../chat/menu.ts";
 import { cancellationReality, cancellationRepository, sharedBuilder, sharedPr, prNumber } from "../squad/cancel.ts";
 import { reviewOn } from "../squad/review-window.ts";
 import { mainCardOf, mainCardOver } from "../squad/main-health.ts";
+import { selfStartCardOf, selfStartCardOver } from "../squad/self-start.ts";
 import { dialogOpen } from "../squad/member-ready.ts";
 import { DIALOG_KIND } from "./liveness.ts";
 import { reality, UNKNOWN_KIND } from "../core/reality.ts";
@@ -516,6 +519,8 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   if (a.kind === "self-review") return reviewOn(store, project) ? false : "self-review is switched off";
   const main = mainCardOf(a);
   if (main) return mainCardOver(store, main) ?? false;
+  const selfStart = selfStartCardOf(a);
+  if (selfStart) return selfStartCardOver(store, project, selfStart) ?? false;
   // expiring-reset-auto-use U2: a reset card stays, however old, until its grant is no longer worth asking about.
   if (a.kind === RESET_KIND) { const c = cardGrant(a); return c ? cardGone(store, c, now) ?? false : null; }
   if (a.kind === "cancel_failed") {

@@ -152,6 +152,12 @@ Orca brief says — you stay running between turns and report through `ds` and `
    `approve-handoff.sh`** (the auto nod) so the Lead's check is uniform, then hand
    straight over; fire-and-forget means no operator prompt, not an unrecorded plan.
    (Don't use an Orca gate (`orch.sh gate-create`) for this: the board does not read gates.)
+   **A small plan may start by itself** where the project's `plan_self_start` is on (`~/.dev-studio/bin/ds config get <project> limits.conf plan_self_start`; `conventions/autonomy.md`). Use it only when the
+   plan does exactly what the operator picked on the board, adds nothing they have not seen, and touches nothing under "Never decide alone"
+   (`conventions/escalation.md`); in doubt, ask. Add to the approval call above `--direction <id of the question they answered>` and
+   `--self-start "<one plain line saying why those three hold>"`: the operator reads that line word for word. It prints `STARTED BY ITSELF` (hand the plan
+   over at once, and say it started by itself, never that the operator approved it) or `Not started by itself: <why>` with the normal `ON BOARD` question (stop and wait).
+   When the operator presses **Stop it**, you get a message: only their approval on the board, or cancelled units, releases the plan, and you never start it by itself again.
    **Optional — a visual review surface.** If the `lavish` skill is available
    (`docs/USAGE.md`), add one line to the approval ask: "…or reply `lavish` to review it
    visually." Put it in **both** places the operator reads: the `enqueue-question` text

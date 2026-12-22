@@ -39,7 +39,7 @@ export async function run(argv: string[]): Promise<number> {
     const QID = planQuestionId(topic, PLAN);
     // The newest open one: a re-ask under a new id is the question the operator was answering.
     const open = planQuestions<any>(st?.waiting_on_you ?? [], topic, PLAN).at(-1);
-    let cleared: string;
+    let cleared: string, self: { title?: string; answer?: string; direction?: string } | null = null;
     if (open) {
       const rq = await runCmd([SS, STATE, "resolve-question", String(open.id), "--answer", "approved"]);
       writeOut(rq.out); writeErr(rq.err);
@@ -49,38 +49,44 @@ export async function run(argv: string[]): Promise<number> {
       // The board's answer closes the question before the Thinker gets here: that is no mismatch.
       const done = await answered(SS, STATE, topic, PLAN);
       if (!done && (st?.autonomy ?? "checkpoints") !== "lfg") writeErr(`approve-handoff: warning: no open question '${QID}' in ${STATE} — queue left alone (was approval asked under a different id?)\n`);
-      cleared = `no open '${QID}' question to resolve${done ? `, ${done} already answered` : ""}`;
+      // small-plans-start-themselves: a plan the store started has no operator approval to hand over.
+      self = done?.self_start ?? null;
+      cleared = `no open '${QID}' question to resolve${done ? `, ${done.id} already answered` : ""}`;
     }
     // U269: the approval widens the squad's framing — say so in the state (once per plan) and in the handoff.
     const date = new Date().toISOString().slice(0, 10);
     const stNow = readJson(STATE);
     const framing = String(stNow?.framing ?? "");
     const pname = basename(PLAN);
-    if (!framing.includes(`operator approved ${pname};`)) {
-      const next = `${framing}${framing ? " " : ""}· ${date}: operator approved ${pname}; the squad builds it`;
+    const pick = self ? `"${self.title}: ${self.answer}" (${self.direction})` : "";
+    const [mark, note] = self ? [`${pname} started by itself on`, `${pname} started by itself on the operator's pick ${pick}`] : [`operator approved ${pname};`, `operator approved ${pname}`];
+    if (!framing.includes(mark)) {
+      const next = `${framing}${framing ? " " : ""}· ${date}: ${note}; the squad builds it`;
       const sf = await runCmd([SS, STATE, "set-framing", next]);
       writeOut(sf.out); writeErr(sf.err);
       if (sf.rc !== 0) return sf.rc;
     }
-    const body = `report-path=${PLAN}\nApproved (${cleared}, register-plan dry-run passed: ${nUnits} units). Ready to build.\nThe operator approved this plan for squad ${topic} on ${date} (it is in approved_plans). It widens the squad's framing: build it.`;
+    const word = self ? `Started by itself (register-plan dry-run passed: ${nUnits} units). Ready to build.\nThis small plan started by itself for squad ${topic} on ${date}, on the operator's pick ${pick}; they were not asked to approve it and can stop it from the board. It is in approved_plans`
+      : `Approved (${cleared}, register-plan dry-run passed: ${nUnits} units). Ready to build.\nThe operator approved this plan for squad ${topic} on ${date} (it is in approved_plans)`;
+    const body = `report-path=${PLAN}\n${word}. It widens the squad's framing: build it.`;
     const sent = await runCmd([ORCH, "send-worker", LEAD_WT, "handoff", body]);
     writeOut(sent.out); writeErr(sent.err);
     if (sent.rc !== 0) return sent.rc;
-    writeOut(`approve-handoff: ${PLAN} approved (${cleared}, ${nUnits} units) and handed off to ${LEAD_WT}\n`);
+    writeOut(`approve-handoff: ${PLAN} ${self ? "started by itself" : "approved"} (${cleared}, ${nUnits} units) and handed off to ${LEAD_WT}\n`);
     return 0;
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-// The id of an answered approval question for this plan, among the latest answers; "" when there is none.
-async function answered(ss: string, state: string, topic: string, plan: string): Promise<string> {
+// The answered approval question for this plan, among the latest answers, or null.
+async function answered(ss: string, state: string, topic: string, plan: string): Promise<any> {
   const list = await runCmd([ss, state, "answered-questions", "--limit", "20"]);
-  if (list.rc !== 0) return "";
+  if (list.rc !== 0) return null;
   for (const id of new Set(list.out.split("\n").map((l) => l.split("\t")[1] ?? "").filter((i) => i.startsWith("plan-")))) {
     const q = await runCmd([ss, state, "question", id]);
     if (q.rc !== 0) continue;
-    try { if (planQuestions([JSON.parse(q.out)], topic, plan).length) return id; } catch { /* not JSON: not a match */ }
+    try { const x = JSON.parse(q.out); if (planQuestions([x], topic, plan).length) return x; } catch { /* not JSON: not a match */ }
   }
-  return "";
+  return null;
 }
 
 function isFile(p: string): boolean { try { return require("node:fs").statSync(p).isFile(); } catch { return false; } }
