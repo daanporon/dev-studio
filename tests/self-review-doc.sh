@@ -61,6 +61,31 @@ has conventions/self-review.md "direction-review"
 has conventions/self-review.md "Fixes in the window"
 has conventions/self-review.md "**what would end it**"
 has conventions/self-review.md "must fail on a real past case"
+# The dev-studio round's wider scope.
+has conventions/self-review.md "end with work worth building"
+has conventions/self-review.md "**the program**, **how it is used**, **this repo**"
+has conventions/self-review.md "Items that save steering or many tokens come first"
+has conventions/self-review.md "which count the next round should see go down"
+has conventions/self-review.md "\"Landed\" alone is not an answer"
+has conventions/self-review.md "**No previous round in the facts:**"
+has conventions/self-review.md "a quarter or more against the window before"
+has conventions/self-review.md "where did the operator have to step in?"
+has conventions/self-review.md "3 chats, or from 1 when work stood still"
+has conventions/self-review.md "gh issue list --state open"
+has conventions/self-review.md "those from other machines apart"
+has conventions/self-review.md "never comments on, labels or closes an issue"
+has conventions/self-review.md "Board chats are private too"
+# A project round that got the host-wide facts.
+has conventions/self-review.md "### When this project checks dev-studio"
+has conventions/self-review.md "**at most five notes**"
+has conventions/self-review.md "Never plan or propose a dev-studio fix"
+has docs/USAGE.md "reads the board chats"
+has docs/USAGE.md "Let only one machine propose the fixes"
+# The facts' headings the recipe sends the Thinker to.
+for h in "Where the operator steered" "Merged into dev-studio" "Feedback posted from this host"; do
+  has conventions/self-review.md "\"$h\""
+  if grep -qF -- "$h" "$ROOT/bin/commands/review-input.ts" "$ROOT/bin/loop/squad/review-steering.ts"; then ok "review-input prints $h"; else bad "review-input prints no $h"; fi
+done
 has roles/thinker.md "A framing that names \`conventions/self-review.md\` is an **investigate** start"
 has AGENTS.md "bin/ds review-input <label>"
 has docs/USAGE.md "(../conventions/self-review.md)"
