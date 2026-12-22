@@ -61,7 +61,7 @@ function prCards(store: Store): Action[] {
     const pr = prRow(store, project, squad, String(u.slug), n);
     if (!pr || pr.state !== "OPEN" || pr.gone_at != null) continue;
     const slug = String(u.slug), attempt = Number(u.attempt ?? 2);
-    out.push(...alertAction(store, { project, squad: null, key: `host-requeue.${u.squad}.${slug}`, episode: `${slug}#${attempt}`, unit: slug,
+    out.push(...alertAction(store, { project, squad: null, key: `host-requeue.${u.squad}.${slug}`, episode: `${slug}#${attempt}`, unit: slug, card: "old_pr_open", fields: { squad: u.squad },
       title: `Old PR #${n} of ${slug} is still open`,
       // No retry_host: the operator moved the unit's Builder to main (U16), no host was lost.
       text: (u.retry_host ? `Host ${u.retry_host} was lost, so unit ${slug} of squad ${u.squad} started again on another seat (attempt ${attempt}). `

@@ -35,7 +35,7 @@ const trackerComment: Fulfiller = {
     x.store.event("tracker_comment_failed", { project: a.project, squad, unit: p.unit, payload: { stop: p.stop, ref: p.ref, error: why } });
     const o = await alert(x.store, a.project, subjectOf(squad, p.unit), "tracker-comment",
       `The loop could not post the ${p.stop} comment on the ticket of ${p.unit}: ${why}. Add the note to the ticket by hand, or fix the tracker setup (docs/USAGE.md, "Tickets in Linear").`,
-      { title: "Tracker comment failed", fields: { kind: "tracker", unit: p.unit, stop: p.stop }, who: { squad, unit: p.unit } });
+      { title: "Tracker comment failed", fields: { kind: "tracker", squad, unit: p.unit, stop: p.stop }, who: { squad, unit: p.unit } });
     return o.code === 0;
   },
 };

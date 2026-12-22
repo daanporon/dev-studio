@@ -2,21 +2,54 @@
 // `needs` = an ask only the operator can answer (Needs-you); `note` = loop status (the collapsed Loop notes
 // under Needs-you, and on its squad's row); `later` = a card that often heals itself, held back until it has
 // lasted `needs_grace_min`. board-data.ts feeds it the card and the clock.
-// The rule (U7): Needs-you holds every card that only leaves when the operator acts.
+// The rule (U7): Needs-you holds every card that only leaves when the operator acts. CARD_KINDS says it per kind.
 // Two cards of a squad's unit wait on that squad's Lead first, as a note, until `refusal_needs_min`: a refusal of
 // the squad's request (U9) and a stopped review (U2: the Builder tells its Lead, who asks the operator before any
 // retry). A stopped review with no squad (no unit found) is needs at once.
 export type Place = "needs" | "note" | "later";
 export type CardLike = { subject?: unknown; squad?: unknown; id?: unknown; kind?: unknown; title?: unknown; since?: unknown; reason?: unknown; text?: unknown; question?: unknown };
 
-// Kept by `kind` where the card has one, else by the id prefix or the title it had before kinds.
-const NEEDS_KINDS = new Set(["out_of_credits", "login_ended", "agent_broken", "restart_failed", "review_stopped", "loop_refusal", "cancel_failed", "account_skills", "studio_move_up", "studio_move_backend", "studio_start", "questions_dropped", "archive_slow", "permission_prompt", "dialog_held", "self-review", "reset_expiring", "runaway_unit", "runaway_pause", "ext_dep_missing", "main_red"]);
+// Every card kind and its place (loop-notes-cleanup U2; tests/loop/card-place.test.ts holds each source to it).
+// needs = only the operator can fix it. squad = its Lead can, so the card carries `squad`. quiet = nobody has to act
+// (`reason` says why). note = a loop note, not yet placed. `squad`, `quiet` and `note` all show as loop notes for now.
+// grace = it often heals itself: held back for `needs_grace_min` first.
+// leadFirst = a squad's card waits on its Lead until `refusal_needs_min`.
+// stays = the problem lasts until someone fixes it and its source raises it once: age does not end it (alerts.ts).
+export type TablePlace = "needs" | "squad" | "quiet" | "note";
+export type CardKind = { place: TablePlace; grace?: true; leadFirst?: true; stays?: true; reason?: string };
+const needs: CardKind = { place: "needs" }, heals: CardKind = { place: "needs", grace: true }, lasts: CardKind = { place: "needs", stays: true };
+const lead: CardKind = { place: "needs", leadFirst: true }, squad: CardKind = { place: "squad" };
+const quiet = (reason: string): CardKind => ({ place: "quiet", reason });
+
+export const CARD_KINDS: Record<string, CardKind> = {
+  out_of_credits: heals, agent_broken: heals, pr_read_failing: heals, ticket_watch_failed: heals, start_failed: heals, send_failed: heals,
+  review_stopped: lead, loop_refusal: lead,
+  board_tls: lasts, board_stopped: lasts, link_stopped: lasts, remove_stopped: lasts, settings_file: lasts, restart_by_hand: lasts, leftover_stuck: lasts,
+  login_ended: needs, studio_limited: heals, studio_context: needs, studio_adopt: heals, studio_start: heals, studio_move_up: needs,
+  studio_move_backend: needs, restart_failed: needs, lifecycle_failed: heals, cancel_failed: needs, account_skills: needs,
+  agent_unknown: heals, agent_rebroke: heals, agent_busy: needs, start_stuck: needs, start_blocked: needs, host_tidy: needs,
+  message_undelivered: needs, action_unhandled: needs, pr_answer_empty: needs, pr_human_gates: needs, merge_card: { place: "needs", grace: true },
+  questions_dropped: needs, debrief: needs, archive_slow: needs, permission_prompt: needs, dialog_held: needs, "self-review": needs,
+  reset_expiring: needs, runaway_unit: needs, runaway_pause: needs, ext_dep_missing: needs, main_red: needs,
+  disk_low: needs, ticks_slow: needs, feedback_words: needs,
+  pr_stale: squad, msg_unanswered: squad, merge_waits_lead: squad, work_left: squad, plan_unapproved: squad, old_pr_open: squad,
+  stop_ignored: squad, rebind_failed: squad, rebind_settle_failed: squad, run_mail_stuck: squad, stray_terminal: squad,
+  duplicate_agent: squad, poke_not_taken: squad, poke_unanswered: squad, nest_drift: squad, tracker: squad,
+  credits_moved: quiet("the members already run elsewhere"),
+  login_moved: quiet("the members already run elsewhere"),
+  gh_cache_cleared: quiet("the loop already retried"),
+  stop_failed: { place: "note" },
+};
+
+// A card stored before it had a kind keeps its place by the id prefix or the title it had then.
 const NEEDS_ID = /^(loop|sweep)-studio\.(ctx|limit)-|^sweep-(account-skills|disk-pressure|tick-alarm|feedback)\.|^sweep-studio\.adopt-/;
 const NEEDS_TITLE = /(^|[ :·])(studio\.ctx|studio\.limit|Studio out of credits|Studio's account removed|Agent broken|Agent broke again|Agent presence unknown|Restart failed|Reviews? stopped|Loop action refused|Cancellation failed|Lifecycle failed)$/;
 // Cards that heal by themselves: they need the operator only if they last.
-const GRACE_KINDS = new Set(["out_of_credits", "agent_broken"]);
 const GRACE_TITLE = /(^|[ :·])(Agent broken|Agent broke again|Agent presence unknown|Studio out of credits|Lifecycle failed)$/;
 const GRACE_ID = /^(loop|sweep)-studio\.(limit|adopt)-/;
+
+/** A card age alone does not end. */
+export const cardStays = (kind: unknown): boolean => typeof kind === "string" && Object.hasOwn(CARD_KINDS, kind) && CARD_KINDS[kind]!.stays === true;
 
 const s = (v: unknown) => (typeof v === "string" ? v : "");
 const epoch = (v: unknown): number | null => { const t = Date.parse(s(v)); return Number.isFinite(t) ? Math.floor(t / 1000) : null; };
@@ -40,19 +73,16 @@ export function cardPlace(a: CardLike, now: number, graceMin = 10, refusalMin = 
     const since = epoch(a.since);
     return since != null && now - since < graceMin * 60 ? "later" : "needs";
   }
-  if (!NEEDS_KINDS.has(kind) && !NEEDS_ID.test(id) && !NEEDS_TITLE.test(title)) return "note";
-  // U9: a refusal of a squad's one-off request went to that squad's Lead; it reaches the operator only if it lasts.
-  if (kind === "loop_refusal" && /^req:/.test(s(a.subject)) && s(a.squad)) {
+  // A kind the table does not know goes to Needs-you, never out of sight.
+  const row: CardKind | undefined = Object.hasOwn(CARD_KINDS, kind) ? CARD_KINDS[kind] : undefined;
+  if (!kind && !NEEDS_ID.test(id) && !NEEDS_TITLE.test(title)) return "note";
+  if (row && row.place !== "needs") return "note";
+  // U9, U2: a squad's refused one-off request, or stopped review, went to its Lead; it reaches the operator only if it lasts.
+  if (row?.leadFirst && s(a.squad) && (kind !== "loop_refusal" || /^req:/.test(s(a.subject)))) {
     const since = epoch(a.since);
     return since != null && now - since < refusalMin * 60 ? "note" : "needs";
   }
-  // U2: a stopped review of a squad's unit goes to that squad's Lead first; it reaches the operator only if it lasts.
-  if (kind === "review_stopped" && s(a.squad)) {
-    const since = epoch(a.since);
-    return since != null && now - since < refusalMin * 60 ? "note" : "needs";
-  }
-  const heals = GRACE_KINDS.has(kind) || GRACE_TITLE.test(title) || GRACE_ID.test(id);
-  if (heals) {
+  if (row?.grace || GRACE_TITLE.test(title) || GRACE_ID.test(id)) {
     const since = epoch(a.since);
     if (since != null && now - since < graceMin * 60) return "later";
   }

@@ -137,7 +137,7 @@ function alerts(store: Store, project: string): Action[] {
       : `failed with exit code ${res.code ?? "?"}`;
     const text = `The stop command of exposed ${names.join(", ")} (${ownerName(r)} in squad ${r.squad}) ${how}: \`${redact(String(r.stop_cmd))}\`. `
       + `What it hosted may still run; stop it by hand.${res.tail ? ` Output: ${String(res.tail).slice(-300)}` : ""}`;
-    out.push(...alertAction(store, { project, squad: null, key: `expose-stop:${low}`, episode: `expose-stop:${low}`, title: "Stop command failed", text,
+    out.push(...alertAction(store, { project, squad: null, key: `expose-stop:${low}`, episode: `expose-stop:${low}`, title: "Stop command failed", card: "stop_failed", text,
       option: "done — stopped by hand", why: "a hosted stack whose stop failed keeps its ports and processes" }));
   }
   return out;
