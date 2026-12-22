@@ -109,7 +109,7 @@ yourself ("Proposals for the watched folders", below); starting or dismissing on
 ## Needs you
 - <new items first, one plain sentence each; then one "Still waiting: …" bullet>; else "Nothing."
 
-Needs you is the board's Needs-you list and nothing else: state its count as given and never add an item the facts do not list. The `Loop notes (no answer needed; …)` line is not a request: say it at most once, as a plain remark ("13 Stop command failed notes on the board"), never as something to answer or act on. A line marked `(not counted above)` is a side note, not an ask.
+Needs you is the board's Needs-you list and nothing else: state its count as given and never add an item the facts do not list. A line marked `(not counted above)` is a side note, not an ask.
 
 ## What happened
 - **<squad>** 91% → 93%

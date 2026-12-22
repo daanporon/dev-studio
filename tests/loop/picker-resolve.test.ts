@@ -75,7 +75,7 @@ async function resolve(payload: Row, opts: { asked?: boolean; answered?: boolean
 }
 const cards = (s: Store) => {
   const b = buildBoard("fx", "", s.root) as any;
-  return [...(b.needs_you ?? []), ...(b.loop_notes ?? [])].filter((c: Row) => JSON.stringify(c).includes(ENTRY.id));
+  return [...(b.needs_you ?? []), ...(b.squads ?? []).flatMap((s: any) => s.cards ?? [])].filter((c: Row) => JSON.stringify(c).includes(ENTRY.id));
 };
 
 describe("the picker fulfiller, op resolve", () => {

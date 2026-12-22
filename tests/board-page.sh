@@ -788,7 +788,7 @@ eq "U7 page: Read opens Briefs and answers Mark read" "$(grep -cF 'k === "read" 
 eq "U7 page: Read keeps the b:briefs store open" "$(grep -cF 'lstore.set("b:briefs", true)' "$ROOT/web/board.html")" "1"
 eq "U7 page: a Studio card has its act button and Dismiss" "$(grep -cF 'if (n.act) out.push({ key: "act", label: n.act.label' "$ROOT/web/board.html")$(grep -cF 'out.push({ key: "dismiss", label: "Dismiss"' "$ROOT/web/board.html")" "31"
 # U10: one row shape for every Needs-you item; no "from sweep".
-eq "U10 page: the Needs-you list has no qrow grid branch" "$(sed -n '/U10: every Needs-you item/,/<${LoopNotes}/p' "$ROOT/web/board.html" | grep -c qrow)" "0"
+eq "U10 page: the Needs-you list has no qrow grid branch" "$(sed -n '/U10: every Needs-you item/,/<${StartSquad}/p' "$ROOT/web/board.html" | grep -c qrow)" "0"
 eq "U10 page: asks get an Answer button" "$(grep -cF 'out.push({ key: "answer", label: "Answer"' "$ROOT/web/board.html")" "1"
 # squad-done-definition U4: the done row, the explanation and the close confirm are in the page.
 eq "U4 page: a done row has Close squad and Open" "$(grep -cF 'out.push({ key: "show", label: "Open"' "$ROOT/web/board.html")" "1"

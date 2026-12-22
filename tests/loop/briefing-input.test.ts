@@ -548,7 +548,7 @@ describe("the brief's Needs-you matches the board's", () => {
   afterAll(() => rmSync(d, { recursive: true, force: true }));
   const iso = (e: number) => new Date(e * 1000).toISOString();
 
-  test("closed, suspended and stale-waiting squads, loop notes, a merge card, a done squad and a proposal", async () => {
+  test("closed, suspended and stale-waiting squads, Lead cards, a merge card, a done squad and a proposal", async () => {
     const { buildBoard } = await import("../../bin/board/board-data.ts");
     const s = open(d);
     const at = { observed_at: T, updated_at: T };
@@ -569,7 +569,14 @@ describe("the brief's Needs-you matches the board's", () => {
       ask("live", q("q2", false, { title: "Auto-merge not armed", pr: "77" }));
       insert(s, "squads", { project: P, topic: "fin", status: "done", doc: { topic: "fin" }, ...at });
       insert(s, "squads", { project: P, topic: "stopped", status: "blocked", doc: { topic: "stopped" }, ...at });
-      for (let i = 0; i < 13; i++) insert(s, "observed_alerts", { project: P, id: `stop-${i}`, doc: { id: `stop-${i}`, title: "Stop command failed", question: "x", since: iso(T - H) }, observed_at: T });
+      // Cards a Lead can handle: at 11 hours on the row; at 13 hours Needs-you, unless the squad is suspended; with no
+      // listed squad Needs-you at once; raised again every hour, counted from the first raise.
+      const lead = (id: string, squad: string, hours: number, extra: Record<string, unknown> = {}) => insert(s, "observed_alerts", { project: P, id, doc: { id, kind: "pr_stale", squad, title: `Red PR ${id}`, question: "x", since: iso(T - hours * H), ...extra }, observed_at: T });
+      lead("young", "live", 11);
+      lead("old", "live", 13);
+      lead("asleep", "sleepy", 13);
+      lead("lost", "nope", 1);
+      lead("mail", "live", 1, { kind: "run_mail_stuck", first_since: iso(T - 13 * H) });
       insert(s, "observed_alerts", { project: P, id: "rv", doc: { id: "rv", kind: "review_stopped", title: "Reviews stopped", since: iso(T - H) }, observed_at: T });
       insert(s, "observed_alerts", { project: P, id: "mc", doc: { id: "mc", kind: "merge_card", title: "Auto-merge not armed", ref: "#77", since: iso(T - H) }, observed_at: T });
       insert(s, "observed_alerts", { project: P, id: "mc-grace", doc: { id: "mc-grace", kind: "merge_card", title: "Merge it by hand", since: iso(T - 60) }, observed_at: T });
@@ -599,12 +606,13 @@ describe("the brief's Needs-you matches the board's", () => {
       ];
       expect(briefKeys.sort()).toEqual(boardKeys.sort());
       expect(f.needs.count).toBe(board.needs_count);
-      expect(f.needs.count).toBe(4);                        // q1, rv, the merge card, the done squad; the proposal is listed, not counted
+      expect(f.needs.count).toBe(7);                        // q1, rv, the merge card, the done squad, old, lost, mail; the proposal is listed, not counted
       expect(briefKeys).not.toContain("question:q-closed");
       expect(f.needs.proposals.map((x) => x.topic).sort()).toEqual(["fix-it", "from-held", "from-mcp", "from-sleepy", "from-squad"]);
       expect(f.needs.questions.map((x) => x.id)).toEqual(["q1"]);   // the Lead's merge copy (q2) is dropped for the Studio's card
       expect(f.needs.squads.map((x) => x.squad)).toEqual(["stopped"]);   // blocked only; `stale` shows as running
-      expect(f.needs.notes).toEqual([{ title: "Stop command failed", count: 13 }]);
+      expect(f.needs.alerts.map((x) => x.id).sort()).toEqual(["lost", "mail", "mc", "old", "rv"]);
+      expect(board.squads.map((q: any) => [q.topic, q.cards.map((c: any) => c.id)]).filter((q: any) => q[1].length).sort()).toEqual([["live", ["young"]], ["sleepy", ["asleep"]]]);
       // afk-quieter: while the operator is away the done squad leaves both, and a held merge joins both.
       const w = open(d);
       insert(w, "units", { project: P, squad: "live", slug: "u1", status: "dispatched", ...at });
@@ -625,8 +633,8 @@ describe("the brief's Needs-you matches the board's", () => {
       expect(md).toContain("- proposed squad by other/sq thinker: from-squad (listed on the board, not in its count)");
       expect(md).toContain("- proposed squad by hermes (MCP): from-mcp (listed on the board, not in its count)");
       expect(md).not.toContain("going");
-      expect(md).toContain("- Loop notes (no answer needed; on the board under Loop notes): 13 × Stop command failed");
-      expect(md).not.toContain("alert: Stop command failed");
+      expect(md.split("(its Lead has had it 13h)").length - 1).toBe(2);   // old and mail
+      expect(md).not.toContain("Red PR young");
       expect(md).not.toContain("squad stale");
     } finally {
       for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }

@@ -9,7 +9,7 @@ const ROOT = join(import.meta.dir, "..", "..");
 const empty = JSON.parse(readFileSync(join(ROOT, "tests/fixtures/board-empty.json"), "utf8"));
 const squad = (over: any = {}) => ({ label: "fixture", topic: "alpha", name: "Alpha work", status: "running", display_status: "implementing", topic_plan: null, plans: [], members: [], units: [], ...over });
 const archived = { label: "fixture", topic: "old", framing: "an old one", progress: { total: 1, done: 1 }, prs: [], plans: [], closed_at: "2026-01-02T00:00:00Z" };
-const board = (sq: any = {}, over: any = {}) => ({ ...empty, project: "fixture", projects: [{ label: "fixture" }], squads: [squad(sq)], archived: [archived], needs_you: [], loop_notes: [], ...over });
+const board = (sq: any = {}, over: any = {}) => ({ ...empty, project: "fixture", projects: [{ label: "fixture" }], squads: [squad(sq)], archived: [archived], needs_you: [], ...over });
 
 async function open(b: any, stored: Record<string, any> = {}) {
   const r = await mount(b, false, {}, (w) => { for (const [k, v] of Object.entries(stored)) w.localStorage.setItem(k, JSON.stringify(v)); });
@@ -96,25 +96,38 @@ test("a question that cannot be opened is no tab stop", async () => {
   } finally { t.close(); }
 });
 
-test("the loop notes line opens from the keyboard", async () => {
-  const t = await open(board({}, { loop_notes: [{ id: "n1", project: "fixture", squad: "alpha", text: "a made-up note", title: "a made-up note", age_min: 5 }] }));
+const card = (over: any = {}) => ({ id: "n1", project: "fixture", squad: "alpha", text: "a made-up text", title: "a made-up card", age_min: 660, left_min: 60, ...over });
+
+test("a squad's card count opens the squad from the keyboard, and its cards are read and dismissed there", async () => {
+  const t = await open(board({ cards: [card(), card({ id: "n2", title: "another card", left_min: null })] }));
   try {
-    const row = await until(() => t.q(".lnrow"));
-    expect(row.getAttribute("tabindex")).toBe("0");
-    expect(row.getAttribute("aria-expanded")).toBe("false");
-    t.key(row, "Enter");
-    await until(() => t.q(".lnrow").getAttribute("aria-expanded") === "true");
+    const posts: any[] = [], base = t.w.fetch.bind(t.w);
+    t.w.fetch = async (url: string, init?: any) => {
+      if (init?.method !== "POST") return base(url, init);
+      posts.push({ url, ...JSON.parse(init.body) });
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    };
+    const mark = await until(() => t.q(".sqcards"));
+    expect(mark.getAttribute("tabindex")).toBe("0");
+    expect(mark.textContent).toBe("2");
+    t.key(mark, "Enter");
+    await until(() => t.qa(".sqcard").length === 2);
+    expect(t.q(".sqcardbox h3").textContent).toContain("With its Lead");
+    expect(t.qa(".sqcard .moves").map((e) => e.textContent)).toEqual(["moves to Needs you in 60m", "stays here while the squad is suspended or on hold"]);
+    const dismiss = t.q(".sqcard button");
+    expect([dismiss.tagName, dismiss.textContent]).toEqual(["BUTTON", "Dismiss"]);
+    dismiss.click();
+    await until(() => t.qa(".sqcard").length === 1);
+    expect(posts).toEqual([{ url: "api/answer", project: "fixture", topic: "_studio", id: "n1", answer: "" }]);
   } finally { t.close(); }
 });
 
-test("a squad's notes count opens the loop notes from the keyboard", async () => {
-  const note = { id: "n1", project: "fixture", squad: "alpha", text: "a made-up note", title: "a made-up note", age_min: 5 };
-  const t = await open(board({ notes: [note] }, { loop_notes: [note] }));
+test("a card that moved to Needs you says how long its Lead has had it", async () => {
+  const need = { id: "n1", label: "fixture", squad: "_studio", card_squad: "alpha", kind: "studio", title: "a made-up card", text: "a made-up text", age_min: 5, lead_had_min: 780 };
+  const t = await open(board({}, { needs_you: [need] }));
   try {
-    const mark = await until(() => t.q(".sqnotes"));
-    expect(mark.getAttribute("tabindex")).toBe("0");
-    t.key(mark, "Enter");
-    await until(() => t.q(".lnrow").getAttribute("aria-expanded") === "true");
+    const row = await until(() => t.q("#needs + .qlist .qnote"));
+    expect(row.querySelector(".l1").textContent).toContain("its Lead has had it 13h");
   } finally { t.close(); }
 });
 

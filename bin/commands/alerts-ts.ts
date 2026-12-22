@@ -53,8 +53,10 @@ export async function run(argv: string[]): Promise<number> {
         try { f = JSON.parse(fieldsRaw); } catch { f = null; }
         if (!f || typeof f !== "object" || Array.isArray(f)) { err("alerts: fields must be a JSON object"); return 2; }
         const d = load();
+        // A card raised again keeps when it was first raised: `lead_card_needs_h` counts from that.
+        const prev = alertsOf(d).find((x: any) => x?.id === id), first = prev?.first_since ?? prev?.since;
         const entry = {
-          ...f, id, asker: "sweep", blocking: false, question: q,
+          ...(first ? { first_since: first } : {}), ...f, id, asker: "sweep", blocking: false, question: q,
           since: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
           ...(title === "" ? {} : { title }),
           ...(opt === "" ? {} : { suggestion: opt, options: [opt] }),

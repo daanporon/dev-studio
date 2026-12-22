@@ -2,7 +2,7 @@
 // board-data.ts builds its `needs_you` list through these rules and `ds briefing-input` reads the same
 // ones, so the brief lists only what the board lists and the two cannot drift apart. No db, no clock:
 // callers pass the rows, the time and the limits.
-import { cardPlace, type CardLike, type Place } from "./card-place.ts";
+import { cardPlace, firstSince, movesAt, waitsOnLead, type CardLike, type Place, type Seat } from "./card-place.ts";
 import { dropLeadMergeCopies } from "./github-view.ts";
 
 const arr = (v: unknown): any[] => (Array.isArray(v) ? v : []);
@@ -64,9 +64,24 @@ export function sameRepo(repo: unknown, o: { home?: unknown; label: string; squa
 export const proposalsOf = (doc: any): { id: string | null; topic: string | null }[] =>
   arr(doc?.proposed_squads).filter(openProposal).map((p) => ({ id: p.id ?? null, topic: p.topic ?? null }));
 
-// A Studio card's place (needs / note / later), with the project's two limits.
-export function placeAlert(card: CardLike, now: number, graceMin: number | null, refusalMin: number | null): Place {
-  return cardPlace(card, now, graceMin ?? 10, refusalMin ?? 240);
+// The row a squad's card can sit on. `statuses` holds the squads the board lists: topic → stored status.
+export function squadSeat(squad: unknown, statuses: Map<string, unknown>): Seat {
+  const topic = typeof squad === "string" ? squad : "";
+  if (!statuses.has(topic)) return "none";
+  return questionsCount(statuses.get(topic)) ? "open" : "held";
+}
+
+// A Studio card's place, with the project's limits. `had_min`: how long its Lead had a card that moved to
+// Needs-you. `left_min`: how long until a card on the row moves (null while its squad is suspended or on hold).
+export type CardLimits = { graceMin: number | null; refusalMin: number | null; leadH: number | null };
+export function placeAlert(card: CardLike, now: number, limits: CardLimits, statuses: Map<string, unknown>): { place: Place; had_min: number | null; left_min: number | null } {
+  const graceMin = limits.graceMin ?? 10, refusalMin = limits.refusalMin ?? 240, leadH = limits.leadH ?? 12;
+  const seat = squadSeat(card.squad, statuses), waits = waitsOnLead(card);
+  const place = cardPlace(card, now, graceMin, refusalMin, leadH, seat);
+  const from = firstSince(card), at = movesAt(card, refusalMin, leadH);
+  const had = place === "needs" && waits && seat !== "none" && from !== null ? Math.floor((now - from) / 60) : 0;
+  const left = place === "squad" && at !== null && !(seat === "held" && waits === "squad") ? Math.ceil((at - now) / 60) : null;
+  return { place, had_min: had > 0 ? had : null, left_min: left };
 }
 
 // One Studio card's PR number (its `ref`), for the one-card-per-PR rule.

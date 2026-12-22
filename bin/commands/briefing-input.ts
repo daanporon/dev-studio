@@ -40,14 +40,13 @@ export type Facts = {
   label: string; date: string; since: number; until: number;
   watch?: string;   // `watch_folders` is on: the command that lists the watched changes
   // `count` is the board's `needs_count`: questions + Studio cards + done squads (the board lists proposals but does not count them).
-  // `notes` are the board's loop notes (no answer needed), grouped by title; `squads` are blocked squads.
+  // `had` on a card: how long its squad's Lead had it before it moved to Needs-you; `squads` are blocked squads.
   needs: {
     count: number;
-    notes: { title: string; count: number }[];
     proposals: { squad: string; topic: string | null; by?: string }[];   // squad "": the project's own, named by `by`
     done: string[];
     questions: { squad: string; id: string; title: string; age: string; blocking: boolean; new: boolean }[];
-    alerts: { id: string; title: string; text: string; age: string | null; new: boolean }[];
+    alerts: { id: string; title: string; text: string; age: string | null; new: boolean; had?: string }[];
     squads: { squad: string; status: string }[];
     accounts: { account: string; problem: string }[];
   };
@@ -203,7 +202,12 @@ export function collect(s: Store, w: Window): Facts {
   // The queue is the open question rows (what the board's squadDoc overlays), whatever the squad doc says.
   const queueOf = (q: Row) => ({ waiting_on_you: pending(s, label, String(q.topic)).map(entryOf) });
   const ageOf = (since: unknown) => { const t = typeof since === "string" ? Math.floor(Date.parse(since) / 1000) : NaN; return Number.isFinite(t) ? t : null; };
-  const graceMin = limitInt(s, label, "needs_grace_min", 10), refusalMin = limitInt(s, label, "refusal_needs_min", 240);
+  const limits = { graceMin: limitInt(s, label, "needs_grace_min", 10), refusalMin: limitInt(s, label, "refusal_needs_min", 240), leadH: limitInt(s, label, "lead_card_needs_h", 12) };
+  const statuses = new Map(squadRows.map((q) => [String(q.topic), q.status as unknown]));
+  const cardPlaced = (card: Record<string, unknown>) => {
+    const { place, had_min } = placeAlert(card, until, limits, statuses);
+    return { place, had: had_min ? age(had_min * 60) : undefined };
+  };
   const cardRows = (s.db.query("SELECT id, doc FROM observed_alerts WHERE project = ? ORDER BY id").all(label) as Row[])
     .filter((a) => !String(a.id).startsWith("brief-"))   // the brief's own "New morning brief" alert
     .map((a) => {
@@ -211,19 +215,16 @@ export function collect(s: Store, w: Window): Facts {
       const text = String(d.question ?? d.text ?? "");
       const at = ageOf(d.since);
       return { id: String(a.id), title: oneLine(d.title ?? a.id, 80), text: oneLine(text), age: at !== null ? age(until - at) : null, new: at !== null && inWin(at), ref: d.ref,
-        place: placeAlert({ ...d, id: a.id, text }, until, graceMin, refusalMin), card: d.kind };
+        ...cardPlaced({ ...d, id: a.id, text }), card: d.kind };
     });
   // The GitHub budget card (one per project while the budget is used up and a merge-ready PR waits).
   try {
     const g = githubView(s.db.query("SELECT * FROM observed_github WHERE repo = ''").get() as never, until);
     const waiting = g?.level === "out" ? (s.db.query("SELECT pr FROM observed_prs WHERE project = ? AND verdict = 'ready' AND state = 'OPEN' AND gone_at IS NULL ORDER BY pr").all(label) as Row[]).map((r) => ({ project: label, num: String(r.pr) })) : [];
     const c = budgetCard(label, g, waiting);
-    if (c) cardRows.push({ id: c.id, title: oneLine(c.title, 80), text: oneLine(c.text), age: null, new: false, ref: undefined, place: "needs", card: c.kind });
+    if (c) cardRows.push({ id: c.id, title: oneLine(c.title, 80), text: oneLine(c.text), age: null, new: false, ref: undefined, place: "needs", had: undefined, card: c.kind });
   } catch { /* no GitHub schedule row: no budget card */ }
   const alerts = cardRows.filter((a) => a.place === "needs");
-  const noteGroups = new Map<string, number>();
-  for (const a of cardRows) if (a.place === "note") noteGroups.set(a.title, (noteGroups.get(a.title) ?? 0) + 1);
-  const notes = [...noteGroups].map(([title, count]) => ({ title, count })).sort((x, y) => y.count - x.count || x.title.localeCompare(y.title));
   const mergePrs = new Set(cardRows.filter((a) => a.place === "needs" && a.card === "merge_card").map((a) => mergePrOf(a.ref)).filter((n): n is string => !!n));
   const questions = squadRows.filter((q) => questionsCount(q.status)).flatMap((q) => dropMergeCopies(questionItems(queueOf(q)), mergePrs).map((x) => {
     const at = ageOf(x.since);
@@ -391,12 +392,12 @@ export function collect(s: Store, w: Window): Facts {
 
   // The board's held-merges row (afk-quieter), listed and counted here too.
   const held = heldUnits(s, label).filter((h) => h.away).length;
-  if (held) alerts.push({ id: "held-merges", title: held === 1 ? "1 merge waits on you" : `${held} merges wait on you`, text: "You changed a decision and its Thinker has not settled it yet.", age: null, new: false, ref: undefined, place: "needs", card: undefined });
+  if (held) alerts.push({ id: "held-merges", title: held === 1 ? "1 merge waits on you" : `${held} merges wait on you`, text: "You changed a decision and its Thinker has not settled it yet.", age: null, new: false, ref: undefined, place: "needs", had: undefined, card: undefined });
   return {
     label, date: w.date, since, until,
     ...(parseWatchFolders(limitLine(s, label, "watch_folders")) ? { watch: `bin/ds watched ${label} ${w.source === "request" ? `--date ${w.date}` : `--since ${since}`}` } : {}),
     ...(debriefOn(s, label) ? {} : { debrief_off: true }),
-    needs: { count: questions.length + alerts.length + done.length, notes, proposals, done, questions, alerts, squads: needSquads, accounts },
+    needs: { count: questions.length + alerts.length + done.length, proposals, done, questions, alerts, squads: needSquads, accounts },
     progress,
     merged: { total: mergedTotal, before: mergedBefore, squads: mergedSquads },
     elsewhere: elsewhereOf(s, label, since, until, w.prev_upto),
@@ -579,14 +580,13 @@ export function render(f: Facts): string[] {
   if (!n.count && !n.squads.length && !n.accounts.length) L.push("- nothing");
   for (const q of n.questions.slice(0, CAP.questions)) L.push(`- ${q.new ? "new" : `waiting ${q.age}`} question (${q.squad}${q.blocking ? ", blocking" : ""}): ${q.title}`);
   L.push(...more(n.questions.length, CAP.questions, "open questions"));
-  for (const a of n.alerts.slice(0, CAP.alerts)) L.push(`- ${a.new ? "new" : `waiting${a.age ? " " + a.age : ""}`} card: ${a.title}${a.text ? ` — ${a.text}` : ""}`);
+  for (const a of n.alerts.slice(0, CAP.alerts)) L.push(`- ${a.new ? "new" : `waiting${a.age ? " " + a.age : ""}`} card: ${a.title}${a.text ? ` — ${a.text}` : ""}${a.had ? ` (its Lead has had it ${a.had})` : ""}`);
   L.push(...more(n.alerts.length, CAP.alerts, "cards"));
   for (const p of n.proposals) L.push(`- ${p.squad ? `proposed fix squad (${p.squad})` : `proposed squad by ${p.by}`}: ${p.topic ?? "?"} (listed on the board, not in its count)`);
   for (const d of n.done) L.push(`- squad ${d} is done: try it, then close it${f.debrief_off ? "" : " (the debrief is written at close)"}`);
   for (const q of n.squads) L.push(`- waiting: squad ${q.squad} is ${q.status} (not counted above)`);
   for (const a of n.accounts.slice(0, CAP.accounts)) L.push(`- waiting: account ${a.account}: ${a.problem} (not counted above)`);
   L.push(...more(n.accounts.length, CAP.accounts, "accounts"));
-  if (n.notes.length) L.push(`- Loop notes (no answer needed; on the board under Loop notes): ${n.notes.map((x) => `${x.count} × ${x.title}`).join(", ")}`);
   L.push("");
 
   L.push("## 2. Progress per squad (% of units done, cancelled left out; only squads that moved or grew)");
