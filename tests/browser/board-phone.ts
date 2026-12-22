@@ -16,11 +16,12 @@
 // a difference is a break, or with --desktop-report only printed (an intended desktop change, as on the board-phone CI check). Every non-GET /api call is aborted: nothing is sent. Needs playwright-core and a
 // Chromium (PLAYWRIGHT_CORE=<path to playwright-core/index.mjs>, else the bunx cache or node_modules). Exit 1 on a break.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { alertView } from "../../bin/board/alert-view";
+import { appears, click, clickIfThere, close, failed, load, noBrowser, openContext, reload, type Ready } from "./page";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const arg = (k: string, d = "") => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
@@ -58,7 +59,7 @@ const baseHtml = LIST ? { status: 0, stdout: "", stderr: "" } : spawnSync("git",
 if (baseHtml.status !== 0) { console.error(`cannot read web/board.html at ${BASE}: ${baseHtml.stderr}`); process.exit(2); }
 
 const browser: any = LIST
-  ? { newContext() { throw new Error("--list reached the browser: a check does not ask mine() first"); } }
+  ? noBrowser
   : await (await loadPlaywright()).chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
 
 // What a view measures, run in the page. `popup` is the topmost .modal .mbox.
@@ -106,7 +107,6 @@ const MEASURE = `(() => {
 })()`;
 
 type Open = (p: any, base?: boolean) => Promise<boolean>;
-const click = async (p: any, sel: string, text?: RegExp) => { const l = text ? p.locator(sel).filter({ hasText: text }).first() : p.locator(sel).first(); if (!(await l.count())) return false; await l.click(); await p.waitForTimeout(500); return true; };
 const LONG_BRIEF = Array.from({ length: 60 }, (_, i) => "Line " + (i + 1) + " of a long brief for the squad.").join("\n");
 // The Start squad brief box: its height, the whole lines it shows, whether it sits at its maximum and scrolls, and the popup's top.
 const startBox = (p: any): Promise<{ h: number; rows: number; atMax: boolean; scrolls: boolean; atEnd: boolean; buttons: boolean; top: number; width: number }> => p.evaluate(() => {
@@ -117,7 +117,7 @@ const startBox = (p: any): Promise<{ h: number; rows: number; atMax: boolean; sc
     scrolls: el.scrollHeight > el.clientHeight + 1, atEnd: el.scrollHeight - el.scrollTop - el.clientHeight < line,
     buttons: seen(".startsq .pf-cancel") && seen(".startsq .start-go"), top: Math.round(document.querySelector(".startsq .mbox")!.getBoundingClientRect().top), width: innerWidth };
 });
-const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); await p.waitForTimeout(800); return (await p.locator("#settings").count()) > 0; };
+const openSettings: Open = async (p) => { await p.evaluate(() => { location.hash = "#settings"; }); return appears(p, p.locator("#settings"), "the settings page"); };
 // A section, picked in the menu: under 900px a plain #settings opens on the drawer, and the pick closes it.
 const openSection = (name: string): Open => async (p) => (await openSettings(p)) && (await click(p, "#settings .set-nav .set-tab", new RegExp("^" + name + "$")));
 // The fixture has main only: api/hosts gets a draining, behind side host with long values beside it.
@@ -147,7 +147,7 @@ const crewItem = (item: RegExp): Open => async (p) => (await click(p, ".row.squa
 // The chat of another squad member: open the Lead's chat from the question card, then its tab (a phone has the tab row too).
 const openChat: Open = async (p) => (await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn"));
 // The question card starts folded: a click on its line opens it (the base page may have opened it already).
-const openCard: Open = async (p) => { await click(p, ".chat-dline"); return (await p.locator(".chat-dock.open").count()) > 0; };
+const openCard: Open = async (p) => { await clickIfThere(p, ".chat-dline"); return (await p.locator(".chat-dock.open").count()) > 0; };
 // The whole folded box opens the card: a click 4 px above its bottom edge (the base page may only answer on its line).
 const openCardLow: Open = async (p, base) => {
   if (base) return openCard(p);
@@ -163,7 +163,7 @@ const openLimited: Open = async (p) => {
     for (const s of j.squads ?? []) for (const m of s.members ?? []) m.limited = { line: "work@example.com at 100% of its 5-hour limit", since: until - 3600, switching: false, wait_until: until, wait_label: "resets", usage: true };
     await r.fulfill({ response: res, json: j });
   });
-  await p.reload(); await p.waitForTimeout(1500);
+  await reload(p);
   if (!(await openChat(p))) return false;
   await p.waitForTimeout(800);
   return (await p.locator(".chat .chat-limit").count()) > 0;
@@ -175,7 +175,7 @@ const openPaused: Open = async (p) => {
     for (const s of j.squads ?? []) for (const m of s.members ?? []) m.pause = { state: "paused", sources: [{ scope: "squad", project: s.label, squad: s.topic, requested_at: at }] };
     await r.fulfill({ response: res, json: j });
   });
-  await p.reload(); await p.waitForTimeout(1500);
+  await reload(p);
   if (!(await openChat(p))) return false;
   await p.waitForTimeout(800);
   return (await p.locator(".chat .chat-pause").count()) > 0;
@@ -353,7 +353,7 @@ const openBot = (kind: "work" | "idle" | "empty" | "long" | "keyboard"): Open =>
     Object.assign(j, { source: "transcript", working: kind !== "idle" && kind !== "empty", sends: [], questions: [], screen: null, turns: kind === "empty" ? [] : [...Array(kind === "long" || kind === "keyboard" ? 60 : kind === "work" ? 2 : 5).keys()].map((i) => ({ role: "assistant", text: "a reply, number " + i, at: at - 90 + i })) });
     await r.fulfill({ response: res, json: j });
   });
-  await p.reload({ waitUntil: "networkidle" });
+  await reload(p);
   if (!(await openChat(p))) return false;
   if (base) return true;
   await p.waitForTimeout(3500);
@@ -463,7 +463,7 @@ const openDown = (kind: keyof typeof DOWN_VIEWS): Open => async (p, base) => {
     Object.assign(j, { source: "transcript", working: false, sends: [], questions: [], screen: null, turns: [...Array(kind === "gone" ? 60 : 3).keys()].map((i) => ({ role: "assistant", text: "a reply, number " + i, at: at - 90 + i })) });
     await r.fulfill({ response: res, json: j });
   });
-  await p.reload({ waitUntil: "networkidle" });
+  await reload(p);
   if (!(await openChat(p))) return false;
   if (base) return true;
   await p.waitForTimeout(3500);
@@ -699,7 +699,7 @@ const tileView = (set: { header?: object; accounts?: object; machine?: Record<st
       swap: { pct: 71, total_kb: 8e6, level: lv.swap ?? "ok" }, disk: { path: "/", used_pct: 92, free_pct: 8, total_kb: 5e8, level: lv.disk ?? "ok" }, psi: { cpu: 0, mem: 0, io: 0, note: null } };
     await r.fulfill({ response: res, json: j }).catch(() => {});
   });
-  await p.reload();
+  await reload(p);
   await p.waitForSelector(".tiles .tile", { timeout: 5000 }).catch(() => {});
   await p.waitForTimeout(800);
   if (base) return true;
@@ -725,7 +725,7 @@ const diskAlert = async (p: any) => {
     data.needs_you.unshift({ squad: "_studio", label: data.project, kind: "studio", id: "disk-1", card_squad: null, title, titled: true, text, alert: alertView(text, title), choices: [], options: [], act: null, age_min: 3, about: null, from: null, why: "free 8% < 15% (disk_card_free_pct); the card clears above 18%" });
     await route.fulfill({ response: res, json: data }).catch(() => {});
   });
-  await p.reload();
+  await reload(p);
   return p.waitForSelector(".qnote .al-lead", { timeout: 5000 }).then(() => true, () => false);
 };
 // A made-up spend card, first in Needs you, with the facts bin/board/spend-facts.ts gives. Details opened, the whole step
@@ -740,7 +740,7 @@ const spendCard = async (p: any) => {
       spend_facts: { lines: ["How far: PR open · Builder has run 5.0h · spent 14.2M (card raised at 7.0M)", "PR: #4321 · checks failing", `Last step: ${step.slice(0, 200)}… (3.0h ago)`], pr_url: "https://github.com/example/repo/pull/4321", step } });
     await route.fulfill({ response: res, json: data }).catch(() => {});
   });
-  await p.reload();
+  await reload(p);
   if (!(await p.waitForSelector(".qnote .spend-facts", { timeout: 5000 }).then(() => true, () => false))) return false;
   if (!(await click(p, ".qnote .spend-facts summary"))) return false;
   return p.evaluate(() => { const e = document.querySelector(".qnote .spend-facts")!, d = e.querySelector("details[open] > div");
@@ -760,7 +760,7 @@ const machineView = (kind: "main" | "side" | "stale"): Open => async (p) => {
       sides: [kind === "stale" ? { host: name, stale: true, observed_at: 1, age_s: 34380 } : { ...host, host: name }] };
     await r.fulfill({ response: res, json: j });
   });
-  await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await reload(p);
   if ((await p.locator("#machine .mhosts button").count()) !== 2 || (await p.locator("#machine .mcols:visible").count()) !== 1) return false;
   if (kind !== "main" && !(await click(p, "#machine .mhosts button:nth-child(2)"))) return false;
   await p.locator("#machine").scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
@@ -802,7 +802,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   { name: "chat-paused", strict: true, chat: "paused", open: openPaused },
   { name: "chat-idle", strict: true, chat: "idle", open: openChatOf("tester") },
   // On this page the card must already be folded; a base page that opened it is folded for the 1280 comparison.
-  { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await click(p, ".chat-dfold"); return true; } },
+  { name: "chat-menu", strict: true, chat: "menu", open: async (p, base) => { if (!(await openChatOf("builder-platform")(p))) return false; if (base) await clickIfThere(p, ".chat-dfold"); return true; } },
   { name: "chat-question", strict: true, chat: "question", open: async (p, base) => (await openChatOf("builder-platform")(p)) && (await openCardLow(p, base)) },
   { name: "chat-screen", strict: true, chat: "screen", open: async (p) => (await openChatOf("builder-platform")(p)) && (await openCard(p)) && (await click(p, ".chat-scrtog")) },
   { name: "chat-long-question", strict: true, chat: "long-card", open: longQuestion(true) },
@@ -839,7 +839,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       for (const s of j.squads || []) for (const m of s.members || []) if (m.role === "builder") m.label = "builder-u12-a-builder-with-a-very-long-unit-name-that-must-wrap";
       await r.fulfill({ response: res, json: j });
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     if (!(await click(p, ".row.squad"))) return false;
     if (base) return true;
     const bad: string[] = await p.evaluate(() => {
@@ -871,7 +871,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       if (j.machine) { j.machine.card = null; for (const h of j.machine.sides ?? []) h.card = null; }
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     if (base) return true;   // the base page has no sky line
     if (!(await p.waitForSelector("#sky svg", { timeout: 5000 }).then(() => true, () => false))) return false;
     return (await p.locator("#sky").boundingBox()).height <= 48;
@@ -884,7 +884,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       j.squads.forEach((s: any, i: number) => { s.focus = i === 0; });
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     if (!(await p.waitForSelector("#squads .row.squad .sqfocus", { timeout: 5000 }).then(() => true, () => false))) return false;
     await p.locator("#squads").scrollIntoViewIfNeeded();
     if (base) return true;   // the base page has no rainbow
@@ -902,7 +902,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       j.briefings = [{ date: "2026-01-13", markdown: "# Tue 13 Jan\n\nA made-up brief." }, { date: "2026-01-12" }, { date: "2026-01-09" }];
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     const d = p.locator("details#briefs");
     if (!(await d.count())) return false;
     if (!(await d.evaluate((e: any) => e.open))) await d.locator("summary").first().click();
@@ -955,7 +955,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       j.accounts = [{ agent: "claude", account: "fine", label: "fine@example.com", plan: "Max", disabled: false, session_pct: 20, weekly_pct: 2, users: [], hosts: ["main"] }];
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     if (!(await openSection("Accounts")(p)) || !(await p.waitForSelector("#settings .acct-tbl .trow>[data-l]:empty", { state: "attached", timeout: 5000 }).then(() => true, () => false))) return false;
     return p.evaluate(() => [...document.querySelectorAll("#settings .acct-tbl .trow>[data-l]:empty")].every((n) => (getComputedStyle(n).display === "none") === (innerWidth <= 600)));
   } },
@@ -970,7 +970,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
         resets: { state: "reported", count: 1, first_use_by: now + 80 * 86400, grants: [{ id: "g", label: "weekly", auto: "planned", auto_at: now + 79 * 86400 }] } }];
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     if (!(await openSection("Accounts")(p))) return false;
     if (base) return true;   // the base page breaks them: only this page is held to it
     await p.waitForTimeout(500);
@@ -996,7 +996,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
         acct("ended", { login: true }), acct("weekly", { limits: { state: "reported", limits: [] }, session_pct: null })];
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     if (!(await openSection("Accounts")(p))) return false;
     if (base) return true;   // the base page has two tables and no cards
     await p.waitForTimeout(500);
@@ -1027,7 +1027,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       j.accounts = [acct("one", [on]), acct("away", [off]), acct("two", [on, off])];
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     if (!(await openSection("Accounts")(p))) return false;
     if (base) return true;   // the base page has no such button
     await p.waitForTimeout(500);
@@ -1068,7 +1068,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       ] };
       await r.fulfill({ response: res, json: j }).catch(() => {});
     });
-    await p.reload({ waitUntil: "networkidle" });
+    await reload(p);
     return (await openSection("Doctor")(p)) && (await click(p, "#settings .doc-pane .seg button", /^all /));
   } },
   // MCP, with a read-only client that was used and a full one that never was.
@@ -1218,7 +1218,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       ], merged: [{ squad: "demo", unit: "u2-empty-state", pr: "12" }], wrong: [{ squad: "demo", what: "u3-export failed: a_very_long_unbroken_test_name_that_has_to_wrap_on_a_phone", recovered: true }] }];
       await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
-    await p.reload();
+    await reload(p);
     await p.waitForSelector(".aw-row", { timeout: 5000 }).catch(() => {});
     return (await click(p, ".aw-row")) && (await click(p, "#away .aw-edit"));
   } },
@@ -1233,7 +1233,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       data.afk = { on: true, since: at - 60, until: at + 3600, note: "", others: 0, schedule: false, hours: { value: "mon,tue,wed,thu,fri,sat,sun@09:00-18:00", env: "DS_LIMIT_AFK_WORKING_HOURS", bad: null, next: at + 7200 } };
       await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
-    await p.reload();
+    await reload(p);
     await p.waitForSelector(".afk-btn", { timeout: 5000 }).catch(() => {});
     return (await click(p, ".afk-btn")) && (await p.locator("#afk .afk-hours .scope-warn").count()) === 1 && chipsFit(p, "#afk .afk-hours");
   } },
@@ -1251,7 +1251,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       for (const q of data.squads ?? []) q.plans = [{ name: "a-plan.md", markdown: "# A plan", approved: true }];
       await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
-    await p.reload(); await p.waitForTimeout(1500);
+    await reload(p);
     return (await click(p, ".row.squad")) && (await click(p, ".plan-menu-btn")) && (await click(p, ".plan-revoke"));
   } },
 
@@ -1294,7 +1294,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       data.flow.merged = []; data.flow.brake = null;
       await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
-    await p.reload();
+    await reload(p);
     await p.locator("#flow").scrollIntoViewIfNeeded();
     const strips = p.locator("#flow .flow-col.fthin");
     await strips.nth(2).waitFor({ timeout: 5000 }).catch(() => {});
@@ -1323,7 +1323,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
       await route.fulfill({ response: res!, json: data }).catch(() => {});
     });
     await p.evaluate(() => localStorage.setItem("chat:full", "true"));
-    await p.reload(); await p.waitForTimeout(1500);
+    await reload(p);
     if (!(await openChat(p))) return false;
     await p.waitForTimeout(800);
     if (base) return true;
@@ -1357,7 +1357,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     });
     await p.route("**/api/chat?*", (r: any) => r.fulfill({ json: { agent: "claude", source: "transcript", working: false, updated_at: 1, turns: [{ role: "assistant", text: "hi", at: 1 }], sends: [], crew: [] } }));
     await p.evaluate(() => localStorage.setItem("chat:full", "true"));
-    await p.reload(); await p.waitForTimeout(1500);
+    await reload(p);
     if (!(await click(p, "button.studio-bot")) || !(await click(p, "button.studio-chat"))) { console.log("  studio-chat-menu: no Studio robot or Open chat"); return false; }
     await p.waitForTimeout(800);
     if (!(await click(p, ".chat .studio-menu"))) { console.log("  studio-chat-menu: no menu button in the chat"); return false; }
@@ -1386,7 +1386,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     const body = Array.from({ length: 40 }, (_, i) => `Line ${i + 1} of a long answer from the Studio.`).join("\n\n");
     const asked = (project: string) => kind !== "answer" ? [] : [{ id: 1, project, squad: "_studio", to: "studio", text: "How far are the squads?", state: "new", answers: [{ id: 2, project, body, answered_at: 1, seen: false }], follow_ups: [] }];
     await p.route("**/api/asked?*squad=_studio*", (r: any) => r.fulfill({ json: { asked: asked(new URL(r.request().url()).searchParams.get("project") || "fixture"), older: null } }));
-    await p.reload(); await p.waitForTimeout(1500);
+    await reload(p);
     if (kind === "bubble" && !(await click(p, "button.studio-bot"))) { console.log("  studio-robot: no robot"); return false; }
     if (kind === "answer" && !(await click(p, "button.studio-say-open"))) { console.log("  studio-robot: no answer notice"); return false; }
     await p.waitForTimeout(400);
@@ -1427,29 +1427,37 @@ const KB_MEASURE = `((field) => {
 })`;
 const SIZES = [{ w: 375, h: 812, phone: true }, { w: 414, h: 896, phone: true }, { w: 1280, h: 800, phone: false }];
 const report: any = {}; const breaks: string[] = [];
-const shoot = async (size: any, view: string, base: boolean) => {
-  const ctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 2, isMobile: size.phone, hasTouch: size.phone });
-  const v = VIEWS.find((x) => x.name === view)!;
+// `before` sets up routes between the standard ones and the load; `tag` names the files of a view that did not open.
+const shoot = async (size: any, v: View, base: boolean, before?: (p: any) => Promise<void>, tag = `${size.w}-${v.name}${base ? "-base" : ""}`) => {
+  const ctx = await openContext(browser, { viewport: { width: size.w, height: size.h }, deviceScaleFactor: 2, isMobile: size.phone, hasTouch: size.phone });
   if (v.kind === "keyboard") await ctx.addInitScript(KB_STUB);
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   // the fixture has no loop events: give the event log one (a long payload line, to prove the data popup wraps) so its data popup can open
   await p.route("**/api/events?*", (r: any) => r.request().url().includes("/lists") ? r.continue() : r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ events: [{ id: 1, at: Math.floor(Date.now() / 1000) - 60, project: "x", squad: "sq", member: null, kind: "spawn", sev: "ok", payload: { note: "a long unbroken value " + "x".repeat(200), list: ["a", "b"] } }], older: null, newer: null, names: {}, messages: {}, squads: [], kinds: ["spawn"] }) }));
   if (base) await p.route(url!, (r: any) => r.fulfill({ status: 200, contentType: "text/html", body: baseHtml.stdout }));
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  if (before) await before(p);
+  // Why the view did not open: the load's or the opener's own error (a strict view or not, that breaks), else what it waited for.
+  const shut = async (error?: any) => {
+    const waited = await failed(p, join(OUT, `${tag}-failed`));
+    await close(ctx);
+    return { opened: false, m: null, why: error ? String(error.message ?? error).split("\n")[0] : waited, threw: !!error };
+  };
+  try { await load(p, url!); } catch (e) { return shut(e); }
   // A spinning status dot's box changes with its angle: stop animations so a measure never depends on the moment.
   await p.addStyleTag({ content: "*,*::before,*::after{animation:none!important;transition:none!important}" });
   const y0: number = await p.evaluate(() => scrollY);
-  const opened = await v.open(p, base);
+  let opened = false;
+  try { opened = await v.open(p, base); } catch (e) { return shut(e); }
+  if (!opened || (v.kind === "keyboard" && !(await p.locator(v.field!).count()))) return shut();
   if (v.kind === "keyboard") {
-    if (!opened || !(await p.locator(v.field!).count())) { await ctx.close(); return { opened: false, m: null }; }
     await p.locator(v.field!).first().focus();
     await p.evaluate((h: number) => (window as any).__kb(h), size.h - 300); await p.waitForTimeout(400);
     // A long paste: 30 lines and the input event, so grow() takes the box to its cap.
     if (v.paste) { await p.locator(v.field!).first().fill(Array.from({ length: 30 }, (_, i) => `line ${i + 1} of a pasted message`).join("\n")); await p.waitForTimeout(400); }
     const kb = await p.evaluate(`${KB_MEASURE}(${JSON.stringify(v.field)})`);
     if (v.chat) kb.chat = await p.evaluate(CHAT_CHECK(v.chat));
-    await p.screenshot({ path: join(OUT, `${size.w}-${view}.png`) });
+    await p.screenshot({ path: join(OUT, `${size.w}-${v.name}.png`) });
     // The band between the sheet's bottom and the window's bottom (the stub shrinks only visualViewport): iOS 26's see-through chrome
     // shows what is under it, so the sheet must paint and own it. Three points, and the pixel at each is read back from a screenshot.
     const cover: any[] = [];
@@ -1476,14 +1484,14 @@ const shoot = async (size: any, view: string, base: boolean) => {
     const back = await p.evaluate(`${KB_MEASURE}(${JSON.stringify(v.field)})`);
     for (let i = 0; i < 4 && (await p.locator(".modal").count()); i++) { await p.keyboard.press("Escape"); await p.waitForTimeout(150); if (await p.locator(".modal").count()) await p.locator(".modal .mclose").last().click({ timeout: 1000 }).catch(() => {}); await p.waitForTimeout(150); }
     const after: any = await p.evaluate(HIDE);
-    await ctx.close();
+    await close(ctx);
     return { opened, m: null, kb, back, cover, stays, hide, lock, after, y0 };
   }
-  const m = opened ? await p.evaluate(MEASURE) : null;
+  const m = await p.evaluate(MEASURE);
   if (m && v.chat) m.chat = await p.evaluate(v.chat === "long-card" ? LONG_CARD : v.chat === "squeeze" ? SQUEEZE : CHAT_CHECK(v.chat));
-  if (opened && !base && v.chat === "long-card") await p.screenshot({ path: join(OUT, `${size.w}-${view}-full.png`) });
-  if (opened && !base) await p.screenshot({ path: join(OUT, `${size.w}-${view}.png`) });
-  await ctx.close();
+  if (!base && v.chat === "long-card") await p.screenshot({ path: join(OUT, `${size.w}-${v.name}-full.png`) });
+  if (!base) await p.screenshot({ path: join(OUT, `${size.w}-${v.name}.png`) });
+  await close(ctx);
   return { opened, m } as any;
 };
 
@@ -1493,9 +1501,9 @@ for (const { size, v } of RUNS) {
   if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
   if (v.name === "chat-panel" && size.phone) continue;   // the side panel is part of the full-screen squad view
   if (!mine(`${size.w}/${v.name}`)) continue;
-  const key = `${size.w}/${v.name}`; const { opened, m, kb, back, cover, stays, hide, lock, after, y0 } = await shoot(size, v.name, false);
+  const key = `${size.w}/${v.name}`; const { opened, m, why, threw, kb, back, cover, stays, hide, lock, after, y0 } = await shoot(size, v, false);
   report[key] = { opened, m, kb, back, cover, stays, hide, lock, after };
-  if (!opened) { if (v.strict) breaks.push(`${key}: did not open`); continue; }
+  if (!opened) { if (v.strict || threw) breaks.push(`${key}: did not open (${why})`); continue; }
   if (v.kind === "keyboard") {
     const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why}`); };
     const H = size.h - 300, inside = (b: any) => b && b.y >= 0 && b.y + b.h <= H + 1;
@@ -1591,7 +1599,7 @@ for (const { size, v } of RUNS) {
     need(!!s && s.col.w <= 1000 && Math.abs((s.col.x - s.body.x) - (s.body.x + s.body.w - s.col.x - s.col.w)) <= 16, `the column is not centred: ${JSON.stringify(s && { col: s.col, body: s.body })}`);
   }
   if (!size.phone && !/^(chat|settings)/.test(v.name) && v.name !== "long-name-chat") {
-    const b = await shoot(size, v.name, true); report[`${key}@base`] = b;
+    const b = await shoot(size, v, true); report[`${key}@base`] = b;
     const pick = (x: any) => x.m && { popup: x.m.popup, fonts: x.m.fonts, btns: x.m.btns, flowLefts: x.m.flowLefts, units: x.m.units, evs: x.m.evs, menu: x.m.menu, close: x.m.close && { w: x.m.close.w, h: x.m.close.h }, foot: x.m.foot && { h: x.m.foot.h }, docW: x.m.docW, tiles: x.m.tiles, lnrow: x.m.lnrow, sqrows: x.m.sqrows, detail: x.m.detail, crew: x.m.crew, docrows: x.m.docrows && x.m.docrows.map((d: any) => d.box), needs: x.m.needs && x.m.needs.map((q: any) => ({ h: q.h, l1: q.l1, lineTop: q.lineTop, textBottom: q.textBottom, btnTops: q.btnTops, btnHs: q.btnHs })) };
     const a = JSON.stringify(pick({ m })), c = JSON.stringify(pick(b));
     const differs = `${key}: desktop differs from ${BASE}\n    now  ${a}\n    base ${c}`;
@@ -1602,15 +1610,15 @@ for (const { size, v } of RUNS) {
 // project-header-hierarchy-links U1: a long project name (the fixture's is short) is cut, so the title stays one line.
 for (const w of [375, 414]) {
   if (!mine(`${w}/long-project`)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   await p.route("**/board.json*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.project = "dev-studio-public"; j.boards = [{ label: "dev-studio-public", port: 1, running: true, current: true }, { label: "beta", port: 2, running: true, current: false }]; j.project_url = "https://github.com/example-owner/example-repo"; await r.fulfill({ response: res, json: j }); });
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const m: any = await p.evaluate(MEASURE);
   await p.screenshot({ path: join(OUT, `${w}-long-project.png`) });
   const menu: any = (await click(p, ".hdr .pick-btn")) ? await p.evaluate(`(() => { const e = document.querySelector(".hdr .pick-menu"), b = e && e.getBoundingClientRect(); return b && { left: Math.round(b.left), right: Math.round(b.right) }; })()`) : null;
-  await ctx.close();
+  await close(ctx);
   const bad = `${w}/long-project: `;
   if (!menu) breaks.push(bad + "the project menu did not open");
   if (!m.title || !m.title.text.includes("dev-studio-public") || m.title.h >= 32 || m.title.right > m.vw) breaks.push(bad + `the header title is not one line inside the screen ${JSON.stringify(m.title)}`);
@@ -1630,15 +1638,15 @@ const HEADER = `(() => { const h = document.querySelector(".hdr"), q = (s) => h.
     top: Math.round(q(".htitle").getBoundingClientRect().top), docW: document.documentElement.scrollWidth, vw: document.documentElement.clientWidth }; })()`;
 for (const w of [375, 402, 414]) for (const [name, project] of [["public", "dev-studio-public"], ["long", "a-much-longer-project-name-than-fits-a-phone"]]) for (const on of [false, true]) {
   if (!mine(`${w}/header-${name}-feedback-${on ? "on" : "off"}`)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage(), key = `${w}/header-${name}-feedback-${on ? "on" : "off"}`;
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   await p.route("**/board.json*", async (r: any) => { const res = await r.fetch(), j = await res.json(); j.project = project; j.boards = [{ label: project, port: 1, running: true, current: true }, { label: "beta", port: 2, running: true, current: false }]; j.spent_total = { spent: 128400000, since: 1790000000 }; j.project_url = "https://github.com/example-owner/example-repo"; j.feedback = { ...j.feedback, on, review: on ? 3 : 0 }; j.studio = [{ label: project, wt: "w", adopted: true, working: true, reply_at: 2 }]; await r.fulfill({ response: res, json: j }); });
   await p.addInitScript(`localStorage.setItem(${JSON.stringify("b:chat-seen:" + project + "/w")}, "1")`);
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const m: any = await p.evaluate(HEADER);
   await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`), clip: { x: 0, y: 0, width: w, height: 140 } });
-  await ctx.close();
+  await close(ctx);
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(m)}`); };
   need(m.h < 110, "the header is more than two rows");
   need(!m.crumb && m.mcrumb, "the dev-studio crumb is not moved to the meta line");
@@ -1671,13 +1679,13 @@ const TITLE = `(() => { const lead = document.querySelector(".chat .mhd .chat-le
 for (const w of [390, 320]) for (const who of ["member", "studio"]) {
   const key = `${w}/chat-title-${who}`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const opened = who === "member" ? await openChatOf("builder-platform")(p) : (await click(p, "button", /Studio/)) && (await p.locator(".chat").count()) > 0;
   const t = opened ? await p.evaluate(TITLE) : null;
-  await ctx.close();
+  await close(ctx);
   if (!t) { if (who === "member") breaks.push(`${key}: the chat did not open`); else console.log(`skip ${key}: no Studio chat in this fixture`); continue; }
   if (who === "studio" && !t.text.startsWith("Chat · Studio")) { console.log(`skip ${key}: opened ${t.text}`); continue; }
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(t)}`); };
@@ -1709,13 +1717,13 @@ const BOX = `(() => { const box = document.querySelector(".mbox.chat"), t = box.
     tabs: box.querySelectorAll(".chat-tab").length, folded: !!box.querySelector(".chat-dock.folded"), kb: document.documentElement.classList.contains("kb-open"), sheet: Math.round(B.height), sendBottom: Math.round(box.querySelector(".chat-send").getBoundingClientRect().bottom) }; })()`;
 for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what is above the composer gives way
   if (!mine(`375/${kbh ? `kb-${kbh}` : "no-kb"}-12-lines`)) continue;
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB);
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const key = `375/${kbh ? `kb-${kbh}` : "no-kb"}-12-lines`;
-  if (!(await openChatOf("builder-platform")(p))) { breaks.push(`${key}: did not open`); await ctx.close(); continue; }
+  if (!(await openChatOf("builder-platform")(p))) { breaks.push(`${key}: did not open`); await close(ctx); continue; }
   await p.locator(".chat-modal .chat-in").focus();
   if (kbh) { await p.evaluate((h: number) => (window as any).__kb(h), kbh); await p.waitForTimeout(400); }
   await p.keyboard.type(Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join("\n")); await p.waitForTimeout(400);   // Enter is a new line on touch
@@ -1723,7 +1731,7 @@ for (const kbh of [420, 280, 0]) {   // 280: too small for everything, so what i
   await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}.png`), clip: { x: 0, y: 0, width: 375, height: kbh || 812 } });
   // then the question card opened over the same crowded sheet: its header still takes the tap
   const card: any = b.tap && (await click(p, ".chat-dline")) ? await p.evaluate(BOX) : null;
-  await ctx.close();
+  await close(ctx);
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(b)}`); };
   need(b.tap, "the folded question line does not take its tap");
   need(!!card && card.tap && card.send, `the open card's header or Send is covered ${JSON.stringify(card)}`);
@@ -1749,13 +1757,13 @@ const COMPACT = `(() => { const box = document.querySelector(".mbox.chat"), hd =
     send: send.height > 0 && send.top >= B.top - 1 && send.bottom <= Math.min(B.bottom, window.visualViewport ? window.visualViewport.height : innerHeight) + 1 && send.right <= innerWidth }; })()`;
 for (const kbh of [420, 0]) {
   if (!mine(`375/compact-${kbh ? `kb-${kbh}` : "no-kb"}`)) continue;
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB);
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const key = `375/compact-${kbh ? `kb-${kbh}` : "no-kb"}`;
-  if (!(await openChatOf("builder-platform")(p))) { breaks.push(`${key}: did not open`); await ctx.close(); continue; }
+  if (!(await openChatOf("builder-platform")(p))) { breaks.push(`${key}: did not open`); await close(ctx); continue; }
   await p.locator(".chat-modal .chat-in").focus();
   if (kbh) await p.evaluate((h: number) => (window as any).__kb(h), kbh);
   await p.waitForTimeout(400);
@@ -1767,7 +1775,7 @@ for (const kbh of [420, 0]) {
     other = await p.evaluate(COMPACT);
     await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}-other-tab.png`), clip: { x: 0, y: 0, width: 375, height: 812 } });
   }
-  await ctx.close();
+  await close(ctx);
   const before = breaks.length;
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify(c)}`); };
   need(c.ntabs >= 3 && c.qlines !== null, "not a chat with three member tabs and a folded question line");
@@ -1789,7 +1797,7 @@ for (const kbh of [420, 0]) {
 const U24_SQUAD = "chat-mode-squad-switching-fullscreen";
 if (mine("375/long-squad-kb-420")) {
   const key = "375/long-squad-kb-420";
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB);
   const p = await ctx.newPage();
   await p.route("**/api/**", async (r: any) => {
@@ -1800,7 +1808,7 @@ if (mine("375/long-squad-kb-420")) {
     await r.fulfill({ response: res, json: j });
   });
   await p.route("**/board.json*", async (r: any) => { const res = await r.fetch(); await r.fulfill({ response: res, body: (await res.text()).replaceAll("manual-testing", U24_SQUAD) }); });
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const opened = await openChatOf("thinker")(p);
   if (opened) { await p.locator(".chat-modal .chat-in").focus(); await p.evaluate(() => (window as any).__kb(420)); await p.waitForTimeout(400); }
   const m: any = opened ? await p.evaluate(() => {
@@ -1810,7 +1818,7 @@ if (mine("375/long-squad-kb-420")) {
       tabs: document.querySelectorAll(".mbox.chat .chat-tab:not(#chat-tab-team)").length, gap: Math.round(close.getBoundingClientRect().left - Math.max(...before)), closeRight: Math.round(close.getBoundingClientRect().right) };
   }) : null;
   if (opened) await p.screenshot({ path: join(OUT, "375-long-squad-kb-420.png"), clip: { x: 0, y: 0, width: 375, height: 420 } });
-  await ctx.close();
+  await close(ctx);
   if (!m) breaks.push(`${key}: did not open`);
   else {
     const before = breaks.length;
@@ -1828,7 +1836,7 @@ if (mine("375/long-squad-kb-420")) {
 for (const w of [901, 1440]) {
   const key = `${w}/accounts-bar`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 800 } });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 800 } });
   await ctx.addInitScript(() => localStorage.setItem("chat:full", "true"));
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
@@ -1843,7 +1851,7 @@ for (const w of [901, 1440]) {
     j.as_of = { ...j.as_of, accounts: now, machine: now - 20 };
     await r.fulfill({ response: res, json: j });
   });
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const opened = (await openChat(p)) && (await p.locator(".chat-sbar .sb-acc").count()) > 0;
   const read = () => p.evaluate(() => {
     const bar = document.querySelector(".chat-sbar") as HTMLElement, more = bar.querySelector(".sb-more"), mach = bar.querySelector(".sb-mach");
@@ -1855,7 +1863,7 @@ for (const w of [901, 1440]) {
   const table = opened && m.more ? (await click(p, ".chat-sbar .sb-more")) && (await p.locator(".sb-accounts .arow:not(.head)").count()) : 0;
   // The strip table shares .acct-tbl with the Settings tables: its rows stay one under the other.
   const stacked = !table || await p.evaluate(() => [...document.querySelectorAll(".sb-accounts .arow")].map((e) => e.getBoundingClientRect()).every((r, i, all) => !i || r.top >= all[i - 1].bottom - 1));
-  await ctx.close();
+  await close(ctx);
   if (!m) breaks.push(`${key}: no bar`);
   else {
     const before = breaks.length;
@@ -1873,7 +1881,7 @@ for (const w of [901, 1440]) {
 // strip is not squeezed by the long body, the open card's tab is inside it, a proposal tab names its ticket and no "·" dangles.
 if (mine("1280/question-tabs")) {
   const key = "1280/question-tabs";
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  const ctx = await openContext(browser, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   await p.route("**/board.json*", async (r: any) => {
@@ -1885,7 +1893,7 @@ if (mine("1280/question-tabs")) {
           proposal: { ...prop.proposal, id: `p${i}`, from: "Linear", topic: `prd-2696${i - 3}`, framing: long } });
     await r.fulfill({ response: res, json: j });
   });
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const opened = (await click(p, ".qnote", /prd-26962/)) && (await p.locator(".mbox > .tabs").count()) > 0;
   const read = () => p.evaluate(() => {
     const strip = document.querySelector(".mbox > .tabs")!, tab = strip.querySelector(".tab.on")!, s = strip.getBoundingClientRect(), t = tab.getBoundingClientRect();
@@ -1896,7 +1904,7 @@ if (mine("1280/question-tabs")) {
   if (opened) await p.screenshot({ path: join(OUT, "1280-question-tabs.png") });
   let first: any = null;
   if (opened) { for (let i = 0; i < 5; i++) await p.keyboard.press("ArrowLeft"); await p.waitForTimeout(300); first = await read(); }
-  await ctx.close();
+  await close(ctx);
   if (!m) breaks.push(`${key}: did not open`);
   else {
     const before = breaks.length;
@@ -1917,13 +1925,13 @@ const STANDALONE_STUB = `(() => { const real = window.matchMedia.bind(window);
 for (const standalone of [true, false]) {
   const key = `402/${standalone ? "home-screen" : "safari"}-sheet`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB);
   if (standalone) await ctx.addInitScript(STANDALONE_STUB);
   const p = await ctx.newPage();
   await (await ctx.newCDPSession(p)).send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const opened = await openChat(p);
   const read = async (h: number) => {
     await p.evaluate((v: number) => (window as any).__kb(v), h); await p.waitForTimeout(400);
@@ -1936,7 +1944,7 @@ for (const standalone of [true, false]) {
   const down: any = opened ? await read(812) : null;
   if (opened) await p.screenshot({ path: join(OUT, `402-${standalone ? "home-screen" : "safari"}-sheet.png`) });
   const up: any = opened ? (await p.locator(".chat-modal .chat-in").focus(), await read(500)) : null;
-  await ctx.close();
+  await close(ctx);
   if (!opened) breaks.push(`${key}: did not open`);
   else {
     const before = breaks.length, edge = standalone ? 874 : 812;
@@ -1955,12 +1963,12 @@ for (const standalone of [true, false]) {
 for (const from of ["address", "settings"]) {
   const key = `402/viewport-readout-${from}`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(STANDALONE_STUB);
   const p = await ctx.newPage();
   await (await ctx.newCDPSession(p)).send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
-  await p.goto(url! + (from === "address" ? "?viewport" : ""), { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url! + (from === "address" ? "?viewport" : ""));
   // The second click goes through the DOM: the open box covers the button on Doctor's short fixture pane.
   if (from === "settings" && (await openSection("Doctor")(p))) { await click(p, "#settings .set-figures"); await p.evaluate(() => (document.querySelector("#settings .set-figures") as HTMLElement).click()); }
   const box = p.locator(".vp-readout");
@@ -1969,7 +1977,7 @@ for (const from of ["address", "settings"]) {
   if (text) await p.screenshot({ path: join(OUT, `402-viewport-readout-${from}.png`) });
   if (text) await box.locator("button").click();
   const left = await box.count();
-  await ctx.close();
+  await close(ctx);
   const want = ["display mode: standalone", "status bar style: black", "innerHeight: 874", "visualViewport: height 874, offsetTop 0", "screen: ", "100vh: 874", "100dvh: 874", "100svh: 874", "100lvh: 874",
     "fixed top-to-bottom: 874", "safe area: top 0px, right 0px, bottom 34px, left 0px", from === "address" ? "--vvh: not set" : "--vvh: 874px", "user agent: Mozilla"];
   const missing = want.filter((w) => !text.includes(w));
@@ -1996,14 +2004,17 @@ const TERM_STUB = `(() => {
 const XT = join(ROOT, "node_modules/@xterm");
 const TERM_ROUTES: [RegExp, string, string][] = [[/xterm\.css$/, join(XT, "xterm/css/xterm.css"), "text/css"], [/xterm\.js$/, join(XT, "xterm/lib/xterm.js"), "text/javascript"], [/addon-fit\.js$/, join(XT, "addon-fit/lib/addon-fit.js"), "text/javascript"]];
 const termPage = async (size: { w: number; h: number }, touch: boolean) => {
-  const ctx = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: 2, isMobile: touch, hasTouch: touch });
+  const ctx = await openContext(browser, { viewport: { width: size.w, height: size.h }, deviceScaleFactor: 2, isMobile: touch, hasTouch: touch });
   await ctx.addInitScript(KB_STUB); await ctx.addInitScript(TERM_STUB);
   const p = await ctx.newPage();
   for (const [re, file, type] of TERM_ROUTES) await p.route((u: URL) => u.hostname === "unpkg.com" && re.test(u.pathname), (r: any) => r.fulfill({ status: 200, contentType: type, body: readFileSync(file) }));
   await p.route("**/api/terminal/status", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ on: true, access: { ok: true, reason: "" }, session: true }) }));
-  await p.goto(url! + "terminal", { waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  await load(p, url! + "terminal", TERMINAL);
   return { ctx, p };
 };
+// The terminal page has no board data: it is ready once it has attached and said hello.
+const TERMINAL: Ready = { what: "the terminal to attach", js: `!!document.querySelector(".xterm-rows") && (window.__sent || []).some((x) => x && x.t === "hello")` };
+const FRAMED: Ready = { what: "the page's frame", js: `!!document.querySelector("iframe")` };
 const TERM_MEASURE = `(() => {
   const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.left), y: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height), r: Math.round(b.right), b: Math.round(b.bottom) }; };
   const vis = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).display !== "none"; };
@@ -2045,7 +2056,7 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
   await p.locator("#copy").tap(); await p.waitForTimeout(300);
   const sheet: any = await p.evaluate(() => { const s = document.getElementById("sheet")!, t = document.getElementById("sheet-text")!, b = s.getBoundingClientRect(); return { shown: !s.hidden, w: Math.round(b.width), h: Math.round(b.height), select: getComputedStyle(t).userSelect, docW: document.documentElement.scrollWidth, vw: innerWidth }; });
   await p.screenshot({ path: join(OUT, `${key.replace("/", "-")}-sheet.png`) });
-  await ctx.close();
+  await close(ctx);
   const before = breaks.length;
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ m, kb, sent, sheet })}`); };
   need(m.phoneShown && m.keys.length === 7, "the key row is missing on a touch screen");
@@ -2063,14 +2074,14 @@ for (const size of [{ w: 375, h: 812 }, { w: 414, h: 896 }]) {
 // above the home bar, the header below the status bar, at most one text row is left over, and the keyboard takes the home-bar room with it.
 if (mine("402/terminal-home-screen")) {
   const key = "402/terminal-home-screen";
-  const ctx = await browser.newContext({ viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: 402, height: 874 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await ctx.addInitScript(KB_STUB); await ctx.addInitScript(TERM_STUB); await ctx.addInitScript(STANDALONE_STUB);
   const p = await ctx.newPage();
   const cdp = await ctx.newCDPSession(p);
   await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 47, bottom: 34 } });
   for (const [re, file, type] of TERM_ROUTES) await p.route((u: URL) => u.hostname === "unpkg.com" && re.test(u.pathname), (r: any) => r.fulfill({ status: 200, contentType: type, body: readFileSync(file) }));
   await p.route("**/api/terminal/status", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ on: true, access: { ok: true, reason: "" }, session: true }) }));
-  await p.goto(url! + "terminal", { waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  await load(p, url! + "terminal", TERMINAL);
   await p.evaluate(() => (window as any).__kb(innerHeight - 62));
   const read = async () => {
     await p.waitForTimeout(500);
@@ -2097,7 +2108,7 @@ if (mine("402/terminal-home-screen")) {
   await p.evaluate(() => (window as any).__kb(null));
   const side: any = await read();
   await p.screenshot({ path: join(OUT, "402-terminal-home-screen-landscape.png") });
-  await ctx.close();
+  await close(ctx);
   const before = breaks.length;
   const need = (ok: boolean, why: string) => { if (!ok) breaks.push(`${key}: ${why} ${JSON.stringify({ down, up, closed, quiet, side })}`); };
   const fits = (m: any) => m.over <= 0 && m.gap <= m.row + 6;
@@ -2117,7 +2128,7 @@ if (mine("1280/terminal-laptop")) {
   const key = "1280/terminal-laptop";
   const { ctx, p } = await termPage({ w: 1280, h: 800 }, false);
   const m: any = await p.evaluate(TERM_MEASURE);
-  await ctx.close();
+  await close(ctx);
   if (termHeader(m, false)) breaks.push(`${key}: ${termHeader(m, false)} ${JSON.stringify(m)}`);
   else if (m.phoneShown) breaks.push(`${key}: the phone input shows with a mouse ${JSON.stringify(m)}`); else console.log(`ok   ${key}: no text box or key row`);
 }
@@ -2128,7 +2139,7 @@ if (mine("1280/terminal-laptop")) {
     if (!mine(key)) continue;
     const { ctx, p } = await termPage({ w, h }, touch);
     const m: any = await p.evaluate(TERM_MEASURE);
-    await ctx.close();
+    await close(ctx);
     if (m.phoneShown !== touch) breaks.push(`${key}: phone input shown=${m.phoneShown}, want ${touch}`); else console.log(`ok   ${key}: phone input ${touch ? "shown" : "hidden"}`);
   }
 }
@@ -2138,7 +2149,7 @@ if (mine("1280/terminal-laptop")) {
 for (const w of [375, 414]) {
   const key = `${w}/code-terminal`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   await p.route((u: URL) => u.hostname === "laptop.test", async (r: any) => {
     const req = r.request(), path = new URL(req.url()).pathname;
@@ -2150,7 +2161,7 @@ for (const w of [375, 414]) {
     if (j.needs_you && j.needs_you[0]) j.needs_you[0].text = "Run this first:\n\n```\ngit status\n```\n";
     return r.fulfill({ response: res, json: j });
   });
-  await p.goto("http://laptop.test/", { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, "http://laptop.test/");
   const opened = await click(p, ".qrow, .qnote");
   await p.waitForTimeout(400);
   const m: any = await p.evaluate(`(() => { const r = (s) => { const e = document.querySelector(".qbody .md-code " + s); if (!e) return null; const b = e.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), r: Math.round(b.right) }; };
@@ -2162,7 +2173,7 @@ for (const w of [375, 414]) {
     await p.waitForURL("**/terminal", { timeout: 5000 }).catch(() => {});
     went = new URL(p.url()).pathname; stored = await p.evaluate(() => sessionStorage.getItem("ds-term-handoff"));
   }
-  await ctx.close();
+  await close(ctx);
   const big = (b: any) => !!b && b.w >= 44 && b.h >= 44 && b.r <= m.vw;
   if (!opened) breaks.push(`${key}: no question to open`);
   else if (!big(m.copy) || !big(m.term)) breaks.push(`${key}: Copy and Terminal are not both shown at 44 px inside the screen ${JSON.stringify(m)}`);
@@ -2173,15 +2184,15 @@ for (const w of [375, 414]) {
 for (const w of [375, 1280]) {
   const key = `${w}/terminal-return`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 1 });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 812 }, deviceScaleFactor: 1 });
   const p = await ctx.newPage();
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  await load(p, url!);
   await p.evaluate(() => sessionStorage.setItem("ds-term-return", JSON.stringify({ project: "x", topic: "y", wt: "z", label: "Lead" })));
-  await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  await reload(p);
   const open1 = await p.evaluate(() => !!document.querySelector(".chat-modal")), left = await p.evaluate(() => sessionStorage.getItem("ds-term-return"));
-  await p.reload({ waitUntil: "networkidle" }); await p.waitForTimeout(800);
+  await reload(p);
   const open2 = await p.evaluate(() => !!document.querySelector(".chat-modal"));
-  await ctx.close();
+  await close(ctx);
   if (!open1 || left !== null || open2) breaks.push(`${key}: reopened=${open1} key left=${left} reopened again=${open2}`);
   else console.log(`ok   ${key}: the chat in ds-term-return reopens once`);
 }
@@ -2193,7 +2204,7 @@ for (const w of [375, 1280]) {
 // frame (an opaque origin), that frames /terminal is refused by frame-ancestors 'self' and opens no socket.
 if (mine("1280/terminal-chat")) {
   const key = "1280/terminal-chat";
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const ctx = await openContext(browser, { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
   await ctx.addInitScript(TERM_STUB);
   await ctx.addInitScript(`try { localStorage.setItem("chat:full", "true"); } catch {}`);
   for (const [re, file, type] of TERM_ROUTES) await ctx.route((u: URL) => u.hostname === "unpkg.com" && re.test(u.pathname), (r: any) => r.fulfill({ status: 200, contentType: type, body: readFileSync(file) }));
@@ -2217,7 +2228,7 @@ if (mine("1280/terminal-chat")) {
   const why: string[] = [];
   const need = (ok: boolean, what: string) => { if (!ok) why.push(what); };
   const inFrame = async (fn: string) => { const f = p.frames().find((x: any) => /\/terminal$/.test(x.url())); return f ? f.evaluate(fn).catch(() => null) : null; };
-  await p.goto("http://laptop.test/", { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, "http://laptop.test/");
   const opened = await openChat(p);
   // The code block in the chat log mounts the frame with the block in its box.
   await p.waitForTimeout(600);
@@ -2254,27 +2265,45 @@ if (mine("1280/terminal-chat")) {
   need(!!box2 && box2.shown && box2.text === "pwd", "a showing frame did not take the code block " + JSON.stringify(box2));
   // A sandboxed page framing /terminal: refused, no socket.
   const q = await ctx.newPage();
-  await q.goto("http://laptop.test/sbx", { waitUntil: "networkidle" }); await q.waitForTimeout(1500);
+  await load(q, "http://laptop.test/sbx", FRAMED);
+  await q.waitForTimeout(1500);   // the refused frame has no sign of its own: give it time to open a socket
   let socks = 0;
   for (const f of q.frames()) socks += Number(await f.evaluate(`(window.__socks || []).length`).catch(() => 0));
   need(socks === 0, `a sandboxed frame of /terminal opened ${socks} socket(s)`);
-  await ctx.close();
+  await close(ctx);
   if (!opened) breaks.push(`${key}: no chat to open`);
   else if (why.length) breaks.push(`${key}: ${why.join("; ")}`);
   else console.log(`ok   ${key}: keys reach the socket, Escape stays, panel ${JSON.stringify(panel.slice(0, 60))}, code blocks fill the box, sandboxed frame refused`);
+}
+// page.ts itself: a failed first read of board.json still opens the view, on the board's own next read.
+if (mine("375/first-read-fails")) {
+  const key = "375/first-read-fails"; let reads = 0;
+  const r = await shoot(SIZES[0], { name: "first-read-fails", strict: true, open: async (p) => (await p.locator(".row.squad").count()) > 0 }, false,
+    (p) => p.route("**/board.json*", (x: any) => (reads++ === 0 ? x.abort() : x.fallback())));
+  if (!r.opened) breaks.push(`${key}: did not open (${r.why})`);
+  else if (reads < 2) breaks.push(`${key}: board.json was read ${reads} time(s), so no first read failed`); else console.log(`ok   ${key}: opened after a failed first read`);
+}
+// page.ts itself: with no data ever, opening fails with its reason and leaves a screenshot. That outcome is the pass.
+if (mine("375/no-data")) {
+  const key = "375/no-data", file = join(OUT, "375-no-data-failed");
+  for (const ext of ["png", "txt"]) rmSync(`${file}.${ext}`, { force: true });
+  const r = await shoot(SIZES[0], { name: "no-data", strict: true, open: async () => true }, false, (p) => p.route("**/board.json*", (x: any) => x.abort()), "375-no-data");
+  if (r.opened || !String(r.why).includes("the board's data")) breaks.push(`${key}: opened=${r.opened} why=${r.why}`);
+  else if (!existsSync(`${file}.png`) || !existsSync(`${file}.txt`) || !readFileSync(`${file}.txt`, "utf8").includes("board.json failed")) breaks.push(`${key}: no screenshot and page text of the view that did not open`);
+  else console.log(`ok   ${key}: did not open (${r.why.split(" at ")[0]}), screenshot and text saved`);
 }
 // past-answers U1: a past answer opened from the squad page: the window fits the screen, its ✕ is a 44 px target, a long question
 // scrolls inside the body, the title row shows more than a sliver, and nothing sticks out to the right.
 for (const w of [375, 1280]) {
   const key = `${w}/past-answer`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: w < 500, hasTouch: w < 500 });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 812 }, deviceScaleFactor: 2, isMobile: w < 500, hasTouch: w < 500 });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   const long = Array.from({ length: 60 }, (_, n) => `Line ${n + 1} of a long question with a path /path/to/some/where/a-long-file-name-${n}.ts`).join("\n\n");
   await p.route("**/api/questions?*", (r: any) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ older: null, questions: [{ seq: 1, id: "pa1", asker: "lead", title: "A fairly long title of a past question that has to stay readable", question: long, answer: "approved", via: "board",
     asked_at: Math.floor(Date.now() / 1000) - 7200, answered_at: Math.floor(Date.now() / 1000) - 3600, pr: null, choices: [{ label: "approved", does: "go on" }, { label: "changes: …", does: null }], suggestion: "approved", why: "small", doc_path: null }] }) }));
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   const opened = (await click(p, ".row.squad")) && (await p.locator("details.past").count()) > 0;
   let m: any = null;
   if (opened) {
@@ -2288,7 +2317,7 @@ for (const w of [375, 1280]) {
     if (m) m.title = t.title, m.row = t.row;
     await p.screenshot({ path: join(OUT, `${w}-past-answer.png`) });
   }
-  await ctx.close();
+  await close(ctx);
   if (!opened) console.log(`skip ${key}: no past answers box on the first squad`);
   else if (!m) breaks.push(`${key}: the window did not open`);
   else if (m.left < 0 || m.right > m.vw || m.top < 0 || m.bottom > m.vh || m.docW > m.vw) breaks.push(`${key}: the window is off screen ${JSON.stringify(m)}`);
@@ -2302,7 +2331,7 @@ for (const w of [375, 1280]) {
 for (const w of [390, 1280]) {
   const key = `${w}/squad-list`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 844 }, deviceScaleFactor: 2, isMobile: w < 500, hasTouch: w < 500 });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 844 }, deviceScaleFactor: 2, isMobile: w < 500, hasTouch: w < 500 });
   const p = await ctx.newPage();
   await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
   if (w > 500) await p.addInitScript(() => { try { localStorage.setItem("chat:full", "true"); } catch {} });
@@ -2320,7 +2349,7 @@ for (const w of [390, 1280]) {
     }
     await r.fulfill({ response: res, json: j });
   });
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   let opened = await openChat(p);
   if (opened) {
     reply += 1800;   // newer than the mark the first poll left: the Studio's new-reply dot
@@ -2342,7 +2371,7 @@ for (const w of [390, 1280]) {
     }, w < 500 ? ".chat-sqmenu" : ".chat-side");
     await p.screenshot({ path: join(OUT, `${w}-squad-list.png`) });
   }
-  await ctx.close();
+  await close(ctx);
   if (!m) breaks.push(`${key}: the squad list did not open`);
   else if (m.rows < 4 || m.below !== m.rows || m.asks.length !== 3 || new Set(m.robots).size !== 1 || new Set(m.asks).size !== 1 || !m.dot || !m.studio || m.over > 0 || m.page > 0 || (w < 500 && m.short)) breaks.push(`${key}: ${JSON.stringify(m)}`);
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
@@ -2352,7 +2381,7 @@ for (const w of [390, 1280]) {
 for (const w of [390]) {
   const key = `${w}/chat-member-menu`;
   if (!mine(key)) continue;
-  const ctx = await browser.newContext({ viewport: { width: w, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: w, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   const posts: string[] = [];
   p.on("dialog", (d: any) => d.accept());
@@ -2371,7 +2400,7 @@ for (const w of [390]) {
     }
     await r.fulfill({ response: res, json: j });
   });
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
+  await load(p, url!);
   // The fixture squad has no question card to open the chat from: the Crew row's own "chat" entry opens it.
   const fromRow = (await click(p, ".row.squad")) && await p.evaluate(async () => {
     const t = document.querySelector(".crew .acts-btn") as HTMLElement | null;
@@ -2423,7 +2452,7 @@ for (const w of [390]) {
     await p.waitForTimeout(500);
     m = { ...m, fromChat, crew, fromCrew: posts.splice(0) };
   }
-  await ctx.close();
+  await close(ctx);
   if (!m) breaks.push(`${key}: the chat or its member menu did not open`);
   else if (m.esc !== "menu closed" || m.cut !== 0 || m.size[0] < 44 || m.size[1] < 44 || !m.between || m.over > 0 || m.closeRight > w || !m.inside || m.chat || m.restart !== 1 || m.fromChat.length !== 1 || JSON.stringify(m.fromChat) !== JSON.stringify(m.fromCrew)) breaks.push(`${key}: ${JSON.stringify(m)}`);
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
@@ -2433,7 +2462,7 @@ if (LIST) process.exit(0);
 // the "Resuming" flag beside the buttons) stays small and centred; the buttons stay 44 px.
 if (PART === 1) {
   const key = "375/labels-small";
-  const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  const ctx = await openContext(browser, { viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const p = await ctx.newPage();
   await p.route("**/board.json*", async (r: any) => {
     const res = await r.fetch(), j = await res.json(), at = Math.floor(Date.now() / 1000) - 60;
@@ -2443,7 +2472,7 @@ if (PART === 1) {
     if (first) { j.project = first.label; j.project_controls = true; first.pause = { state: "resuming", sources: [{ scope: "project", project: first.label, requested_at: at }] }; }
     await r.fulfill({ response: res, json: j });
   });
-  await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1500);
+  await load(p, url!);
   const measure = () => p.evaluate(() => {
     const vis = (e: Element) => !!(e as HTMLElement).offsetParent;
     const h = (e: Element) => Math.round(e.getBoundingClientRect().height);
@@ -2458,8 +2487,8 @@ if (PART === 1) {
   });
   let m: any = await measure();
   await p.screenshot({ path: join(OUT, "375-labels-small.png") });
-  if (await click(p, ".sq-all-menu button, .sq-all-menu summary")) { await p.waitForTimeout(400); const o: any = await measure(); await p.screenshot({ path: join(OUT, "375-labels-small-menu.png") }); m = { ...m, menu: o }; }
-  await ctx.close();
+  if (await clickIfThere(p, ".sq-all-menu button, .sq-all-menu summary")) { await p.waitForTimeout(400); const o: any = await measure(); await p.screenshot({ path: join(OUT, "375-labels-small-menu.png") }); m = { ...m, menu: o }; }
+  await close(ctx);
   if (!m.chips.length && !m.flags.length) console.log(`skip ${key}: no backend chip or resuming label on the first screen`);
   else if (!m.flags.length) breaks.push(`${key}: the resuming project label is not on screen ${JSON.stringify(m)}`);
   else if (m.off.some((x: number) => x > 4)) breaks.push(`${key}: the resuming label is not vertically centred ${JSON.stringify(m)}`);

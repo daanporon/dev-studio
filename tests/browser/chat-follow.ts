@@ -10,6 +10,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { click, close, load, openContext } from "./page";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const arg = (k: string, d = "") => { const i = process.argv.indexOf(k); return i >= 0 ? process.argv[i + 1] : d; };
@@ -38,7 +39,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || 
 const breaks: string[] = [];
 const need = (ok: boolean, why: string) => { console.log(`${ok ? "ok  " : "FAIL"} ${why}`); if (!ok) breaks.push(why); };
 
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+const ctx = await openContext(browser, { viewport: { width: 1280, height: 800 } });
 const p = await ctx.newPage();
 await p.route("**/api/**", (r: any) => (r.request().method() === "GET" ? r.continue() : r.abort()));
 // A conversation long enough to scroll.
@@ -48,10 +49,9 @@ await p.route("**/api/chat?*", async (r: any) => {
   j.turns[37].text = "turn 38 " + "a long loop message ".repeat(400);   // a folded line whose text is taller than the log
   await r.fulfill({ response: res, json: j });
 });
-await p.goto(url!, { waitUntil: "networkidle" }); await p.waitForTimeout(1200);
-const click = async (sel: string) => { const l = p.locator(sel).first(); if (!(await l.count())) return false; await l.click(); await p.waitForTimeout(500); return true; };
-const ok1 = await click(".qrow, .qnote"), ok2 = await click(".modal .chat-btn"); 
-const ok3 = await click(".chat-tab[title=\"builder-platform\"]");
+await load(p, url!);
+const ok1 = await click(p, ".qrow, .qnote"), ok2 = await click(p, ".modal .chat-btn");
+const ok3 = await click(p, ".chat-tab[title=\"builder-platform\"]");
 if (!(ok1 && ok2 && ok3)) { console.error("the chat did not open"); process.exit(1); }
 await p.waitForTimeout(800);
 
@@ -74,7 +74,7 @@ need(t0 > 0 && (await gap()) > 24, `scrolled up (scrollTop ${t0})`);
 await grow(400); await p.waitForTimeout(300);
 need((await top()) === t0, `growth after a scroll up leaves scrollTop alone (${t0} -> ${await top()})`);
 need((await p.locator(".chat-down").count()) === 1, "↓ is shown");
-await click(".chat-down");
+await click(p, ".chat-down");
 need((await gap()) < 24, "↓ jumps to the newest");
 await grow(400); await p.waitForTimeout(300);
 need((await gap()) < 24, "following again after ↓");
@@ -85,7 +85,7 @@ const foldY = (n: number) => p.evaluate((k: number) => { const b = [...document.
 const openFold = async (n: number) => { await p.locator(".chat-fold").nth(n).focus(); await p.keyboard.press("Enter"); await p.waitForTimeout(400); };
 const expanded = (n: number) => p.locator(".chat-fold").nth(n).getAttribute("aria-expanded");
 await p.evaluate(() => { for (const k of (document.querySelector(".chat-log") as any).children) k.style.minHeight = ""; });   // undo the growth above
-await click(".chat-down");
+await click(p, ".chat-down");
 const y0 = await foldY(-1);
 await openFold(-1);
 need((await expanded(-1)) === "true", "Enter opens a folded line");
@@ -93,16 +93,17 @@ need((await gap()) < 24 && (await foldY(-1)) < y0, `a short open line goes on to
 await grow(400); await p.waitForTimeout(300);
 need((await gap()) < 24, `with a folded line open, growth is still followed (gap ${await gap()})`);
 await p.evaluate(() => { for (const k of (document.querySelector(".chat-log") as any).children) k.style.minHeight = ""; });
-await click(".chat-down");
+await click(p, ".chat-down");
 const y1 = await foldY(-2);
 await p.locator(".chat-fold").nth(-2).click(); await p.waitForTimeout(400);
 need((await expanded(-2)) === "true", "a click opens a folded line");
 need(Math.abs((await foldY(-2)) - y1) <= 1, `opening a long line leaves it where it was (${y1} -> ${await foldY(-2)})`);
 need((await p.locator(".chat-down").count()) === 1, "↓ is shown once the open text runs past the end");
-await click(".chat-down");
+await click(p, ".chat-down");
 need((await gap()) < 24, "↓ jumps to the newest with the line open");
 await grow(400); await p.waitForTimeout(300);
 need((await gap()) < 24, "following again after ↓ with the line open");
 
+await close(ctx);
 await browser.close(); fixture?.kill();
 if (breaks.length) { console.error(`${breaks.length} break(s)`); process.exit(1); }
