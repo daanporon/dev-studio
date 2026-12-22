@@ -1302,6 +1302,9 @@ in its terminal — your reply is a normal turn, no wake needed — and the Lead
 answer down to the asker (`orchestration reply`). Only a genuinely cross-squad question
 lands in the Studio's own inbox. See `conventions/escalation.md`.
 
+Squads are told to advise doing the work now. A suggestion to wait, park or file work has to name what stops it, and
+its card shows that as **Why not now**.
+
 **An alert's card.** An alert from dev-studio itself (a full disk, say) shows its title, then one line that says
 what to do. Its parts are folded under **Details**, one per line, and its window shows the same. The card cuts a
 long path in the middle and puts a copy button beside it; the window shows the path whole. When the alert has an
