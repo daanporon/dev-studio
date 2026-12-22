@@ -477,10 +477,17 @@ export function seatable(store: Store, project: string, now: number, planned: As
   const q = lineOf(store, project, now, planned);
   if (!q) return [];
   const { n, c } = q;
-  const line = q.line.filter((e) => (e.m ? !accountWait(store, e.m) : !c.liveKeys.has(`${e.squad}\0${e.suffix}`)));
+  const line = forASeat(store, q);
   const seat = walk(line, n, c.light, c.used, c.live);
   return line.filter((_, i) => seat[i]);
 }
+// The entries of queue() that wait for a seat, whether or not one fits them now (the board's brake line).
+export function seatWaiting(store: Store, project: string, now: number, planned: Asker[] = []): Placed[] {
+  const q = lineOf(store, project, now, planned);
+  return q ? forASeat(store, q) : [];
+}
+const forASeat = (store: Store, { c, line }: NonNullable<ReturnType<typeof lineOf>>) =>
+  line.filter((e) => (e.m ? !accountWait(store, e.m) : !c.liveKeys.has(`${e.squad}\0${e.suffix}`)));
 // A pick that waits on an account's room (the pick reconciler's `no account free`, with a wait time),
 // not on a start (a slot or the host brake).
 function accountWait(store: Store, m: Row): boolean {
