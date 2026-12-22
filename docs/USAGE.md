@@ -910,6 +910,11 @@ list, with `+N` when there are more (the badge's tooltip names them). The chip o
 else on the row opens the unit's details window, whose **More info** row lists every link. A link's label is its Linear or Jira
 ticket id, `owner/repo#n` for a GitHub issue or pull request, else the host name. Only `http://` and `https://` links are shown.
 
+A unit that changes a screen can carry pictures of it: its Builder attaches up to six (png, jpg or webp, 2 MB each) and
+the details window shows them in a **Pictures** row; a click opens one full size. A new set replaces the old one. A unit
+without pictures has no such row, and nothing waits for them before a merge. They stay on this host
+(`state/<project>/pages/<topic>/pictures/`), never go to GitHub, and a Builder on a side host cannot attach any.
+
 ### Why a squad stands still
 
 A running squad with open units, no agent of a unit working and nothing under **Needs you** shows one
