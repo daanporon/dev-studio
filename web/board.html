@@ -472,6 +472,7 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .crew.pinned .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px minmax(0,220px)}
 .crew .m .mach{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .crew .m .activity{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;grid-column:2/-1;white-space:normal;overflow:visible;color:var(--mut);font:12px var(--sans);line-height:1.6}.pause-ctl{display:inline-flex;gap:4px;flex-wrap:wrap}.pause-note{white-space:normal;overflow-wrap:anywhere}.wait-option{display:flex;gap:10px;padding:8px 0;overflow-wrap:anywhere}.pill.pausing,.pill.resuming{color:var(--amber);background:var(--amber-bg)}
+.crew .m .activity.doing{column-gap:8px;row-gap:0;overflow-wrap:anywhere;min-width:0}
 .crew .m.hl{background:var(--amber-bg);outline:2px solid var(--amber);outline-offset:-2px;transition:background .3s}
 .crew .m .ovr .badge.pin{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .u.openable{cursor:pointer}
@@ -7937,6 +7938,12 @@ function CrewSpent({ m }) {
 function CrewPin({ m }) {
   return html`${m.override && html`<span class="badge pin" title=${(m.override.scope && m.override.scope !== "member" ? "pinned for " + ovWhat(m.override) + " until cleared" : "until done") + ", set by " + (m.override.set_by || "?")}>⚑ ${[[m.override.model, m.override.effort].filter(Boolean).join(" "), m.override.account ? "@" + acctEmail(m.override.account) : m.override.plan].filter(Boolean).join(" · ")}${m.override.scope && m.override.scope !== "member" ? " · from " + m.override.scope : ""}</span>`}`;
 }
+// The "doing now" line of a working member: its newest message's first sentence and age; a Builder's names its unit.
+function CrewDoing({ m }) {
+  const d = m.doing; if (!d) return null;
+  const min = d.at == null ? null : Math.floor((Date.now() / 1000 - d.at) / 60);
+  return html`<span class="activity doing">${d.unit && html`<b>${d.unit}</b>`}<span>${d.text}</span>${min != null && html`<span class="mut">${min < 1 ? "<1m" : fmtAge(min)} ago</span>`}</span>`;
+}
 // What is going on with the member: its pause, a planned restart or a move to main.
 function CrewActivity({ m, prerequisites }) {
   return html`${pauseShows(m.pause) && html`<span class="activity"><${PauseInfo} pause=${m.pause} prerequisites=${prerequisites} /></span>`}
@@ -7972,6 +7979,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
           <${CrewMach} m=${m} />
           <${CrewSpent} m=${m} />
           <span class="ovr"><${CrewPin} m=${m} /><${MemberActions} s=${s} m=${m} toast=${toast} onWait=${() => setWaitMember(m)} onChat=${() => openChat({ project: s.label, topic: s.topic, wt: m.wt, label: m.label })} onView=${() => setMsgWith(m)} onEvents=${() => openEvents({ project: s.label, squad: s.topic, member: m.wt })} /></span>
+          <${CrewDoing} m=${m} />
           <${CrewActivity} m=${m} prerequisites=${prerequisites} />
         </div>`)}
         ${s.role_tokens && Object.values(s.role_tokens).some((v) => v) && html`<div class="tier" title="price-weighted tokens per role, 7 days">spent 7d · ${["lead", "thinker", "builders (all units)", "review", "other"].map((r) => r + " ≈" + fmtTok(s.role_tokens[r.split(" ")[0]])).join(" · ")}</div>`}</div>`}
