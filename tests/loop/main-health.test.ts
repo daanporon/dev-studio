@@ -2,8 +2,9 @@
 // when reconcilers/main-red.ts raises the card and whom it tells, what each answer does, and when the card goes.
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
-import { parseRuns } from "../../bin/loop/observers/github.ts";
-import { mainOf } from "../../bin/loop/squad/main-health.ts";
+import { parseRuns, type BranchRun } from "../../bin/loop/observers/github.ts";
+import { mainHealthObserver } from "../../bin/loop/observers/main-health.ts";
+import { answerMain, mainCardOf, mainOf } from "../../bin/loop/squad/main-health.ts";
 import { HOUR, mainRedFixture, MIN, NIGHTLY, run, T, TESTS } from "./main-red-fixture.ts";
 
 const REPO = "acme/shop";
@@ -19,6 +20,12 @@ async function red(squads?: Parameters<typeof mainRedFixture>[0]) {
   f.set(REPO, [RED2, RED, GREEN]);
   await f.tick(T);
   return f;
+}
+
+/** A squad on the repo that comes up later, with its Lead. */
+function lead(f: ReturnType<typeof mainRedFixture>, topic: string, member = {}, squad = {}) {
+  f.s.upsert("squads", { project: "shop", topic }, { status: "running", repo: `path:/${REPO}`, doc: "{}", observed_at: T, updated_at: T, ...squad });
+  f.s.upsert("members", { project: "shop", wt: `wt-${topic}` }, { squad: topic, role: "lead", suffix: "", status: "active", observed_at: T, updated_at: T, ...member });
 }
 
 describe("when the card comes", () => {
@@ -130,6 +137,79 @@ describe("when the card goes", () => {
   });
 });
 
+describe("what is kept between reads", () => {
+  test("a green run that fails when it is run again starts a spell with that run", async () => {
+    const f = fixture();
+    f.set(REPO, [run(3, "success", T), RED, GREEN]);
+    await f.tick(T);
+    f.set(REPO, [run(3, "failure", T + 4 * MIN, { attempt: 2 }), RED, GREEN]);
+    await f.tick(T + 5 * MIN);
+    expect(health(f).spell).toMatchObject({ run: 3, twice: false });
+    expect(f.cards("shop")).toHaveLength(0);
+    await f.tick(T + 50 * MIN);
+    expect(f.cards("shop")).toHaveLength(1);
+  });
+
+  test("a workflow stays known as seen green when its green run is no longer among the runs read", async () => {
+    const f = fixture();
+    f.set(REPO, [GREEN]);
+    await f.tick(T);
+    f.set(REPO, [RED2, RED]);
+    await f.tick(T + 5 * MIN);
+    expect(f.cards("shop")).toHaveLength(1);
+  });
+
+  test("failures from before a green run that dropped out do not count", async () => {
+    const f = fixture(), older = [run(3, "failure", T - 2 * MIN), run(2, "failure", T - 3 * MIN)];
+    f.set(REPO, [run(5, "success", T), ...older]);
+    await f.tick(T);
+    f.set(REPO, [run(6, "failure", T + 4 * MIN), ...older]);
+    await f.tick(T + 5 * MIN);
+    expect(health(f).spell).toMatchObject({ run: 6, twice: false });
+  });
+
+  test("a second failure counts when the first is no longer among the runs read", async () => {
+    const f = fixture();
+    f.set(REPO, [RED, GREEN]);
+    await f.tick(T);
+    f.set(REPO, [RED2]);
+    await f.tick(T + 5 * MIN);
+    expect(f.cards("shop")).toHaveLength(1);
+  });
+
+  test("a repo that cannot be settled counts as a failed read and does not hold up another", async () => {
+    const f = fixture([{ project: "aaa", topic: "feat", repo: "acme/aaa" }, { project: "shop", topic: "feat", repo: REPO }]);
+    f.set("acme/aaa", [null as never]);
+    f.set(REPO, [RED2, RED, GREEN]);
+    await f.tick(T);
+    expect(f.cards("shop")).toHaveLength(1);
+    expect(f.s.get("episodes", { project: "", subject: "acme/aaa", kind: "main-read" })).toMatchObject({ count: 1, next_at: T + 5 * MIN });
+    expect(f.reads).toHaveLength(2);
+  });
+
+  test("a slow read is applied on a later tick, as of when it was asked", async () => {
+    const f = fixture();
+    let land = (_: BranchRun[]) => {}, reads = 0;
+    const slow = mainHealthObserver({ runs: () => { reads++; return new Promise((r) => { land = r; }); }, budgetMs: 5 });
+    const observe = (now: number) => slow.run({ store: f.s, now, project: "", exec: null as never } as never);
+    await observe(T);
+    await observe(T + 5);
+    expect([reads, mainOf(f.s, `${REPO}|${TESTS}`)]).toEqual([1, null]);
+    land([GREEN]);
+    await Bun.sleep(5);
+    await observe(T + 10);
+    expect(mainOf(f.s, `${REPO}|${TESTS}`)?.read).toBe(T);
+  });
+
+  test("a spell's card moves to the next project when its own has no squad in the repo any more", async () => {
+    const f = await red([{ project: "shop", topic: "feat", repo: REPO }, { project: "site", topic: "feat", repo: REPO }]);
+    expect(f.cards("site")).toHaveLength(0);
+    f.s.db.run("DELETE FROM squads WHERE project = 'shop'");
+    await f.tick(T + 5 * MIN);
+    expect(f.cards("site")).toHaveLength(1);
+  });
+});
+
 describe("the answers", () => {
   test("Start a fix files one squad with the workflow, the run and the first bad commit, and no more cards", async () => {
     const f = await red();
@@ -141,6 +221,20 @@ describe("the answers", () => {
     for (const said of ['the workflow "tests" fails on main of acme/shop', "First bad commit: c0ffee2\n", "First failed run: https://github.com/acme/shop/actions/runs/2\n", "Newest failed run: https://github.com/acme/shop/actions/runs/3\n"])
       expect(f.starts()[0].framing).toContain(said);
     expect(f.cards("shop")).toHaveLength(0);
+  });
+
+  test("an answer handled twice starts one squad, and the fix of a later spell gets a name of its own", async () => {
+    const f = await red(), first = String(f.cards("shop")[0]!.id), card = mainCardOf(f.cards("shop")[0]!)!;
+    expect(answerMain(f.s, "shop", card, "start a fix", T, "board")).toMatchObject({ main: "fix", squad: "fix-main-tests" });
+    expect(answerMain(f.s, "shop", card, "start a fix", T, "board")).toEqual({ main: "it was answered" });
+    expect(f.starts()).toHaveLength(1);
+    f.s.upsert("squads", { project: "shop", topic: "fix-main-tests" }, { status: "running", doc: "{}", observed_at: T, updated_at: T });
+    f.set(REPO, [run(6, "failure", T + 9 * MIN), run(5, "failure", T + 8 * MIN), run(4, "success", T + MIN)]);
+    await f.tick(T + 10 * MIN);
+    expect(f.cards("shop").map((c) => c.id === first)).toEqual([false]);
+    f.answer("shop", f.cards("shop")[0]!.id, "Start a fix");
+    await f.tick(T + 11 * MIN);
+    expect(f.starts().map((q) => q.slug)).toEqual(["fix-main-tests", "fix-main-tests-2"]);
   });
 
   for (const said of ["Someone else has it", ""]) {
@@ -197,6 +291,9 @@ describe("the answers", () => {
     await f.tick(T + 30 * HOUR);
     expect(f.cards("shop")).toHaveLength(0);
     expect(health(f).spell?.stage).toBe("ignore");
+    lead(f, "late");
+    await f.tick(T + 30 * HOUR + 10 * MIN);
+    expect(f.told()).toEqual(["shop/feat"]);
     f.set(REPO, [run(4, "success", T + 31 * HOUR), RED2]);
     await f.tick(T + 31 * HOUR);
     f.set(REPO, [run(6, "failure", T + 32 * HOUR), run(5, "failure", T + 32 * HOUR), run(4, "success", T + 31 * HOUR)]);
@@ -232,10 +329,10 @@ describe("the Leads", () => {
     const f = await red();
     f.answer("shop", f.cards("shop")[0]!.id, "Start a fix");
     await f.tick(T + MIN);
-    for (const topic of [f.starts()[0].slug, "late"]) {
-      f.s.upsert("squads", { project: "shop", topic }, { status: "running", repo: `path:/${REPO}`, doc: "{}", observed_at: T, updated_at: T });
-      f.s.upsert("members", { project: "shop", wt: `wt-${topic}` }, { squad: topic, role: "lead", suffix: "", status: "active", observed_at: T, updated_at: T });
-    }
+    lead(f, f.starts()[0].slug);
+    lead(f, "late");
+    lead(f, "gone", { status: "gone" });
+    lead(f, "leaving", {}, { want: "gone" });
     await f.tick(T + 10 * MIN);
     expect(f.told()).toEqual(["shop/feat", "shop/late"]);
   });

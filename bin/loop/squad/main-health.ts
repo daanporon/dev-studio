@@ -36,7 +36,9 @@ export function judge(was: Health | null, runs: BranchRun[], branch: string, pro
   const last = { id: newest.id, sha: newest.head, at: again ? was!.last.at : newest.at ?? at, ok: ok(newest) };
   const next = { name: newest.name, branch, seen, last };
   if (last.ok) return { ...next, spell: null };
-  const since = Math.max(green?.id ?? 0, was?.last.ok ? was.last.id : 0), reds = done.filter((r) => r.id > since);
+  // A run read green that fails when it is run again keeps its id, and is itself the first red one.
+  const wasGreen = !was?.last.ok ? 0 : was.last.id === newest.id ? was.last.id - 1 : was.last.id;
+  const since = Math.max(green?.id ?? 0, wasGreen), reds = done.filter((r) => r.id > since);
   // A green run at or after the one read last ended that spell between two reads.
   const old = was?.spell && !(green && green.id >= was.last.id) ? was.spell : null;
   const twice = reds.length > 1;

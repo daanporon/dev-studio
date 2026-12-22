@@ -56,7 +56,13 @@ export function mainHealthObserver(opts: { runs?: Runs; budgetMs?: number } = {}
   const read = opts.runs ?? ghRuns(30_000, "status=completed&exclude_pull_requests=true&per_page=100");
   type Flight = { at: number; got: [Due, BranchRun[] | null][]; done: boolean };
   let flight = null as Flight | null;
-  const apply = (store: Store, f: Flight) => { flight = null; for (const [due, runs] of f.got) settle(store, due, runs, f.at); };
+  // One repo that cannot be settled counts as a failed read of it, and does not hold up the others.
+  const apply = (store: Store, f: Flight) => {
+    flight = null;
+    const errors: unknown[] = [];
+    for (const [due, runs] of f.got) try { settle(store, due, runs, f.at); } catch (e) { errors.push(e); settle(store, due, null, f.at); }
+    if (errors.length) throw errors[0];
+  };
   return {
     name: "main-health",
     scope: "host",
