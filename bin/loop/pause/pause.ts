@@ -1,6 +1,7 @@
 import { CANCEL_KINDS, stopping } from "../squad/cancel.ts";
 import { debriefHold } from "../squad/archive-debrief.ts";
 import { ticketRow } from "../squad/ext-ref.ts";
+import { mainRepo, READ_KIND } from "../squad/main-wait.ts";
 // Shared activity overlay and guard. Public checkpoint/close/start controls live in the lifecycle fulfiller.
 import type { Action } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
@@ -16,8 +17,10 @@ export type Target = { project: string; squad?: string | null; role?: string | n
 // unresolved while the plan is not in its squad's approved_plans, so approving it again releases the wait.
 // A `hold` prerequisite is placed only by the loop (reconcilers/dependency-waits.ts): unresolved while the Lead's
 // hold on the started unit stands and names no `--pr`. `why` is the hold's, for the line the Builder resumes with.
+// A `main` prerequisite (`main:<owner>/<repo>`) is a red main: unresolved until the loop reads it green after `since`.
 export type Prerequisite = { kind: "unit"; project: string; squad: string; slug: string } | { kind: "pr"; project: string; ref: string }
   | { kind: "ticket"; project: string; ref: string }
+  | { kind: "main"; project: string; ref: string; since: number }
   | { kind: "plan"; project: string; squad: string; plan: string }
   | { kind: "hold"; project: string; squad: string; slug: string; why: string };
 export type PauseOptions = { source?: "manual" | "dependency"; prerequisites?: Prerequisite[]; by?: string };
@@ -116,6 +119,7 @@ export function pause(store: Store, t: PauseTarget, opts: PauseOptions, at: numb
         const hit = p.kind === "unit" || p.kind === "hold" ? store.get("units", { project: p.project, squad: p.squad, slug: p.slug })
           : p.kind === "pr" ? store.get("observed_prs", { project: p.project, ref: p.ref })
           : p.kind === "ticket" ? ticketRow(store, p.ref)
+          : p.kind === "main" ? store.get("episodes", { project: "", subject: mainRepo(p.ref) ?? "", kind: READ_KIND })
           : p.kind === "plan" ? store.get("squads", { project: p.project, topic: p.squad }) : null;
         if (!hit) throw new Error("pause: prerequisite is not tracked");
       }

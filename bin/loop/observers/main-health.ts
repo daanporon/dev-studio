@@ -8,11 +8,10 @@
 // as in ticket-deps.ts.
 import type { Observer } from "../core/plugins.ts";
 import type { Store } from "../core/store.ts";
-import { envInt } from "../core/tick.ts";
 import { judge, mainOf, mains, READ_KIND, repoOwners, saveMain } from "../squad/main-health.ts";
+import { mainInterval } from "../squad/main-wait.ts";
 import { ghRuns, type BranchRun, type Runs } from "./github.ts";
 
-const interval = () => envInt("DS_LOOP_MAIN_S", 300);
 const COUNTS = new Set(["push", "schedule"]);
 
 type Due = { repo: string; branch: string };
@@ -27,7 +26,7 @@ function dueRepos(store: Store, now: number): Due[] {
 }
 
 function settle(store: Store, { repo, branch }: Due, runs: BranchRun[] | null, at: number): void {
-  const key = { project: "", subject: repo, kind: READ_KIND }, next_at = at + interval();
+  const key = { project: "", subject: repo, kind: READ_KIND }, next_at = at + mainInterval();
   if (!runs) {
     const was = store.get("episodes", key); // observed_at stays that of the newest good read, 0 when there was none
     store.upsert("episodes", key, { count: Number(was?.count ?? 0) + 1, next_at, source: "loop", observed_at: Number(was?.observed_at ?? 0) });

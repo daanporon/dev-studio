@@ -25,7 +25,7 @@ import { lastStart, lock } from "./member-state.ts";
 
 export type WithdrawWhy = "held" | "cancelled" | "done" | "not ready" | "plan not approved";
 
-const UNIT_COLS = "id, slug, status, deps, ext_deps, hold, wait_until, superseded_by, into_merged, tier, plan";
+const UNIT_COLS = "id, slug, status, deps, ext_deps, hold, wait_until, superseded_by, into_merged, tier, plan, doc";
 
 function wishUnit(m: Row): string {
   try {
