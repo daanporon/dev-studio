@@ -915,6 +915,21 @@ the details window shows them in a **Pictures** row; a click opens one full size
 without pictures has no such row, and nothing waits for them before a merge. They stay on this host
 (`state/<project>/pages/<topic>/pictures/`), never go to GitHub, and a Builder on a side host cannot attach any.
 
+### Why a squad stands still
+
+A running squad with open units, no agent of a unit working and nothing under **Needs you** shows one
+line on its row, its page and in the text board: what it waits for, since when (when that is known), and
+whether it goes on by itself or who has to act. For example:
+
+- `Waits for a Builder seat since Sun 02:49, 2nd in line. Goes on by itself.`
+- `On hold by the Lead: main is broken. Goes on when the Lead lifts it.`
+- `Waits on PR #12 (failed checks) since Sun 02:49. Its Builder is idle: the Lead has to act.`
+
+It can wait for a Builder seat, an account, the host brake, another unit, a PR, a hold or pause, or a
+plan you have not approved. With several, it names the one that frees the most units and ends with
+`+N more`. A spend pause has its own line. In the text board, a ready unit that waits shows its queue
+and place instead of `planned — no builder yet`.
+
 ### Try it page and the Documents box
 
 A squad's detail has a **Documents** box, and so does the right panel of the full-screen chat. It groups
