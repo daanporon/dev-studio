@@ -692,17 +692,23 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .acct-ctl{margin-bottom:8px}
 .acct-pending{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-bottom:8px;font:12px var(--mono);color:var(--mut);overflow-wrap:anywhere}
 .acct-pending .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg)}
-.acct-pending .lu{margin-top:4px}
-.acct-pending .awarn,.acct-form .awarn{color:var(--amber)}
-.acct-pending .dcode{font-size:15px;color:var(--fg);user-select:all}
-.acct-paste{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+.acct-pending .awarn,.acct-form .awarn,.login-dlg .awarn{color:var(--amber)}
+.modal.login-dlg{z-index:59}
+.login-body{font:13px var(--mono);overflow-wrap:anywhere}
+.login-who{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px}
+.login-steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:16px}
+.login-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px}
+a.login-open{display:inline-flex;align-items:center;align-self:stretch;text-decoration:none}
+.login-say{min-height:20px;margin-top:6px}
+.login-dlg .dcode{font-size:28px;color:var(--fg);user-select:all}
+.acct-paste{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .acct-paste input{flex:1 1 200px;min-width:0}
 :where(.acct-pane) .mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--line);font:12px var(--mono);color:var(--mut)}
 :where(.acct-pane) .mrow:first-child{border-top:0}
 :where(.acct-pane) .mrow .al{display:flex;flex-wrap:wrap;align-items:center;gap:6px;color:var(--fg);min-width:0}
 :where(.acct-pane) .mrow .al .t{overflow-wrap:anywhere}
-:where(.acct-pane) .mrow .mark,.acct-pending .mark{flex:none;font-size:11px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
-:where(.acct-pane) .mrow .bdg,.acct-pending .bdg{flex:none;font-size:11px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)}
+:where(.acct-pane) .mrow .mark,.acct-pending .mark,.login-dlg .mark{flex:none;font-size:11px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
+:where(.acct-pane) .mrow .bdg,.acct-pending .bdg,.login-dlg .bdg{flex:none;font-size:11px;padding:1px 6px;border-radius:4px;background:#23272f;color:var(--mut)}
 :where(.acct-pane) .mrow .lu.awarn{color:var(--amber);white-space:normal;overflow-wrap:anywhere}
 :where(.acct-pane) .mrow .mbtns{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
 .arow .mark{flex:none;font-size:11px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
@@ -3666,72 +3672,79 @@ async function switchAccount(a, all, project, toast) {
 // way-relogin-board U2: a login-ended account has Log in again where the board can file it: a project, a kind with a
 // login command (account_kinds), a login on main.
 const canRelogin = (a, kinds, project) => !!a.login && !!project && kinds.some((k) => k.agent === a.agent) && (a.hosts || []).includes("main");
-// Pressing it files the relogin and scrolls to its progress block (AccountAdd, in this surface's `data-adds` list);
-// while one is open it reads "logging in…" and only scrolls there. A failed one leaves the button for a new try.
+// Every login runs in one popup, which App mounts (LoginHost): the row, the pane or the panel that was pressed in may
+// close under it. `at` is what the popup shows, `form` the Add dialog's start values, `filed` the logins filed here
+// that no board read has listed yet, `told` the ends the popup has shown.
+const loginUi = { at: null, form: null, filed: new Map(), told: new Set(), subs: new Set() };
+const loginChanged = () => loginUi.subs.forEach((f) => f());
+function useLoginUi() {
+  const [, bump] = useState(0);
+  useLayoutEffect(() => { const f = () => bump((n) => n + 1); loginUi.subs.add(f); return () => { loginUi.subs.delete(f); }; }, []);
+  return loginUi;
+}
+const LOGIN_AT = "b:login";   // the open popup's request id, so a reload opens it again: never the code or the link
+function showLogin(spec) {
+  loginUi.at = spec;
+  if (spec && spec.id != null) store.set(LOGIN_AT, spec.id); else store.del(LOGIN_AT);
+  loginChanged();
+}
+function openAddForm(start) { loginUi.form = start; loginChanged(); }
+const loginEnded = (x) => x.state === "done" || x.state === "failed";
+const specOf = (x) => ({ id: x.id, agent: x.agent, name: x.name, relogin: x.relogin, account: x.account, host: x.host, project: x.project, folder: x.folder, queued: x.queued, label: ((x.relogin || x.account) && x.label) || x.name });
+const loginKey = (s) => [s.relogin ? "again" : s.account ? "side" : "add", s.agent, s.relogin || !s.account ? s.name : s.account, s.host || ""].join("|");
+// The login of this row that still runs: its board entry, or the one just filed.
+function openLoginOf(adds, spec) {
+  const listed = adds.find((x) => !loginEnded(x) && loginKey(specOf(x)) === loginKey(spec));
+  if (listed) return specOf(listed);
+  const f = loginUi.filed.get(loginKey(spec));
+  return f && !adds.some((x) => x.id === f.id) ? f : null;
+}
+// Files Log in again or Log in on a host. The popup opens at once and says what came of the post.
+async function sendLogin(spec, toast) {
+  loginUi.filed.set(loginKey(spec), spec);
+  showLogin(spec);
+  try {
+    const b = await post("api/account-add", spec.relogin ? { project: spec.project, agent: spec.agent, name: spec.name, relogin: true }
+      : { project: spec.project, agent: spec.agent, account: spec.account, host: spec.host });
+    spec.id = b.id; spec.queued = !!b.queued;
+  } catch (x) {
+    spec.refused = String(x.message || x);
+    loginUi.filed.delete(loginKey(spec));
+    if (loginUi.at !== spec) sayFor(toast)("not sent: " + spec.refused);
+  }
+  if (loginUi.at === spec) showLogin(spec); else loginChanged();
+}
+function pressLogin(adds, spec, toast) {
+  const open = openLoginOf(adds, spec);
+  if (open) showLogin(open); else sendLogin(spec, toast);
+}
 function LoginAgain({ a, adds, project, toast }) {
-  const [busy, setBusy] = useState(false);
-  const btn = useRef(null), want = useRef(null);
-  const open = adds.find((x) => x.relogin && x.agent === a.agent && x.name === a.account && x.state !== "done" && x.state !== "failed");
-  const show = (id) => {
-    const box = btn.current && btn.current.closest("[data-adds]"), el = box && box.querySelector('.acct-pending[data-request="' + id + '"]');
-    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    return !!el;
-  };
-  // The block of a just-filed request comes with a later board read.
-  useEffect(() => { if (want.current != null && show(want.current)) want.current = null; });
-  const go = async (e) => {
-    e.stopPropagation();
-    if (open) { show(open.id); return; }
-    if (busy) return;
-    setBusy(true);
-    try {
-      const b = await post("api/account-add", { project, agent: a.agent, name: a.account, relogin: true });
-      want.current = b.id;
-      sayFor(toast)(b.queued ? "queued: runs when the project resumes (#" + b.id + ")" : "login requested (#" + b.id + ")");
-    } catch (x) { sayFor(toast)("not sent: " + (x.message || x)); }
-    setBusy(false);
-  };
-  return html`<button ref=${btn} class="abtn acct-relogin" disabled=${busy} title="Log this account in again: open the link, paste the code" onClick=${go} onKeyDown=${(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>${open ? "logging in…" : "Log in again"}</button>`;
+  useLoginUi();
+  const spec = { id: null, agent: a.agent, name: a.account, relogin: true, host: null, project, label: a.label || a.account };
+  const open = openLoginOf(adds, spec);
+  return html`<button class="abtn acct-relogin" title="Log this account in again: open the link, paste the code" onClick=${(e) => { e.stopPropagation(); pressLogin(adds, spec, toast); }} onKeyDown=${(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>${open ? "Continue login" : "Log in again"}</button>`;
 }
 // A login for this account on a side host that has none (a.login_hosts, the server's offer): one button per row, which
-// names the host or, with several, lists them. A press files the login and scrolls to its progress block, as LoginAgain
-// does. An offline host's reason is text on the row: a disabled button shows no title on a phone or by keyboard.
+// names the host or, with several, lists them. An offline host's reason is text on the row: a disabled button shows no
+// title on a phone or by keyboard.
 function SideLogin({ a, adds, project, toast }) {
-  const [busy, setBusy] = useState(false);
+  useLoginUi();
   const [list, setList] = useState(false);
-  const root = useRef(null), want = useRef(null);
   const hosts = a.login_hosts || [];
-  const show = (id) => {
-    const box = root.current && root.current.closest("[data-adds]"), el = box && box.querySelector('.acct-pending[data-request="' + id + '"]');
-    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    return !!el;
-  };
-  useEffect(() => { if (want.current != null && show(want.current)) want.current = null; });
   if (!project || !hosts.length) return null;
-  const mine = (h) => adds.filter((x) => x.agent === a.agent && x.account === a.account && x.host === h.name);
-  const openOn = (h) => mine(h).find((x) => x.state !== "done" && x.state !== "failed");
-  const updating = (h) => !openOn(h) && mine(h)[0] && mine(h)[0].state === "done";   // newest first
-  const go = async (h) => {
-    const open = openOn(h);
-    if (open) { show(open.id); return; }
-    if (busy) return;
-    setBusy(true);
-    try {
-      const b = await post("api/account-add", { project, agent: a.agent, account: a.account, host: h.name });
-      want.current = b.id;
-      setList(false);
-      sayFor(toast)(b.queued ? "queued: runs when the project resumes (#" + b.id + ")" : "login requested (#" + b.id + ")");
-    } catch (x) { sayFor(toast)("not sent: " + (x.message || x)); }
-    setBusy(false);
-  };
-  const words = (h, idle) => openOn(h) ? "logging in…" : updating(h) ? "logged in, updating…" : idle;
+  const spec = (h) => ({ id: null, agent: a.agent, name: a.account, account: a.account, host: h.name, project, label: a.label || a.account });
+  const openOn = (h) => openLoginOf(adds, spec(h));
+  const newest = (h) => adds.find((x) => x.agent === a.agent && x.account === a.account && x.host === h.name);   // newest first
+  const updating = (h) => !openOn(h) && !!newest(h) && newest(h).state === "done";
+  const go = (h) => { setList(false); pressLogin(adds, spec(h), toast); };
+  const words = (h, idle) => openOn(h) ? "Continue login" : updating(h) ? "logged in, updating…" : idle;
   const off = (h) => !openOn(h) && (!h.online || updating(h));
   if (hosts.length === 1) {
     const h = hosts[0];
-    return html`<span class="acct-side" ref=${root}><button class="abtn acct-side-login" disabled=${busy || off(h)} onClick=${() => go(h)}>${words(h, "Log in on " + h.name)}</button>${!h.online && !openOn(h) && html`<span class="lu">${h.name} is offline</span>`}</span>`;
+    return html`<span class="acct-side"><button class="abtn acct-side-login" disabled=${off(h)} onClick=${() => go(h)}>${words(h, "Log in on " + h.name)}</button>${!h.online && !openOn(h) && html`<span class="lu">${h.name} is offline</span>`}</span>`;
   }
-  const top = hosts.some(openOn) ? "logging in…" : hosts.some(updating) ? "logged in, updating…" : "Log in on…";
-  return html`<span class="acct-side" ref=${root}><button class="abtn acct-side-login" aria-expanded=${list} disabled=${busy || hosts.every(off)} onClick=${() => setList(!list)}>${top}</button>${list && hosts.map((h) => html`<button key=${h.name} class="abtn acct-side-host" data-host=${h.name} disabled=${busy || off(h)} onClick=${() => go(h)}>${[h.name, words(h, h.online ? "" : "offline")].filter(Boolean).join(" · ")}</button>`)}${hosts.filter((h) => !h.online && !openOn(h)).map((h) => html`<span key=${"off:" + h.name} class="lu">${h.name} is offline</span>`)}</span>`;
+  const top = hosts.some(openOn) ? "Continue login" : hosts.some(updating) ? "logged in, updating…" : "Log in on…";
+  return html`<span class="acct-side"><button class="abtn acct-side-login" aria-expanded=${list} disabled=${hosts.every(off)} onClick=${() => setList(!list)}>${top}</button>${list && hosts.map((h) => html`<button key=${h.name} class="abtn acct-side-host" data-host=${h.name} disabled=${off(h)} onClick=${() => go(h)}>${[h.name, words(h, h.online ? "" : "offline")].filter(Boolean).join(" · ")}</button>`)}${hosts.filter((h) => !h.online && !openOn(h)).map((h) => html`<span key=${"off:" + h.name} class="lu">${h.name} is offline</span>`)}</span>`;
 }
 // The provider reported its limits and none is a 5-hour window.
 const noSessionLimit = (a) => !!(a.limits && a.limits.state === "reported" && Array.isArray(a.limits.limits) && !a.limits.limits.some((l) => l.window === "session"));
@@ -3790,12 +3803,11 @@ function AccountsTable({ accounts, adds, kinds, project, toast }) {
           <div class="mbtns">${a.move && html`<${MoveButton} a=${a} toast=${toast} />`}${accountSwitch(a, accounts, project, toast)}</div></div>`;
       })}</div>`;
 }
-function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast }) {
-  const [adding, setAdding] = useState(null);   // the Add dialog's start values {agent, dir}
+function AccountsPane({ accounts, folderOnly, adds, kinds, project, toast }) {
   const addable = (agent) => kinds.some((k) => k.agent === agent);
-  return html`<${PaneHead} scope=${SCOPE_HOST} intro="Not part of this project's Export/Import." /><div class="acct-pane" data-adds>
-    <div class="sqctl acct-ctl"><button class="btn sm acct-add" disabled=${!kinds.length} onClick=${() => setAdding({})}>Add account</button></div>
-    ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
+  return html`<${PaneHead} scope=${SCOPE_HOST} intro="Not part of this project's Export/Import." /><div class="acct-pane">
+    <div class="sqctl acct-ctl"><button class="btn sm acct-add" disabled=${!kinds.length} onClick=${() => openAddForm({})}>Add account</button></div>
+    ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} />`)}
     ${accounts.length + folderOnly.length === 0 && html`<div class="mut">no accounts yet</div>`}
     ${accounts.length > 0 && html`<${AccountsTable} accounts=${accounts} adds=${adds} kinds=${kinds} project=${project} toast=${toast} />`}
     ${folderOnly.length > 0 && html`<h4 class="acct-h">Login folders no account uses</h4><div class="acct-tbl acct-folders" role="table" aria-label="Login folders no account uses">
@@ -3804,8 +3816,7 @@ function AccountsPane({ accounts, folderOnly, adds, kinds, hosts, project, toast
         <div data-l="Folder"><div class="al"><span class="t" title=${f.folder}>${f.folder}</span></div>
           <div class="lu">${f.login_short && "login " + f.login_short}${f.login_short && f.host && " · "}${f.host && html`log in there with Add account → Host, or run <code>ds account add</code> on main`}</div>${acctWarnings(f)}</div>
         <span data-l="Where"><span class="bdg where">${f.tag}</span></span>
-        <div class="mbtns">${!f.host && addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => setAdding({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}</div>`}
-    ${adding && html`<${AddAccountDialog} start=${adding} kinds=${kinds} hosts=${hosts || []} project=${project} toast=${toast} onClose=${() => setAdding(null)} />`}
+        <div class="mbtns">${!f.host && addable(f.agent) && html`<button class="abtn acct-add-folder" onClick=${() => openAddForm({ agent: f.agent, dir: f.folder })}>Add</button>`}</div></div>`)}</div>`}
   </div>`;
 }
 // `ds account move` from the board: the confirm carries the rotation warning; `force` goes only while Orca still lists it.
@@ -3824,9 +3835,9 @@ function MoveButton({ a, toast }) {
   return html`<button class="abtn acct-move" disabled=${pending} title="Copy this account's login folder into dev-studio's own" onClick=${go}>${pending ? "Moving…" : "Move"}</button>`;
 }
 // side-loop-host U20: with side hosts a Host choice (main, or a side host whose link is up); a side login takes no folder.
-function AddAccountDialog({ start, kinds, hosts, project, toast, onClose }) {
+function AddAccountDialog({ start, kinds, hosts, project, onClose }) {
   const [agent, setAgent] = useState(start.agent || (kinds[0] && kinds[0].agent) || "");
-  const [host, setHost] = useState("");
+  const [host, setHost] = useState(start.host || "");
   const [name, setName] = useState("");
   const [dir, setDir] = useState(start.dir || "");
   const [err, setErr] = useState("");
@@ -3837,12 +3848,13 @@ function AddAccountDialog({ start, kinds, hosts, project, toast, onClose }) {
     setBusy(true); setErr("");
     try {
       const b = await post("api/account-add", { project, agent, name: name.trim(), ...(host ? { host } : dir.trim() ? { dir: dir.trim() } : {}) });
-      sayFor(toast)(b.queued ? "queued: runs when the project resumes (#" + b.id + ")" : "add requested (#" + b.id + ")");
+      if (loginUi.form !== start) return;   // closed while it was sent: the line above the list has it
       onClose();
+      showLogin({ id: b.id, agent, name: name.trim(), host: host || null, folder: !host && !!dir.trim(), project, queued: !!b.queued, label: name.trim() });
     } catch (x) { setErr(String(x.message || x)); setBusy(false); }
   };
   // Escape closes this dialog and not Settings under it: it is the top window.
-  return html`<${Dialog} cls="acct-dlg" width=${480} modal label="Add account" title="Add account" esc onClose=${onClose} onSubmit=${send}>
+  return html`<${Dialog} cls="acct-dlg login-dlg" width=${480} modal label="Add account" title="Add account" esc onClose=${onClose} onSubmit=${send}>
       <div class="qbody acct-form">
         <label class="pf-field">Agent<select class="pf-in add-agent" value=${agent} onChange=${(e) => setAgent(e.target.value)}>${kinds.map((k) => html`<option key=${k.agent} value=${k.agent}>${k.agent}</option>`)}</select></label>
         <label class="pf-field">Name<input class="pf-in add-name" type="text" value=${name} onInput=${(e) => setName(e.target.value)} autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="a lowercase letter, then a-z, 0-9 and -" /></label>
@@ -3852,43 +3864,106 @@ function AddAccountDialog({ start, kinds, hosts, project, toast, onClose }) {
       </div>
       <div class="qfoot"><span class="sp"></span><button type="submit" class="btn pri" disabled=${busy || !agent || !name.trim()}>Add</button></div></${Dialog}>`;
 }
-// One add from its request's progress: waiting for login (the link, and a device flow's code or a paste flow's
-// box) until it ends, then what came of it for a while (account_adds, board-data.ts).
-function AccountAdd({ a, toast }) {
-  const open = a.state !== "done" && a.state !== "failed";
+// A login the popup is not showing, as one line above the list: closed early, or started with `ds account add` or
+// `ds account login`. A new account has no row yet.
+function AccountAdd({ a }) {
+  const ui = useLoginUi();
+  if ((ui.at && ui.at.id === a.id) || (loginEnded(a) && ui.told.has(a.id))) return null;
   const status = a.state === "done" ? (a.relogin ? "logged in again" : a.account ? "logged in" : "added") : a.state === "failed" ? "failed" : a.queued ? "queued"
     : a.relogin ? "logging in again" : a.state === "code_typed" || a.state === "logged_in" ? "logging in" : "waiting for login";
-  const url = open && /^https?:\/\//i.test(a.url || "") ? a.url : null;
   return html`<div class="acct-pending" data-state=${a.state} data-request=${a.id}>
-    <div class="al"><span class="mark">${a.agent}</span><span class="t">${((a.relogin || a.account) && a.label) || a.name}</span>${a.host && html`<span class="bdg where">on ${a.host}</span>`}<span class="bdg">${status}</span></div>
-    ${a.queued ? html`<div class="lu">runs when project ${a.project} resumes</div>`
-      : a.state === "done" ? html`<div class="lu">${a.text}</div>`
-      : a.state === "failed" ? html`<div class="lu awarn">${a.error || a.text}</div>`
-      : html`<${React.Fragment}>
-        ${url ? html`<div class="lu">Open <a href=${url} target="_blank" rel="noopener noreferrer">${url}</a></div>` : a.text && html`<div class="lu">${a.text}</div>`}
-        ${url && a.device_code && html`<div class="lu">and type this code on that page: <code class="dcode">${a.device_code}</code></div>`}
-        ${a.line && html`<div class="lu"><code>${a.line}</code> <button class="abtn" onClick=${() => copy(a.line, toast)}>copy</button></div>`}
-        ${a.why && html`<div class="lu awarn">${a.why}</div>`}
-        ${a.flow === "paste" && a.state === "waiting_login" && html`<${PasteCode} key=${a.why || ""} id=${a.id} />`}
-      </${React.Fragment}>`}
+    <div class="al"><span class="mark">${a.agent}</span><span class="t">${specOf(a).label}</span>${a.host && html`<span class="bdg where">on ${a.host}</span>`}<span class="bdg">${status}</span>
+      ${a.state === "done" ? html`<span class="lu">${a.text}</span>` : a.state === "failed" ? html`<span class="lu awarn">${a.error || a.text}</span>`
+        : html`<button class="abtn acct-continue" onClick=${() => showLogin(specOf(a))}>Continue</button>`}</div>
   </div>`;
 }
-// The pasted login code is a secret: the box is uncontrolled (no state holds it), emptied once sent, and only
-// "sent" or the server's refusal (which never carries the code) is shown.
-function PasteCode({ id }) {
+// The pasted login code is a secret: the box is uncontrolled (no state holds it), emptied once sent, and only the
+// server's refusal (which never carries the code) is shown.
+function PasteCode({ id, ready, onSent }) {
   const box = useRef(null);
   const [msg, setMsg] = useState("");
   const send = async (e) => {
     e.preventDefault();
     const code = box.current.value;
-    if (!code.trim()) return;
+    if (!ready || !code.trim()) return;
     box.current.value = "";
-    try { await post("api/account-login-code", { request: id, code }); setMsg("sent"); }
+    setMsg("");
+    try { await post("api/account-login-code", { request: id, code }); onSent(); }
     catch (x) { setMsg("not sent: " + (x.message || x)); }
   };
   return html`<form class="acct-paste" onSubmit=${send}>
-    <input ref=${box} class="pf-in" type="text" aria-label="login code" placeholder="paste the code from that page" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
-    <button type="submit" class="btn sm">Send code</button>${msg && html`<span class="lu" role="status">${msg}</span>`}</form>`;
+    <input ref=${box} class="pf-in" type="text" aria-label="login code" placeholder="paste the code from that page" disabled=${!ready} autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+    <button type="submit" class="btn" disabled=${!ready}>Send code</button>${msg && html`<span class="lu awarn" role="status">${msg}</span>`}</form>`;
+}
+// How long a sent code reads "Checking the code…" while nothing changes: the loop can write the same `why` twice.
+const CODE_CHECK_MS = 20000;
+// One login, from its request's progress (account_adds, board-data.ts, matched by request id).
+function LoginPopup({ at, adds, kinds, toast }) {
+  const live = at.id != null && adds.find((x) => x.id === at.id);
+  if (live) at.last = live;   // an ended login leaves account_adds: the open popup keeps what it last saw
+  const a = at.last || null;
+  if (a && /^login terminal open:/.test(a.text || "")) at.term = a.text;
+  const [sent, setSent] = useState(null);   // {state, why} when the server took the code
+  const waiting = !!sent && !!a && a.state === sent.state && a.why === sent.why;
+  useEffect(() => { if (sent && !waiting) setSent(null); }, [sent, waiting]);
+  useEffect(() => { if (!sent) return; const t = setTimeout(() => setSent(null), CODE_CHECK_MS); return () => clearTimeout(t); }, [sent]);
+  const ended = !!a && loginEnded(a);
+  useEffect(() => { if (ended) { loginUi.told.add(a.id); store.del(LOGIN_AT); loginChanged(); } }, [ended]);
+  const flow = (a && a.flow) || (kinds.find((k) => k.agent === at.agent) || {}).flow;
+  const url = a && /^https?:\/\//i.test(a.url || "") ? a.url : null;
+  const checking = waiting || (!!a && (a.state === "code_typed" || a.state === "logged_in"));
+  const why = !checking && a && a.why;
+  const close = () => showLogin(null);
+  const again = () => {
+    // A failed add keeps its folder and the server refuses that name: back to the form, with the name empty.
+    if (!at.relogin && !at.account) { close(); openAddForm({ agent: at.agent, host: at.host || "" }); return; }
+    sendLogin({ ...at, id: null, refused: null, last: null, term: null, queued: false }, toast);
+  };
+  const retry = html`<div class="qfoot"><span class="sp"></span><button type="button" class="btn login-again" onClick=${again}>Try again</button></div>`;
+  const open = url && html`<a class="btn pri login-open" href=${url} target="_blank" rel="noopener noreferrer">Open login page</a>`;
+  const getting = html`<span class="lu">Getting the link…</span>`;
+  const said = html`<div class="login-say" role="status">${checking ? "Checking the code…" : why && html`<span class="awarn">${why}</span>`}</div>`;
+  let body, foot = null;
+  if (at.refused) { body = html`<div class="lu awarn" role="alert">${at.refused}</div>`; foot = retry; }
+  else if (a && a.state === "failed") { body = html`<div class="lu awarn" role="alert">${a.error || a.text}</div>`; foot = retry; }
+  else if (a && a.state === "done") {
+    body = html`<div class="login-done" role="status">${a.text}</div>`;
+    foot = html`<div class="qfoot"><span class="sp"></span><button type="button" class="btn login-close" onClick=${close}>Close</button></div>`;
+  }
+  else if (a ? a.queued : at.queued) body = html`<div class="lu">Runs when project ${at.project} resumes</div>`;
+  else if (a && a.line) body = html`<div class="lu">No login terminal is known. Run this login yourself:</div>
+    <div class="login-act"><code>${a.line}</code><button type="button" class="btn" onClick=${() => copy(a.line, toast)}>Copy</button></div>`;
+  else if (at.folder || (a && a.folder)) body = html`<div class="lu" role="status">Adding…</div>`;
+  // No link found: the loop refuses a code in this state, and a link can still come.
+  else if (a && a.why && a.state !== "waiting_login" && !url) body = html`<div class="lu awarn">${a.why}</div>${at.term && html`<div class="lu">${at.term}</div>`}<div class="lu">Still waiting for the link…</div>`;
+  else if (flow === "device") body = html`<ol class="login-steps">
+    <li><div class="login-act">${a && a.device_code ? html`<code class="dcode">${a.device_code}</code><button type="button" class="btn" onClick=${() => copy(a.device_code, toast)}>Copy</button>` : getting}</div></li>
+    <li><div class="login-act">${open || html`<span class="lu">Open the login page and type that code</span>`}</div>${said}</li></ol>`;
+  else body = html`<ol class="login-steps">
+    <li><div class="login-act">${url ? html`${open}<button type="button" class="btn" onClick=${() => copy(url, toast)}>Copy link</button>` : getting}</div></li>
+    <li><${PasteCode} key=${at.id == null ? "new" : at.id} id=${at.id} ready=${!!a && a.state === "waiting_login" && !checking} onSent=${() => setSent({ state: a.state, why: a.why })} />${said}</li></ol>`;
+  const title = at.relogin ? "Log in again" : at.account ? "Log in on " + at.host : "Add account";
+  return html`<${Dialog} cls="acct-dlg login-dlg" width=${480} modal label=${title} title=${title} esc onClose=${close}>
+      <div class="qbody login-body"><div class="login-who"><span class="mark">${at.agent}</span><b>${at.label}</b>${at.host && html`<span class="bdg where">on ${at.host}</span>`}</div>${body}</div>
+      ${foot}</${Dialog}>`;
+}
+// The Add dialog and the login popup, over whatever the board shows.
+function LoginHost({ adds, kinds, hosts, project, toast }) {
+  const ui = useLoginUi();
+  const [restore] = useState(() => ({ id: store.get(LOGIN_AT, null) }));
+  useEffect(() => {
+    if (!adds) return;
+    for (const [k, f] of ui.filed) if (adds.some((x) => x.id === f.id)) ui.filed.delete(k);
+    const id = restore.id;
+    restore.id = null;
+    if (id == null || ui.at) return;
+    const running = adds.find((x) => x.id === id && !loginEnded(x));
+    if (running) showLogin(specOf(running)); else store.del(LOGIN_AT);
+  }, [adds]);
+  return html`<${React.Fragment}>
+    ${ui.form && html`<${AddAccountDialog} start=${ui.form} kinds=${kinds || []} hosts=${hosts || []} project=${project} onClose=${() => openAddForm(null)} />`}
+    ${ui.at && html`<${LoginPopup} key=${loginKey(ui.at)} at=${ui.at} adds=${adds || []} kinds=${kinds || []} toast=${toast} />`}
+  </${React.Fragment}>`;
 }
 // The warning badge for a role whose real model/account differs from its configured one.
 const cfgText = (m) => "configured " + (m.model || "?") + " @" + (m.account_cfg_label || m.account_cfg || m.account_label || m.account || "default") + " — running " + (m.model_label || "?") + " @" + (m.account_real_label || m.account_real || "?");
@@ -6013,10 +6088,10 @@ function ChatStatus({ board, toast, onLeave }) {
   const figures = MT ? figureList(MT) : [];
   const said = step >= 2 ? figures.filter(([level]) => level === "warn" || level === "crit") : figures;
   return html`<div class="chat-status" ref=${root}>
-    ${open && open !== "machine" && html`<div class="chat-spop sb-accounts" role="dialog" aria-label="Accounts" data-adds>
+    ${open && open !== "machine" && html`<div class="chat-spop sb-accounts" role="dialog" aria-label="Accounts">
       <div class="sb-hd"><b>Accounts</b><small>${summary}</small><span class="asof">${asOf(board.as_of && board.as_of.accounts)}</span><span class="sp"></span>
         ${board.project && html`<button type="button" class="btn sm amanage" title="Add, move and switch accounts in Settings" onClick=${() => { location.hash = "#settings/accounts"; onLeave(); }}>Manage</button>`}</div>
-      ${(board.account_adds || []).map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${toast} />`)}
+      ${(board.account_adds || []).map((a) => html`<${AccountAdd} key=${a.id} a=${a} />`)}
       <${StripTable} rows=${rows} all=${board.accounts} adds=${board.account_adds || []} kinds=${board.account_kinds || []} project=${board.project} toast=${toast} open=${rowsOpen} onToggle=${toggleRow} /></div>`}
     ${open === "machine" && M && html`<div class="chat-spop sb-machine" role="dialog" aria-label="Machine">
       <div class="sb-hd"><b>Machine</b><span class="asof">${asOf(asof)}</span></div>
@@ -8675,7 +8750,7 @@ function Settings({ notify, project, projects, accounts, folderOnly, adds, kinds
   useEffect(() => {
     const k = (e) => {
       const slash = e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.("input,textarea,select,[contenteditable]");
-      if ((e.key !== "Escape" && !slash) || document.querySelector(".modal:not(#settings), #settings .acct-dlg")) return;
+      if ((e.key !== "Escape" && !slash) || document.querySelector(".modal:not(#settings)")) return;
       e.preventDefault(); e.stopPropagation();
       if (slash) { setDrawer(false); setTimeout(() => box.current?.focus()); return; }
       if (open) setDrawer(false); else if (query) clearSearch(); else onClose();
@@ -10130,10 +10205,10 @@ function App() {
     ${(data.accounts || (data.account_adds || []).length > 0) && (() => {
       // The strip: enabled logins, and a disabled account while a role still runs on it (`strip`); the rest is in Settings' Accounts tab.
       const adds = data.account_adds || [], { rows, summary } = stripAccounts(data);
-      return html`<details class="acc-sec" id="accounts" data-adds open=${accOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== accOpen) { setAccOpen(o); lstore.set("b:accts", o); } }}>
+      return html`<details class="acc-sec" id="accounts" open=${accOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== accOpen) { setAccOpen(o); lstore.set("b:accts", o); } }}>
       <summary>Accounts<small>${summary}</small><span class="asof">${asOf(data.as_of && data.as_of.accounts)}</span></summary>
       ${data.project && html`<div class="sqhead acc-head"><div class="sqctl"><button class="btn sm amanage" title="Add, move and switch accounts in Settings" onClick=${() => { location.hash = "#settings/accounts"; }}>Manage</button></div></div>`}
-      ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} toast=${setToast} />`)}
+      ${adds.map((a) => html`<${AccountAdd} key=${a.id} a=${a} />`)}
       ${rows.length > 0 && html`<${StripTable} rows=${rows} all=${data.accounts} adds=${adds} kinds=${data.account_kinds || []} project=${data.project} toast=${setToast} open=${acctOpen} onToggle=${toggleAcct} />`}</details>`; })()}
 
     ${M && html`<details class="mach-sec" id="machine" open=${machOpen} onToggle=${(e) => { const o = e.currentTarget.open; if (o !== machOpen) { setMachOpen(o); lstore.set("b:machine", o); } }}>
@@ -10187,6 +10262,7 @@ function App() {
           : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true, slugFor(plan.project || (plan.card && (plan.card.project || plan.card.label))), ticketsFor(plan.project || (plan.card && (plan.card.project || plan.card.label)))) }}></div>`}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
     ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} lift=${startLifted} toast=${setToast} onClose=${() => setProposed(null)} />`}
+    <${LoginHost} adds=${data.account_adds} kinds=${data.account_kinds} hosts=${data.account_hosts} project=${data.project} toast=${setToast} />
     <${StudioCorner} studios=${data.studio || []} project=${data.project} newAnswers=${newAnswers} toast=${setToast} openChat=${openChat} onQuestions=${setQuestions} />
     ${toastMsg && html`<div class="toast">${toastMsg}</div>`}
   </div>`;

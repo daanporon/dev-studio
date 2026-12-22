@@ -277,9 +277,9 @@ test("the row's button: one host by name, offline as text, several as a list, an
     return out;
   };
   // Several hosts: the closed button says a login is open. Then one online host, named by the button itself.
-  expect(await render()).toMatchObject({ text: "logging in…", disabled: false });
+  expect(await render()).toMatchObject({ text: "Continue login", disabled: false });
   s.db.run("DELETE FROM hosts WHERE name = 'side-b'");
-  expect(await render()).toMatchObject({ text: "logging in…", disabled: false, block: expect.stringContaining("lacks") });
+  expect(await render()).toMatchObject({ text: "Continue login", disabled: false, block: expect.stringContaining("lacks") });
   s.db.run("UPDATE requests SET done_at = ?, result = ? WHERE id = ?", [T, JSON.stringify({ ok: true, state: "done" }), id]);
   expect(await render()).toMatchObject({ text: "logged in, updating…", disabled: true });
   s.db.run("UPDATE requests SET result = ? WHERE id = ?", [JSON.stringify({ ok: false, state: "failed", error: "nope" }), id]);

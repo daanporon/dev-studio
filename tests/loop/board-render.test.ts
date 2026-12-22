@@ -1289,7 +1289,10 @@ test("accounts: a folder-only row's Add opens the dialog on that folder; the add
     await d.type(dlg.querySelector(".add-name"), "lone");
     await d.submit(dlg);
     expect(d.posts).toEqual([["api/account-add", { project: "fixture", agent: "claude", name: "lone", dir: "/x/lone" }]]);
-    expect(d.doc.querySelector(".acct-dlg")).toBeNull();
+    // The popup takes the form's place, on an existing folder with no steps.
+    expect(d.doc.querySelectorAll(".add-name").length).toBe(0);
+    expect(d.doc.querySelector(".login-dlg .login-body")!.textContent).toContain("Adding…");
+    expect(d.doc.querySelectorAll(".login-dlg .login-steps").length).toBe(0);
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
 });
@@ -1314,25 +1317,27 @@ test("accounts: Add account sends no dir, a refusal stays in the dialog, and Esc
 const pendingAdd = (over: any) => ({ id: 5, agent: "claude", name: "two", project: "fixture", state: "waiting_login", queued: false, flow: "paste",
   url: "https://example.test/login", device_code: null, why: null, line: null, text: null, error: null, ...over });
 
-test("accounts: a paste add shows the link and a box that is emptied once sent and never echoes the code", async () => {
+test("accounts: a paste add continued in the popup has its link and a box that is emptied once sent and never echoes the code", async () => {
   const d = await accountsTab({ ...addBoard, account_adds: [pendingAdd({})] }, () => ({ status: 202, body: { ok: true } }));
   try {
     const row = d.doc.querySelector(".acct-pane .acct-pending") as any;
     expect(row.textContent).toContain("waiting for login");
-    expect(row.querySelector("a").getAttribute("href")).toBe("https://example.test/login");
-    const box = row.querySelector(".acct-paste input");
+    await d.click(row.querySelector(".acct-continue"));
+    const dlg = d.doc.querySelector(".login-dlg") as any;
+    expect(dlg.querySelector("a").getAttribute("href")).toBe("https://example.test/login");
+    const box = dlg.querySelector(".acct-paste input");
     expect([box.getAttribute("autocomplete"), box.getAttribute("spellcheck")]).toEqual(["off", "false"]);
     box.value = "SENTINEL-code";
-    await d.submit(row.querySelector(".acct-paste"));
+    await d.submit(dlg.querySelector(".acct-paste"));
     expect(d.posts).toEqual([["api/account-login-code", { request: 5, code: "SENTINEL-code" }]]);
     expect(box.value).toBe("");
-    expect(row.querySelector('[role="status"]').textContent).toBe("sent");
-    expect(d.doc.body.innerHTML).not.toContain("SENTINEL");
+    expect(dlg.querySelector('[role="status"]').textContent).toBe("Checking the code…");
+    expect(d.doc.body.innerHTML.includes("SENTINEL")).toBe(false);
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
 });
 
-test("accounts: a device add shows the link and its code with no paste box; ended and queued adds say what happened", async () => {
+test("accounts: each add the popup is not showing is one line that says its state; a javascript: url is not linked", async () => {
   const d = await accountsTab({ ...addBoard, account_adds: [
     pendingAdd({ id: 6, agent: "codex", flow: "device", device_code: "WXYZ-1234" }),
     pendingAdd({ id: 4, state: "done", url: null, text: "already there as system" }),
@@ -1342,13 +1347,12 @@ test("accounts: a device add shows the link and its code with no paste box; ende
   ] });
   try {
     const rows = [...d.doc.querySelectorAll(".acct-pane .acct-pending")] as any[];
-    expect(rows[0].querySelector(".dcode").textContent).toBe("WXYZ-1234");
-    expect(rows[0].querySelector(".acct-paste")).toBeNull();
     expect(texts(d.doc, ".acct-pane .acct-pending .al .bdg")).toEqual(["waiting for login", "added", "failed", "queued", "waiting for login"]);
+    expect(rows.map((x) => x.querySelectorAll(".acct-continue").length)).toEqual([1, 0, 0, 1, 1]);
     expect(rows[1].textContent).toContain("already there as system");
     expect(rows[2].textContent).toContain("no credentials file");
-    expect(rows[3].textContent).toContain("runs when project fixture resumes");
-    expect(rows[4].querySelector("a")).toBeNull();
+    await d.click(rows[4].querySelector(".acct-continue"));
+    expect(d.doc.querySelectorAll(".login-dlg a").length).toBe(0);
     expect(d.r.errors).toEqual([]);
   } finally { await d.w.happyDOM.close(); }
 });
@@ -1362,10 +1366,8 @@ test("accounts section: an open add shows there (paste, device, and with zero ac
     const rows = [...sec.querySelectorAll(".acct-pending")] as any[];
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain("waiting for login");
-    expect(rows[0].querySelector("a").getAttribute("href")).toBe("https://example.test/login");
-    expect(rows[0].querySelector(".acct-paste input")).not.toBeNull();
-    expect(rows[1].querySelector(".dcode").textContent).toBe("WXYZ-1234");
-    expect(rows[1].querySelector(".acct-paste")).toBeNull();
+    expect(rows.map((x) => x.querySelectorAll(".acct-continue").length)).toEqual([1, 1]);
+    expect(sec.querySelectorAll(".acct-pending input, .acct-pending a, .dcode").length).toBe(0);
     expect(sec.querySelector(".acct-pending").compareDocumentPosition(sec.querySelector(".acct-tbl")) & 4).toBe(4);
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
