@@ -3,6 +3,9 @@
 -- tests/loop/hot-queries.test.ts fails if one stops using its index. No ANALYZE: not needed to pick them.
 -- reconcilers/liveness.ts quietSince: MAX(at) of a member's deliveries.
 CREATE INDEX IF NOT EXISTS deliveries_member_at ON deliveries (project, member, at);
+-- reconcilers/liveness.ts, reconcilers/phases.ts, squad/member-ready.ts, core/decide.ts: a member's open
+-- ('accepted') deliveries. Without it they would use the index above and read the member's whole history.
+CREATE INDEX IF NOT EXISTS deliveries_member_open ON deliveries (project, member) WHERE state = 'accepted';
 -- messages/messages.ts ANSWERED_BY and replyTo(): the replies to a message.
 CREATE INDEX IF NOT EXISTS messages_reply_to ON messages (reply_to) WHERE reply_to IS NOT NULL;
 -- reconcilers/messages.ts: the unanswered questions of a project (WAITING).

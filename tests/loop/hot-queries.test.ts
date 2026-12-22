@@ -44,6 +44,10 @@ const HOT: { from: string; sql: string; args: unknown[]; probe?: string }[] = [
 // must use. `code` is the text as the source holds it, where the statement is built at run time.
 const INDEXED: { index: string; from: string; sql: string; args: unknown[]; code?: string }[] = [
   { index: "deliveries_member_at", from: "bin/loop/reconcilers/liveness.ts", sql: "SELECT MAX(at) AS at FROM deliveries WHERE project = ? AND member = ?", args: ["p", "w"] },
+  { index: "deliveries_member_open", from: "bin/loop/reconcilers/liveness.ts", sql: "SELECT * FROM deliveries WHERE project = ? AND member = ? AND state = 'accepted' ORDER BY id", args: ["p", "w"] },
+  { index: "deliveries_member_open", from: "bin/loop/reconcilers/phases.ts", sql: "SELECT COUNT(*) AS n FROM deliveries WHERE project = ? AND member = ? AND state = 'accepted'", args: ["p", "w"] },
+  { index: "deliveries_member_open", from: "bin/loop/squad/member-ready.ts", sql: "SELECT 1 FROM deliveries WHERE project = ? AND member = ? AND state = 'accepted' LIMIT 1", args: ["p", "w"] },
+  { index: "deliveries_member_open", from: "bin/loop/core/decide.ts", sql: "SELECT 1 FROM deliveries WHERE project = ? AND member = ? AND state = 'accepted' LIMIT 1", args: ["p", "w"] },
   { index: "messages_reply_to", from: "bin/loop/messages/messages.ts", sql: `SELECT m.id, ${ANSWERED_BY} AS by FROM messages m WHERE m.id = ?`, args: [1], code: "WHERE an.reply_to = m.id OR (an.id > m.id" },
   { index: "messages_reply_to", from: "bin/loop/messages/messages.ts", sql: "SELECT * FROM messages WHERE reply_to = ? AND kind = 'reply' ORDER BY id LIMIT 1", args: [1] },
   { index: "messages_needs_reply", from: "bin/loop/reconcilers/messages.ts", sql: `SELECT * FROM messages m WHERE m.project = ? AND ${WAITING} AND NOT (m.kind = 'question' AND m.from_role = 'operator') AND m.sent_at <= ? ORDER BY m.id`, args: ["p", 100],
