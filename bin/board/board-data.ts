@@ -2694,7 +2694,10 @@ function sayWhy(squads: any[], flow: ReturnType<typeof flowOf>): void {
     for (const u of s.units) {
       const c = u.state === "ready" ? cards.get(`${s.label}/${s.topic}/${u.slug}`) : undefined;
       if (c?.stage === "queued" && c.group?.startsWith("waiting for"))
-        u.queue_note = `${c.group}${c.queue_pos ? `, ${ordinal(c.queue_pos)} in line` : ""}${c.note ? ` · ${c.note}` : ""}`;
+        {   // plain words: the slot counts stay on the Flow card
+        const why = c.group === "waiting for a slot" ? "waiting for a Builder seat" : c.group;
+        u.queue_note = `${why}${c.queue_pos ? `, ${ordinal(c.queue_pos)} in line` : ""}${c.group === "waiting for an account" && c.note ? ` · ${c.note}` : ""}`;
+      }
     }
     // A question under Needs you comes first, then a spend pause (the squad's explain line).
     if (s.status !== "running" || ["archiving", "suspending", "resuming"].includes(s.display_status) || s.questions.length || s.spend_paused?.length) continue;

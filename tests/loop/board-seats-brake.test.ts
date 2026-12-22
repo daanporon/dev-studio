@@ -224,7 +224,7 @@ test("a squad that stands still says why on the board, the page and the text boa
   expect(b.squads.find((s: any) => s.topic === "two").why).toBeUndefined();   // its Builder works
   const text = renderText(b);
   expect(text).toContain(`: ${one.why}`);
-  expect(text).toContain("(waiting for a slot, 1st in line");
+  expect(text).toContain("(waiting for a Builder seat, 1st in line)");
   expect(text).not.toContain("planned — no builder yet");
   const run = await mount(b), doc = run.window.document;
   try {
