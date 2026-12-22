@@ -584,6 +584,8 @@ eq "..and a plan change over one unit"       "$(printf '%s' "$high" | grep -c -F
 DS_STATE_ROOT="$SRA" DS_MEMBER=proj/a/thinker ask "$SA" k1 thinker "Pick a port" --afk-risk low --risk-why "a technical question" >/dev/null; rc=$?
 eq "a Thinker's low is decided"              "$rc:$(ids "$SA")" "0:"
 eq "..answered via afk with its suggestion"  "$(DS_STATE_ROOT="$SRA" "$ROOT/bin/role/squad-state.sh" "$SA" question k1 | jq -c '[.status,.answer]')" '["answered","Alpha"]'
+DS_STATE_ROOT="$SRA" DS_MEMBER=proj/a/thinker "$A" "$SA" k4 thinker true --title "When to fix" --question q --option "Wait" x --option "Now" y --recommend 1 --why w --blocked-by "u2 first" --afk-risk low --risk-why "order" --separate >/dev/null 2>&1
+eq "a decided card keeps why not now" "$(DS_STATE_ROOT="$SRA" "$ROOT/bin/role/squad-state.sh" "$SA" question k4 | jq -r '.why_not_now')" "u2 first"
 DS_STATE_ROOT="$SRA" ask "$SA" k2 lead "Pick a port" --afk-risk low --risk-why "x" >/dev/null 2>&1; eq "a Lead's low is refused" "$?" "1"
 DS_STATE_ROOT="$SRA" DS_MEMBER=proj/a/lead ask "$SA" k2 thinker "Pick a port" --afk-risk low --risk-why "x" >/dev/null 2>&1; eq "a Lead naming the Thinker as asker is refused" "$?:$(ids "$SA")" "1:"
 DS_STATE_ROOT="$SRA" ask "$SA" k3 lead "Drop their ticket" --afk-risk high --risk-why "another team's ticket" >/dev/null; rc=$?
