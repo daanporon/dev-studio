@@ -206,3 +206,41 @@ test("flow (e): a resuming member with no seat is a Queued card at its queue pos
   expect(c.queue_pos).toBe(1);
   expect(b.flow.counts.paused).toBe(0);
 });
+
+// A planned unit whose Builder waits for a seat, with the pick the loop writes for it.
+function queued(f: ReturnType<typeof setup>, slug: string, reason: string) {
+  f.unit("one", slug, "planned");
+  f.s.upsert("members", { project: "p", squad: "one", role: "builder", suffix: slug }, { wt: "", agent: "claude", model: "opus", status: "waiting", want: "running", want_at: NOW, observed_at: NOW, updated_at: NOW });
+  const id = (f.s.get("members", { project: "p", squad: "one", role: "builder", suffix: slug }) as Row).id;
+  f.s.upsert("picks", { member: id }, { project: "p", squad: "one", role: "builder", tier: "standard", reason, slot: 0, picked_at: NOW });
+}
+
+test("a squad that stands still says why on the board, the page and the text board; the ready unit shows its place", async () => {
+  const f = setup({ max_builders: "1" });
+  f.squad("one"); f.squad("two"); f.live("two", "b1");
+  queued(f, "a1", "WAIT slot: p at max_builders 1");
+  const b = f.board(), one = b.squads.find((s: any) => s.topic === "one");
+  expect(one.why).toMatch(/^Waits for a Builder seat since \w{3} \d\d:\d\d, 1st in line\. Goes on by itself\.$/);
+  expect(b.squads.find((s: any) => s.topic === "two").why).toBeUndefined();   // its Builder works
+  const text = renderText(b);
+  expect(text).toContain(`: ${one.why}`);
+  expect(text).toContain("(waiting for a Builder seat, 1st in line)");
+  expect(text).not.toContain("planned — no builder yet");
+  const run = await mount(b), doc = run.window.document;
+  try {
+    expect(run.errors).toEqual([]);
+    expect(doc.body.textContent).toContain(one.why);
+  } finally {
+    await run.window.happyDOM.close();
+  }
+});
+
+test("brake: a free light seat with only normal units waiting does not read `no unit waits for a seat`", () => {
+  const f = setup({ max_builders: "1", max_light_builders: "1" });
+  f.squad("one"); f.live("one", "a1"); f.machine(HOT); f.brake();
+  queued(f, "a2", "WAIT slot: p normal 1/1, light 0/1");
+  const br = f.board().header.brake;
+  expect(br).toMatchObject({ holding: false, free: 1, waiting: 1, light_only: true });
+  expect(brakeText(br)).toContain("1 waits for a seat, the free one takes light units only");
+  expect(brakeText(br)).not.toContain("no unit waits for a seat");
+});
