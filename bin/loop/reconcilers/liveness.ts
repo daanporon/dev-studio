@@ -350,9 +350,10 @@ function endingRecord(lines: string[]): Row | null {
 
 // One parse of the newest transcript's last MB: is a foreground tool call open, which background tasks it
 // started have not reported done (oldest first, with the command each ran), and did its last turn end
-// (`linesEnded`) and when (that record's own time, epoch seconds). null with no transcript row. One decide parses each worktree's transcript once (walk-memo.ts
+// (`linesEnded`) and when (that record's own time, epoch seconds). A background entry also carries its call's own `description` and start time, which only the board reads. null with no transcript row. One decide parses each worktree's transcript once (walk-memo.ts
 // withDecideMemo: its look() asks up to three times per member, through the switch and stop checks).
-export type OpenCalls = { foreground: boolean; background: { id: string; command: string }[]; ended: boolean; endedAt: number | null };
+export type BackgroundCall = { id: string; command: string; description: string; since: number | null };
+export type OpenCalls = { foreground: boolean; background: BackgroundCall[]; ended: boolean; endedAt: number | null };
 export function openCalls(store: Store, wt: string): OpenCalls | null {
   return memo(store, null, "open-calls", wt, () => openCallsRead(store, wt));
 }
@@ -361,7 +362,7 @@ function openCallsRead(store: Store, wt: string): OpenCalls | null {
   if (!t) return null;
   const lines = tailOf(t.path, 1024 * 1024).split("\n");
   const end = endingRecord(lines), endMs = Date.parse(String(end?.timestamp ?? ""));
-  const results = new Set<string>(), bg = new Map<string, string>(), bgIds = new Map<string, string>();
+  const results = new Set<string>(), bg = new Map<string, Omit<BackgroundCall, "id">>(), bgIds = new Map<string, string>();
   let last: string | null = null;
   for (const line of lines) {
     if (!line.includes("tool_") && !line.includes("task-notification") && !line.includes("run_in_background")) continue;
@@ -375,7 +376,10 @@ function openCallsRead(store: Store, wt: string): OpenCalls | null {
     for (const x of c as Row[]) {
       if (x?.type === "tool_use") {
         last = String(x.id);
-        if ((x.input as Row | undefined)?.run_in_background === true) bg.set(String(x.id), String((x.input as Row).command ?? ""));
+        if ((x.input as Row | undefined)?.run_in_background === true) {
+          const input = x.input as Row, ms = Date.parse(String(j.timestamp ?? ""));
+          bg.set(String(x.id), { command: String(input.command ?? ""), description: String(input.description ?? ""), since: Number.isNaN(ms) ? null : ms / 1000 });
+        }
         if (x.name === "TaskStop" || x.name === "KillShell") {
           const target = String((x.input as Row | undefined)?.task_id ?? (x.input as Row | undefined)?.shell_id ?? "");
           bgIds.delete(target);
@@ -391,7 +395,7 @@ function openCallsRead(store: Store, wt: string): OpenCalls | null {
       }
     }
   }
-  return { foreground: last !== null && !results.has(last), background: [...bgIds].map(([id, use]) => ({ id, command: bg.get(use) ?? "" })), ended: end !== null, endedAt: Number.isNaN(endMs) ? null : endMs / 1000 };
+  return { foreground: last !== null && !results.has(last), background: [...bgIds].map(([id, use]) => ({ id, ...bg.get(use)! })), ended: end !== null, endedAt: Number.isNaN(endMs) ? null : endMs / 1000 };
 }
 
 // studio-hung-agent-broken U1: is a Claude member Orca reads `working` really at its prompt? Its newest
@@ -399,11 +403,13 @@ function openCallsRead(store: Store, wt: string): OpenCalls | null {
 // next turn ends). false with no transcript (Codex, Muse, none yet), one that can't be read, or one last
 // written before the member's process started (a new session that has not written its own yet).
 export function turnEnded(store: Store, wt: string): boolean {
+  return !oldSession(store, wt) && (openCalls(store, wt)?.ended ?? false);
+}
+/** Was the newest transcript of `wt` last written before the member's process started (an old session's)? */
+export function oldSession(store: Store, wt: string): boolean {
   const t = store.db.query("SELECT mtime FROM observed_transcripts WHERE wt = ? ORDER BY mtime DESC").get(wt) as { mtime: number | null } | null;
-  if (!t) return false;
   const w = store.db.query("SELECT started_at FROM observed_workers WHERE wt = ? AND gone_at IS NULL").get(wt) as { started_at: number | null } | null;
-  if (w?.started_at && t.mtime != null && Number(t.mtime) < Number(w.started_at)) return false;
-  return openCalls(store, wt)?.ended ?? false;
+  return !!w?.started_at && t?.mtime != null && Number(t.mtime) < Number(w.started_at);
 }
 
 // A Builder at its prompt (builder-idle-no-pr-card U1): Orca reads it `working`, but its turn ended

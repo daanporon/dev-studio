@@ -47,7 +47,9 @@ test("precedence: a limit beats a pause; red never spins", () => {
 test("a pausing and a paused member get the same dot and reason on the chat tab as in the crew list", () => {
   const from = page.indexOf("const chatTabMember"), to = page.indexOf("// The member a chat lands on");
   const body = page.slice(from, to).replace(/const CHAT_DOT_RANK[^\n]*\n/, "").replace(/const chatSquadWorst[^\n]*\n/, "");
-  const chatTabAria = new Function("crewDot", "chatTabLabel", `${body} return chatTabAria;`)(crewDot, (_s: any, m: any) => m.label) as (s: any, m: any, ms: any[], fresh: boolean) => string;
+  const say = page.slice(page.indexOf("const waitWords ="), page.indexOf("const limitFace ="));
+  const robotSay = new Function("crewDot", `${say} return robotSay;`)(crewDot);
+  const chatTabAria = new Function("crewDot", "chatTabLabel", "robotSay", `${body} return chatTabAria;`)(crewDot, (_s: any, m: any) => m.label, robotSay) as (s: any, m: any, ms: any[], fresh: boolean) => string;
   for (const state of ["pausing", "paused"]) {
     const m = { ...member, label: "builder-u1", wt: "wt-1", pause: { state, reason: "operator" } };
     const s = { ...squad, members: [m] };
