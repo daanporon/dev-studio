@@ -6533,7 +6533,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // Opened for a question: the folded line names that one, until a blocking item that was not there at the opening arrives.
   // An open card holds the item it shows (shownKey), whatever arrives before it; folding drops the hold.
   const openKey = useRef(null), shownKey = useRef(null);
-  const askShown = useRef({ key: null, at: 0 });   // which question the open card shows, and since when
+  const askShown = useRef({ key: null, at: 0 });   // which question the open card shows at which size, and since when
   if (data && openKey.current === null) openKey.current = blockKey;
   const qNamed = typeof qAt === "string" && (!blockKey || blockKey === openKey.current) ? qItems.findIndex((x) => x.id === qAt) : -1;
   const dock = !qItems.length ? null : qOn && qOn.wt === shown.wt ? qOn.dock : "folded";
@@ -6630,8 +6630,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const qCur = qItems[qIdx] || null;
   shownKey.current = unfolded && qCur ? qCur.key : null;
   // A choice is sent on one click, so the second click of a double click that opens the card would answer: choice clicks
-  // count only 600 ms after the card opened or showed another question.
-  const askNow = shownKey.current && shown.wt + "|" + shownKey.current;
+  // count only 600 ms after the card opened, changed size (⤢ and ⤡ move the choices) or showed another question.
+  const askNow = shownKey.current && shown.wt + "|" + dock + "|" + shownKey.current;
   if (askShown.current.key !== askNow) askShown.current = { key: askNow, at: Date.now() };
   const justShown = () => Date.now() - askShown.current.at < 600;
   const pageQ = (i) => { shownKey.current = qItems[i].key; setDock(dock === "full" ? "full" : "open"); setQAt(i); };   // paging keeps the card open

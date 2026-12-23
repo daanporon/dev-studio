@@ -1208,6 +1208,25 @@ test("a choice click right after the card opens or pages to another question sen
   expect(p.answers.map((x: any) => x[2])).toEqual(["q2"]);
 });
 
+test("⤢ and ⤡ start the choice pause again", async () => {
+  Date.now = () => 1_000_000 + skew;
+  const p = panel();
+  p.render();
+  p.setData({ ...idle, questions: [bq("q1")] });
+  openCard(p);
+  const choose = () => fnIn(nodes(qoptions(p, questionView(p.render()))).find((n) => n.strings.startsWith("<button key=")))();
+  for (const size of ["full", "open"]) {
+    pressFull(p);
+    expect(dockOf(p.render())).toBe(size);
+    later(599);
+    await choose();
+    expect(p.answers.length).toBe(0);
+  }
+  later(1);
+  await choose();
+  expect(p.answers.map((x: any) => x[2])).toEqual(["q1"]);
+});
+
 test("a screen menu press right after the card opens sends no key", async () => {
   const p = panel();
   p.render();

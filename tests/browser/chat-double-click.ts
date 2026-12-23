@@ -1,5 +1,6 @@
 // chat-double-click.ts — on the tests/lib/board-setup.sh fixture board, a double click that opens the chat's question card
-// answers nothing, one click after the card's pause sends one answer, and paging to another question starts the pause again.
+// or changes its
+// size answers nothing, one click after the card's pause sends one answer, and paging to another question starts the pause again.
 // Not part of tests/ci.sh (no browser there).
 //
 //   bun tests/browser/chat-double-click.ts [--url <running board>]
@@ -68,6 +69,27 @@ for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["pho
   need(sent.length === 0, `${name}: a double click on the folded question sends no answer (sent ${sent.length})`);
   if (!sent.length) {
     need(await under(), `${name}: a choice lies where the double click landed`);
+    // ⤢ and ⤡ move the choices. To full size the second click lands on one; back to card size it lands above the card,
+    // so that direction also clicks a choice from inside the page, before the pause can end.
+    for (const to of ["full", "open"]) {
+      await p.waitForTimeout(800);
+      const b = await p.locator(".chat-dfull").boundingBox();
+      const bx = b.x + b.width / 2, by = b.y + b.height / 2;
+      await p.mouse.dblclick(bx, by);
+      await p.waitForTimeout(100);
+      if (to === "full") need(await p.evaluate(([px, py]: number[]) => !!document.elementFromPoint(px, py)?.closest(".chat-q .opt"), [bx, by]), `${name}: a choice lies where the full-size double click landed`);
+      need(sent.length === 0, `${name}: a double click on the size button, to ${to}, sends no answer (sent ${sent.length})`);
+      // The double click toggled once or twice, by what lay under its second click: put the card at the size under test.
+      await p.evaluate(async (want: string) => {
+        const dock = () => document.querySelector(".chat-dock") as any, size = () => (document.querySelector(".chat-dfull") as any).click();
+        const wait = () => new Promise((ok) => setTimeout(ok, 50));
+        if (dock().classList.contains(want)) { size(); await wait(); }
+        size(); await wait();
+        (document.querySelector(".chat-dock .chat-q .opt") as any).click();
+      }, to);
+      await p.waitForTimeout(300);
+      need(sent.length === 0, `${name}: a click right after the change to ${to} sends no answer (sent ${sent.length})`);
+    }
     // Paging starts the pause again. The two clicks run inside the page, so no round trip can outlast the pause.
     await p.waitForTimeout(800);
     await p.evaluate(async () => {
