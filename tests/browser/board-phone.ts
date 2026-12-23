@@ -2572,13 +2572,9 @@ for (const w of [390]) {
     await r.fulfill({ response: res, json: j });
   });
   await load(p, url!);
-  // The fixture squad has no question card to open the chat from: the Crew row's own "chat" entry opens it.
-  const fromRow = (await click(p, ".row.squad")) && await p.evaluate(async () => {
-    const t = document.querySelector(".crew .acts-btn") as HTMLElement | null;
-    if (!t) return false;
-    t.click();
-    await new Promise((r) => setTimeout(r, 300));
-    const b = t.parentElement!.querySelector(".amenu .chat-btn") as HTMLElement | null;
+  // The fixture squad has no question card to open the chat from: the Crew row's chat button opens it.
+  const fromRow = (await click(p, ".row.squad")) && await p.evaluate(() => {
+    const b = document.querySelector(".crew .member-chat") as HTMLElement | null;
     b?.click();
     return !!b;
   });
@@ -2612,7 +2608,7 @@ for (const w of [390]) {
     await p.waitForTimeout(500);
     // The Crew row may sit in a closed part of the page: its buttons are pressed from the page.
     const crew = await p.evaluate(async () => {
-      const t = document.querySelector(".crew .acts-btn") as HTMLElement | null;
+      const t = document.querySelector(".crew .acts-btn:not(.member-chat)") as HTMLElement | null;
       if (!t) return false;
       t.click();
       await new Promise((r) => setTimeout(r, 300));
@@ -2626,6 +2622,46 @@ for (const w of [390]) {
   await close(ctx);
   if (!m) breaks.push(`${key}: the chat or its member menu did not open`);
   else if (m.esc !== "menu closed" || m.cut !== 0 || m.size[0] < 44 || m.size[1] < 44 || !m.between || m.over > 0 || m.closeRight > w || !m.inside || m.chat || m.restart !== 1 || m.fromChat.length !== 1 || JSON.stringify(m.fromChat) !== JSON.stringify(m.fromCrew)) breaks.push(`${key}: ${JSON.stringify(m)}`);
+  else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
+}
+// The crew row's chat button: beside ⋯ inside the row, both 44 px on a phone, with and without a pinned member; a tap opens the chat.
+for (const w of [375, 414, 1280]) for (const pinned of [false, true]) {
+  const key = `${w}/crew-chat-button${pinned ? "-pinned" : ""}`;
+  if (!mine(key)) continue;
+  const phone = w < 600;
+  const ctx = await openContext(browser, { viewport: { width: w, height: phone ? 844 : 800 }, deviceScaleFactor: 2, isMobile: phone, hasTouch: phone });
+  const p = await ctx.newPage();
+  if (pinned) await p.route("**/board.json*", async (r: any) => {
+    const res = await r.fetch(), j = await res.json();
+    for (const s of j.squads ?? []) for (const m of s.members ?? []) if (m.wt) m.override = { model: "opus-with-a-long-model-name", effort: "high", account: "someone.with.a.long.address@example.com" };
+    await r.fulfill({ response: res, json: j });
+  });
+  await load(p, url!);
+  let m: any = null;
+  if (await click(p, ".row.squad")) {
+    await p.waitForTimeout(500);
+    m = await p.evaluate(() => {
+      document.querySelector(".box.crew")?.scrollIntoView();
+      const rows = [...document.querySelectorAll(".crew .m:not(.head)")].filter((e) => e.querySelector(".member-chat"));
+      const bad: string[] = [];
+      for (const row of rows) {
+        const r = row.getBoundingClientRect(), a = row.querySelector(".member-chat")!.getBoundingClientRect(), b = row.querySelector(".ovr .acts-btn:not(.member-chat)")!.getBoundingClientRect();
+        const cell = row.querySelector(".ovr")!.getBoundingClientRect(), pin = row.querySelector(".ovr .badge.pin")?.getBoundingClientRect();
+        const name = row.querySelector(".nm")!.getAttribute("title");
+        if (a.right > b.left || a.left < cell.left - 0.5 || b.right > r.right + 0.5 || Math.abs(a.top - b.top) > 1) bad.push(`${name}: buttons overlap or leave the row`);
+        if (pin && (pin.right > a.left + 0.5 || pin.left < cell.left - 0.5)) bad.push(`${name}: the pin badge leaves its cell or runs under the chat button`);
+        if (innerWidth < 600 && [a, b].some((x) => x.width < 44 || x.height < 44)) bad.push(`${name}: a button under 44 px`);
+      }
+      const box = document.querySelector(".box.crew") as HTMLElement;
+      return { rows: rows.length, pins: document.querySelectorAll(".crew .ovr .badge.pin").length, bad, over: box.scrollWidth - box.clientWidth,
+        page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    await p.locator(".box.crew").screenshot({ path: join(OUT, `${w}-crew-chat${pinned ? "-pinned" : ""}.png`) });
+    if (await click(p, ".crew .member-chat")) await p.waitForTimeout(800);
+    m.chat = await p.evaluate(() => !!document.querySelector(".chat-modal")?.contains(document.activeElement));
+  }
+  await close(ctx);
+  if (!m || !m.rows || (pinned && !m.pins) || m.bad.length || m.over > 0 || m.page > 0 || !m.chat) breaks.push(`${key}: ${JSON.stringify(m)}`);
   else console.log(`ok   ${key}: ${JSON.stringify(m)}`);
 }
 if (LIST) process.exit(0);

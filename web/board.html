@@ -469,13 +469,13 @@ button.caret>i{display:inline-block;font-style:normal;transition:transform .15s}
 .graph pre{color:var(--mut);font:12px var(--mono);white-space:pre-wrap;margin:0}
 .units .u,.crew .m{display:grid;gap:10px;align-items:center;padding:7px 4px;border-top:1px solid var(--line);font:13px var(--mono);min-width:0}
 .units .u{grid-template-columns:14px minmax(0,1.4fr) 100px 72px 52px minmax(0,1fr) 150px 32px}
-.crew .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px 32px}
-.crew.pinned .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px minmax(0,220px)}
+.crew .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px 72px}
+.crew.pinned .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px minmax(72px,220px)}
 .crew .m .mach{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
 .crew .m .activity{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;grid-column:2/-1;white-space:normal;overflow:visible;color:var(--mut);font:12px var(--sans);line-height:1.6}.pause-ctl{display:inline-flex;gap:4px;flex-wrap:wrap}.pause-note{white-space:normal;overflow-wrap:anywhere}.wait-option{display:flex;gap:10px;padding:8px 0;overflow-wrap:anywhere}.pill.pausing,.pill.resuming{color:var(--amber);background:var(--amber-bg)}
 .crew .m .activity.doing{column-gap:8px;row-gap:0;overflow-wrap:anywhere;min-width:0}
 .crew .m.hl{background:var(--amber-bg);outline:2px solid var(--amber);outline-offset:-2px;transition:background .3s}
-.crew .m .ovr .badge.pin{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crew .m .ovr .badge.pin{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .u.openable{cursor:pointer}
 .u.openable:hover{background:rgba(255,255,255,.03)}
 .unit-open{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -764,7 +764,7 @@ a.login-open{display:inline-flex;align-items:center;align-self:stretch;text-deco
 @media (max-width:600px){
   .acct-tbl,.acct-folders{grid-template-columns:minmax(0,1fr)}.acct-tbl .trow{grid-template-columns:minmax(0,1fr)}.acct-tbl .thead{display:none}.acct-tbl .usage-none{grid-column:auto}.acct-tbl .trow>[data-l]:not([data-l="Account"]):not([data-l="Agent"]):not([data-l="Folder"])::before{content:attr(data-l) ": ";color:var(--dim);font-size:11px}.acct-tbl .mbtns{justify-content:flex-start}
   .arow{grid-template-columns:20px minmax(0,1fr);gap:8px 10px}.arow>:nth-child(n+2),.arow .unk.wide{grid-column:2}.arow.head{display:none}.adetail{padding-left:33px}
-  .crew .m,.crew.pinned .m{grid-template-columns:22px minmax(0,1fr) 54px 72px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
+  .crew .m,.crew.pinned .m{grid-template-columns:22px minmax(0,1fr) 54px 92px;gap:6px}.crew .m>:nth-child(5),.crew .m>:nth-child(8){display:none}.crew .m>:nth-child(6),.crew .m>:nth-child(7){grid-column:2/4}.crew .m>.ovr{grid-column:4}.crew.pinned .m>.ovr{grid-column:2/-1}
   .adetail .m{grid-template-columns:14px minmax(0,1fr) minmax(0,1fr) 54px minmax(0,1.4fr);gap:6px}.adetail .m>:nth-child(5),.adetail .m>:nth-child(6){display:none}}
 /* Hosts: Settings → Hosts' cards, and the host keys in each category's Host tab. */
 .host-chip{margin-left:6px;font-size:11px;padding:1px 5px;border-radius:4px;background:var(--blue-bg);color:var(--blue)}
@@ -6533,6 +6533,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // Opened for a question: the folded line names that one, until a blocking item that was not there at the opening arrives.
   // An open card holds the item it shows (shownKey), whatever arrives before it; folding drops the hold.
   const openKey = useRef(null), shownKey = useRef(null);
+  const askShown = useRef({ key: null, at: 0 });   // which question the open card shows at which size, and since when
   if (data && openKey.current === null) openKey.current = blockKey;
   const qNamed = typeof qAt === "string" && (!blockKey || blockKey === openKey.current) ? qItems.findIndex((x) => x.id === qAt) : -1;
   const dock = !qItems.length ? null : qOn && qOn.wt === shown.wt ? qOn.dock : "folded";
@@ -6628,6 +6629,11 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const qIdx = heldAt >= 0 ? heldAt : typeof qAt === "string" ? Math.max(qNamed, 0) : Math.min(qAt, qItems.length - 1);
   const qCur = qItems[qIdx] || null;
   shownKey.current = unfolded && qCur ? qCur.key : null;
+  // A choice is sent on one click, so the second click of a double click that opens the card would answer: choice clicks
+  // count only 600 ms after the card opened, changed size (⤢ and ⤡ move the choices) or showed another question.
+  const askNow = shownKey.current && shown.wt + "|" + dock + "|" + shownKey.current;
+  if (askShown.current.key !== askNow) askShown.current = { key: askNow, at: Date.now() };
+  const justShown = () => Date.now() - askShown.current.at < 600;
   const pageQ = (i) => { shownKey.current = qItems[i].key; setDock(dock === "full" ? "full" : "open"); setQAt(i); };   // paging keeps the card open
   const foldQ = () => { setDock("folded"); setQAt(0); };
   const qRec = qCur && qCur.source !== "picker" ? qCur.suggestion : null;   // a picker's option 1 is only first, not recommended
@@ -6641,7 +6647,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // A safety-check prompt is also the menu on the screen: answering the menu answers its question, which the loop
   // clears only later, so the card must not open again on it.
   const menuAsks = () => ((data && data.questions) || []).filter((q) => q.id && q.source === "picker" && q.picker_kind === "permission").map(askOf);
-  const pressMenu = async (keys, name) => { await press(keys, name, menuAsks()); foldQ(); };
+  const pressMenu = async (keys, name) => { if (justShown()) return; await press(keys, name, menuAsks()); foldQ(); };
   const pressOpt = (i) => pressMenu([String(i + 1)], String(i + 1));
   const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends);
   const left = CHAT_MAX - chatCount(chatWithQuote(qcard, text));
@@ -6819,7 +6825,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           : html`<h3>${linkedQ(qCur.title, qCur.repo_slug)}</h3>${qCur.high_why && html`<div class="qline warn" data-ev="high-why"><b>Rated high risk:</b> ${linkedQ(qCur.high_why, qCur.repo_slug)}</div>`}${qCur.why_not_now && html`<div class="qline" data-ev="why-not-now"><b>Why not now:</b> ${linkedQ(qCur.why_not_now, qCur.repo_slug)}</div>`}${qCur.self_start_refused && html`<div class="qline" data-ev="self-start-refused"><b>Not started by itself:</b> ${linkedQ(qCur.self_start_refused, qCur.repo_slug)}</div>`}${qCur.doc && onPlan && html`<div><button type="button" class="btn sm" data-ev="open-doc" onClick=${() => onPlan(qCur.doc)}>${docLabel(qCur)}</button></div>`}
             ${qCur.shown ? html`<${ShownText} n=${qCur} />${qCur.picker_kind === "permission" && !qCur.answerable && html`<${PermWhy} n=${qCur} who=${qCur.asker || shown.label} cls="chat-qprompt" />`}` : qCur.question && qCur.question !== qCur.title && html`<${QMd} cls="chat-qprompt" text=${qCur.question} slug=${qCur.repo_slug} />`}
             ${qCur.answerable
-              ? html`<${QOptions} n=${qCur} rec=${qRec} onPick=${(l) => answerQ(qCur, l)} />
+              ? html`<${QOptions} n=${qCur} rec=${qRec} onPick=${(l) => justShown() || answerQ(qCur, l)} />
                 ${qRec && !qCur.choices.some((c) => c.label === qRec) && html`<div class="sugg"><b>Suggested:</b> ${qRec}${qCur.why ? html` — ${linkedQ(qCur.why, qCur.repo_slug)}` : ""}</div>`}
                 ${qCur.choices.length === 0 && html`<textarea key=${qCur.key} class="chat-qtext" ref=${qText} placeholder="Type your answer"></textarea><button type="button" class="btn pri" onClick=${() => { const v = qText.current && qText.current.value.trim(); if (v) answerQ(qCur, v); }}>Send</button>`}`
               : html`${qCur.picker_kind !== "permission" && html`<${QOptions} n=${qCur} termOnly=${true} />`}<button type="button" class="btn chat-qopt" onClick=${() => { setScreenOn(true); setDock("open"); }}>Open Screen to answer</button>`}`}</div>`}</div>`}
@@ -7393,7 +7399,7 @@ async function unitAction(s, u, action, why, toast) {
   try { const b = await post("api/unit", { project: s.label, topic: s.topic, slug: u.slug, action, ...(why ? { why } : {}) }); say(action + " " + u.slug + " requested (#" + b.id + ")"); }
   catch (e) { say("not sent: " + (e.message || e)); }
 }
-function MemberActions({ s, m, toast, onWait, onChat, onView, onEvents }) {
+function MemberActions({ s, m, toast, onWait, onView, onEvents }) {
   const [open, setOpen] = useState(false), [pos, setPos] = useState(null), [pinning, setPinning] = useState(false);
   const wrap = useRef(null), trigger = useRef(null), menu = useRef(null);
   const pausable = !suspendedLike(s);
@@ -7438,7 +7444,7 @@ function MemberActions({ s, m, toast, onWait, onChat, onView, onEvents }) {
     <div ref=${menu} class="amenu" role="menu" aria-label=${"Actions for " + m.label} hidden=${!open}
       style=${pos ? { top: pos.top + "px", right: pos.right + "px", maxWidth: pos.maxWidth + "px" } : undefined}
       onClick=${(e) => { if (e.target.closest("button,a")) close(true); }}>
-      ${links.map(({ e, href }) => html`<a key=${"l" + e.id + ":" + e.name} class="btn sm mlink-item" role="menuitem" href=${href} target="_blank" rel="noopener" title=${"Open " + e.name + " in a new tab"}>open ${e.name}</a>`)}${m.wt && onChat && html`<button class="btn sm chat-btn" title=${"Read " + m.label + "'s recent turns and type it one line"} onClick=${onChat}>chat</button>`}${m.wt && html`<button class="btn sm ask-btn" data-q="member-ask" title=${"Ask " + m.label + " a question without opening the chat"} onClick=${() => openAsk({ project: s.label, squad: s.topic, role: askRole(m) })}>ask…</button>`}${m.wt && onView && html`<button class="btn sm" title=${"Messages sent to " + m.label + ", newest first (view only: nothing is marked read)"} onClick=${onView}>Inbox${m.unread + m.reply_due > 0 ? " " + (m.unread + m.reply_due) : ""}</button>`}${m.wt && onEvents && html`<button class="btn sm" data-ev="member-events" title=${"The event log, filtered to " + m.label} onClick=${onEvents}>Events</button>`}${m.override && (m.override.scope || "member") === "member"
+      ${links.map(({ e, href }) => html`<a key=${"l" + e.id + ":" + e.name} class="btn sm mlink-item" role="menuitem" href=${href} target="_blank" rel="noopener" title=${"Open " + e.name + " in a new tab"}>open ${e.name}</a>`)}${m.wt && html`<button class="btn sm ask-btn" data-q="member-ask" title=${"Ask " + m.label + " a question without opening the chat"} onClick=${() => openAsk({ project: s.label, squad: s.topic, role: askRole(m) })}>ask…</button>`}${m.wt && onView && html`<button class="btn sm" title=${"Messages sent to " + m.label + ", newest first (view only: nothing is marked read)"} onClick=${onView}>Inbox${m.unread + m.reply_due > 0 ? " " + (m.unread + m.reply_due) : ""}</button>`}${m.wt && onEvents && html`<button class="btn sm" data-ev="member-events" title=${"The event log, filtered to " + m.label} onClick=${onEvents}>Events</button>`}${m.override && (m.override.scope || "member") === "member"
         ? html`<button class="btn sm" disabled=${!m.wt} title="Change the pinned model, effort and account" onClick=${() => setPinning(true)}>change pin</button><button class="btn sm" title="Clear the override: the next pick is automatic again" onClick=${() => override(s, m, { clear: true }, toast)}>auto</button>`
         : html`<button class="btn sm" disabled=${!m.wt} title="Pin a model and/or account for this member until its work is done" onClick=${() => setPinning(true)}>pin</button>`}<${RestartMember} s=${s} m=${m} toast=${toast} /><${ReloadMember} s=${s} m=${m} toast=${toast} /><${MoveToMain} s=${s} m=${m} toast=${toast} />${pausable && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }) }} pause=${m.pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} wait=${onWait} />`}
     </div>${pinning && html`<${PinForm} s=${s} m=${m} toast=${toast} onClose=${() => setPinning(false)} />`}</span>`;
@@ -7566,6 +7572,13 @@ function DependencyWait({ s, m, prerequisites, toast, close }) {
       ${refs.length ? refs.map((p, i) => html`<label key=${prerequisiteKey(p)} class="wait-option"><input type="checkbox" autoFocus=${i === 0} checked=${selected.has(prerequisiteKey(p))} disabled=${busy} onChange=${() => setSelected((old) => { const next = new Map(old), key = prerequisiteKey(p); next.has(key) ? next.delete(key) : next.set(key, p); return next; })}/><span>${p.label} · ${availableKeys.has(prerequisiteKey(p)) ? p.state || "unknown" : "no longer listed; still selected"}${p.hold ? " · held" : ""}</span></label>`) : html`<p>No tracked prerequisites yet.</p>`}</div>
     <div class="qfoot"><span class="err">${error}</span><span class="sp"></span><button class="btn pri" disabled=${busy || !selected.size} onClick=${send}>${busy ? "Recording…" : "Checkpoint and wait"}</button></div>
   </${Dialog}>`;
+}
+// The crew row's chat button, left of its ⋯: the chat on that member, ready to type.
+function MemberChat({ s, m, onChat }) {
+  if (!m.wt) return null;
+  const name = "Chat with " + m.label;
+  return html`<button type="button" class="btn sm acts-btn member-chat" aria-label=${name} title=${name}
+    onClick=${() => onChat({ project: s.label, topic: s.topic, wt: m.wt, label: m.label })}>${icon("chat")}</button>`;
 }
 // The squad row's chat button (chat-mode-squad-switching U5): the chat on the squad's Thinker (the unsuffixed one first), else its Lead;
 // the panel's switchers reach the others. It sits inside the squad's box, so a click never toggles the squad.
@@ -8093,7 +8106,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
           <${CrewModel} m=${m} />
           <${CrewMach} m=${m} />
           <${CrewSpent} m=${m} />
-          <span class="ovr"><${CrewPin} m=${m} /><${MemberActions} s=${s} m=${m} toast=${toast} onWait=${() => setWaitMember(m)} onChat=${() => openChat({ project: s.label, topic: s.topic, wt: m.wt, label: m.label })} onView=${() => setMsgWith(m)} onEvents=${() => openEvents({ project: s.label, squad: s.topic, member: m.wt })} /></span>
+          <span class="ovr"><${CrewPin} m=${m} /><${MemberChat} s=${s} m=${m} onChat=${(c) => openChat({ ...c, focus: true })} /><${MemberActions} s=${s} m=${m} toast=${toast} onWait=${() => setWaitMember(m)} onView=${() => setMsgWith(m)} onEvents=${() => openEvents({ project: s.label, squad: s.topic, member: m.wt })} /></span>
           <${CrewDoing} m=${m} />
           <${CrewActivity} m=${m} prerequisites=${prerequisites} />
         </div>`)}
