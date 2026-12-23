@@ -75,6 +75,15 @@ export function metaOk(meta: string, stages: string, id: string, slipNotes?: str
   } catch { return false; }
 }
 
+// ---- reviewer names ----------------------------------------------------------------------------
+
+/** `<x>` and `<x>-reviewer` are one reviewer: the skill writes either, so every name compare here goes through these. */
+const bare = (n: any): any => typeof n === "string" ? n.replace(/-reviewer$/, "") : n;
+const sameName = (a: any, b: any): boolean => jeq(bare(a), bare(b));
+const hasName = (list: any, n: any): boolean => Array.isArray(list) && list.some((e) => sameName(e, n));
+/** The names a file of reviewer `n` may carry. */
+const forms = (n: string): string[] => [n, n === bare(n) ? `${n}-reviewer` : bare(n)];
+
 // ---- peers ------------------------------------------------------------------------------------
 
 /** rev_no_peer_ok: no peer was allowed (CROSS_MODEL_PEERS=none, from an account list that was read) and
@@ -98,7 +107,7 @@ export function peerNoOutputNote(runDir: string): string | null {
 }
 
 export const isAdversarialLens = (n: string): boolean =>
-  n === "adversarial" || n === "adversarial-reviewer" || /^adversarial-[a-z][a-z0-9_-]*$/.test(n);
+  bare(n) === "adversarial" || /^adversarial-[a-z][a-z0-9_-]*$/.test(n);
 
 /** rev_folded_peer_ok: a folded provider artifact covers the adversarial lens (and the roster
  *  name, when one is given). */
@@ -109,16 +118,16 @@ export function foldedPeerOk(runDir: string, report: string, selected: string): 
   if (!(peer && isFile(peer) && readable(peer) && nonEmpty(peer))) return false;
   const name = jqR(peer, (v) => strOf(() => alt(() => get(v, "reviewer"), null)));
   if (!/^adversarial-[a-z][a-z0-9_-]*$/.test(name)) return false;
-  if (selected && selected !== "adversarial" && selected !== "adversarial-reviewer" && selected !== name) return false;
+  if (selected && bare(selected) !== "adversarial" && !sameName(selected, name)) return false;
   if (realpathF(peer) !== `${realpathF(runDir)}/${name}.json`) return false;
   const rep = slurp(report), f = slurp(fin);
   if (rep === null || f === null) return false;
   return jqSE(peer, (s) => s.length === 1 && jtype(at(s, 0)) === "object" && jeq(path(s, 0, "reviewer"), name)
     && jtype(path(s, 0, "findings")) === "array"
-    && (index(path(rep, 0, "reviewers"), name) !== null
+    && (hasName(path(rep, 0, "reviewers"), name)
       || any(each(path(f, 0, "roster", "selected"), true), (e) => {
         const lens = get(e, "reviewer");
-        return (jeq(lens, "adversarial") || jeq(lens, "adversarial-reviewer")) && index(path(rep, 0, "reviewers"), lens) !== null;
+        return sameName(lens, "adversarial") && hasName(path(rep, 0, "reviewers"), lens);
       })));
 }
 
@@ -334,12 +343,12 @@ export function proofChecks(rev: Rev): boolean {
   }
   let peerProof = 0, adversarialProof = 0;
   const advNames = jqR(rev.out, (v, emit) => {
-    for (const r of each(get(v, "reviewers"), true)) if (typeof r === "string" && (r === "adversarial" || /^adversarial-[a-z][a-z0-9_-]*$/.test(r))) emit(r);
+    for (const r of each(get(v, "reviewers"), true)) if (typeof r === "string" && isAdversarialLens(r)) emit(r);
   });
   for (const r of advNames === "" ? [] : advNames.split("\n")) {
-    if (jqSE(`${runDir}/${r}.json`, (s) => s.length === 1 && jeq(path(s, 0, "reviewer"), r) && jtype(path(s, 0, "findings")) === "array")) {
+    if (forms(r).some((f) => jqSE(`${runDir}/${f}.json`, (s) => s.length === 1 && sameName(path(s, 0, "reviewer"), r) && jtype(path(s, 0, "findings")) === "array"))) {
       adversarialProof = 1;
-      if (r !== "adversarial") peerProof = 1;
+      if (bare(r) !== "adversarial") peerProof = 1;
     }
   }
   const reviewProof = jqSE(`${runDir}/metadata.json`, (s) => s.length === 1 && any(each(path(s, 0, "cost", "stages"), true), (e) =>
@@ -397,7 +406,7 @@ function fullChecks(rev: Rev, runDir: string, runId: string): boolean {
     const sel = path(finS, 0, "roster", "selected");
     const okRoster = finS.length === 1 && Array.isArray(sel) && sel.length > 0
       && all(sel, (e) => typeof get(e, "reviewer") === "string" && /^[a-z][a-z0-9_-]*$/.test(get(e, "reviewer")))
-      && unique(sel.map((e: any) => get(e, "reviewer"))).length === sel.length;
+      && unique(sel.map((e: any) => bare(get(e, "reviewer")))).length === sel.length;
     if (!okRoster) throw new JqError("invalid roster");
     // The skill may count project-standards at select and then leave it out of the roster, saying why.
     const why = get(get(path(finS, 0, "roster"), "standards"), "not_run_reason");
@@ -419,38 +428,37 @@ function fullChecks(rev: Rev, runDir: string, runId: string): boolean {
       const failed = jplus(failedIn, boundIn).map((e: any) => jtype(e) === "object" ? get(e, "reviewer") : e);
       return s.length === 1 && Array.isArray(at(s, 0)) && any(at(s, 0), (e) =>
         jtype(e) === "object" && typeof get(e, "reviewer") === "string" && jtype(get(e, "findings")) === "array"
-        && index(selected, get(e, "reviewer")) !== null && index(path(report, 0, "reviewers"), get(e, "reviewer")) !== null
-        && index(failed, get(e, "reviewer")) === null);
+        && hasName(selected, get(e, "reviewer")) && hasName(path(report, 0, "reviewers"), get(e, "reviewer"))
+        && !hasName(failed, get(e, "reviewer")));
     })) {
     return fail("finish-input.json/raw-returns.json show no completed selected reviewer");
   }
   const runReal = realpathF(runDir);
   let localAdversarial = 0;
   for (const sel of names) {
-    if (jqSE(returns, (s) => s.length === 1 && Array.isArray(at(s, 0)) && index(path(report, 0, "reviewers"), sel) !== null
-      && any(at(s, 0), (e) => jeq(get(e, "reviewer"), sel) && jtype(get(e, "findings")) === "array"))) {
-      if (sel === "adversarial" || sel === "adversarial-reviewer") localAdversarial = 1;
+    if (jqSE(returns, (s) => s.length === 1 && Array.isArray(at(s, 0)) && hasName(path(report, 0, "reviewers"), sel)
+      && any(at(s, 0), (e) => sameName(get(e, "reviewer"), sel) && jtype(get(e, "findings")) === "array"))) {
+      if (bare(sel) === "adversarial") localAdversarial = 1;
       continue;
     }
     let accounted = false;
-    const pair: [string, string] | null =
-      sel === "learnings" || sel === "learnings-researcher" ? ["learnings", "learnings-researcher"]
-      : sel === "agent-native" || sel === "agent-native-reviewer" ? ["agent-native", "agent-native-reviewer"]
-      : sel === "deployment-verification-agent" ? ["deployment-verification-agent", "deployment-verification-agent"] : null;
-    if (pair) {
-      const [first, second] = pair;
+    // The reviewers that may answer in prose: their file and the report may use either name.
+    const prose = bare(sel) === "learnings" || bare(sel) === "learnings-researcher" ? [...forms("learnings"), ...forms("learnings-researcher")]
+      : bare(sel) === "agent-native" ? forms("agent-native")
+      : sel === "deployment-verification-agent" ? [sel] : null;
+    if (prose) {
       const paths = jqR(fin, (v, emit) => {
         const u = path(v, "collection", "unstructured_returns");
         if (!Array.isArray(u)) return;
         for (const e of u) {
-          if (jeq(get(e, "reviewer"), first) || jeq(get(e, "reviewer"), second)) { const p = get(e, "path"); if (typeof p === "string") emit(p); }
+          if (hasName(prose, get(e, "reviewer"))) { const p = get(e, "path"); if (typeof p === "string") emit(p); }
         }
       });
       for (const p of paths.split("\n")) {
         if (!(p && isFile(p) && readable(p) && nonEmpty(p))) continue;
         const real = realpathF(p);
-        if ((real === `${runReal}/${first}.md` || real === `${runReal}/${second}.md`)
-          && jqE(rev.out, (v) => index(get(v, "reviewers"), first) !== null || index(get(v, "reviewers"), second) !== null)) { accounted = true; break; }
+        if (prose.some((n) => real === `${runReal}/${n}.md`)
+          && jqE(rev.out, (v) => prose.some((n) => index(get(v, "reviewers"), n) !== null))) { accounted = true; break; }
       }
     }
     if (accounted) continue;

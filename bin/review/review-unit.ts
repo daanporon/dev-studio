@@ -252,6 +252,19 @@ async function runEngine(cmd: string[], outPath: string, errPath: string | null)
   }
 }
 
+/** Why HEAD here is no unit's work to review: the dev-studio host checkout, or the default branch (a run from the host
+ *  checkout reviewed `main`). "" when it is fine, and outside a repository (the run says that itself). */
+function wrongFolder(): string {
+  const [top, inRepo] = gitTry("rev-parse", "--show-toplevel");
+  if (!inRepo || !top) return "";
+  const host = `${process.env.HOME ?? ""}/.dev-studio`;
+  if ((realpathF(top) || top) === (realpathF(host) || host)) return `${top} is the dev-studio host checkout`;
+  const branch = gitOut("branch", "--show-current");
+  const [head, known] = gitTry("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD");
+  const defaults = known && head ? [head.replace(/^origin\//, "")] : ["main", "master"];
+  return defaults.includes(branch) ? `${top} is on the default branch '${branch}'` : "";
+}
+
 export async function main(argv: string[]): Promise<number> {
   for (const a of argv) if (a === "-h" || a === "--help") { writeOut(`${USAGE}\n${ABOUT}\n`); return 0; }
   if (argv.length < 1) { writeErrLine(USAGE); return 2; }
@@ -271,6 +284,13 @@ export async function main(argv: string[]): Promise<number> {
       i += 2;
     } else if (a.startsWith("-")) { writeErrLine(`review-unit: unknown option '${a}'; ${USAGE}`); return 2; }
     else { if (BASE) { writeErrLine(USAGE); return 2; } BASE = a; i++; }
+  }
+
+  // Refused before any engine starts and before anything is written in the git dir.
+  const wrong = wrongFolder();
+  if (wrong) {
+    writeErrLine(`review-unit: ${wrong} — nothing was reviewed. Run it from your unit's worktree, on the unit's branch (\`git worktree list\` shows it).`);
+    return 2;
   }
 
   // Validate policy before launching a reviewer, including env and project overrides.
