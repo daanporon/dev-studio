@@ -2648,7 +2648,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
         // When the loop marked the unit done on its PR's merge (units.done_at); the window's `merged <age>`.
         done_at: us === "done" ? ((db.s.get("units", { project: label, squad: topic, slug }) as any)?.done_at ?? null) : null,
         hold_reason: x?.hold_reason ?? null,
-        hold_kind: !x?.hold || us === "done" || us === "cancelled" ? null : x?.hold_reason ? "frozen with a reason (an operator or Lead freeze)" : x?.hold_by === "plan" || (!x?.hold_by && x?.plan_unit) ? "plan HELD line" : "parked follow-up",
+        hold_kind: !x?.hold || us === "done" || us === "cancelled" ? null : x?.hold_by === "plan" ? "plan HELD line" : x?.hold_by === "parked" ? "parked follow-up" : x?.hold_reason ? "frozen with a reason (an operator or Lead freeze)" : x?.plan_unit ? "plan HELD line" : "parked follow-up",
         ...(bm ? sideHostOf(db, label, topic, bm) : {}),
         busy: wst(x.builder_wt) === "working" && (!bm?.pause || bm.pause.state === "active"),
         // Keyed on builder_wt, so a closed Builder (no crew row) still counts.

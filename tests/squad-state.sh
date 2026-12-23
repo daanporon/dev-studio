@@ -46,10 +46,10 @@ hand() {
 # MERGED). On a marked root set-unit-status done needs it MERGED; the file backend never reads it.
 observe_pr() {
   [ -z "${SQUAD_STATE_MARKED:-}" ] || "$(command -v bun || echo "$HOME/.bun/bin/bun")" -e '
-    const [root, file, slug, pr, state] = process.argv.slice(1), path = require("node:path");
+    const [root, file, slug, pr, state, merged] = process.argv.slice(1), path = require("node:path");
     const { open } = require(path.join(root, "bin/loop/core/store.ts"));
     const project = path.basename(path.dirname(path.dirname(file))), topic = path.basename(file, ".json");
-    open().upsert("observed_prs", { project, ref: `${topic}/${slug}` }, { pr: Number(pr), state, observed_at: 1 });' "$ROOT" "$1" "$2" "$3" "$4"
+    open().upsert("observed_prs", { project, ref: `${topic}/${slug}` }, { pr: Number(pr), state, observed_at: 1, ...(merged ? { merged_at: Number(merged) } : {}) });' "$ROOT" "$1" "$2" "$3" "$4" "${5:-}"
 }
 if [ -n "${SQUAD_STATE_MARKED:-}" ]; then
   tmp() { mkdir -p "$TMPDIR/p/squads"; mktemp --suffix=.json "$TMPDIR/p/squads/t.XXXXXX"; }
@@ -124,6 +124,16 @@ if [ -n "${SQUAD_STATE_MARKED:-}" ]; then
   touch -d "@$(( $(date +%s) + 7200 ))" "${ty%.json}-try-it.md"
   "$SS" "$ty" set-status "done" >/dev/null 2>"$ty.err"; rc=$?
   check "done with a current Try it page passes" "0" "$rc"
+  # With a PR the merge time counts, not the later unit_done: a page written after the merge passes, an older one is refused.
+  "$SS" "$ty" set-status "running" >/dev/null 2>&1
+  tryit "$ty"
+  observe_pr "$ty" a 81 MERGED "$(( $(date +%s) - 3600 ))"
+  "$SS" "$ty" set-status "done" >/dev/null 2>"$ty.err"; rc=$?
+  check "a page written after the merge passes, though unit_done is later" "0" "$rc"
+  "$SS" "$ty" set-status "running" >/dev/null 2>&1
+  touch -d "@$(( $(date +%s) - 7200 ))" "${ty%.json}-try-it.md"
+  "$SS" "$ty" set-status "done" >/dev/null 2>"$ty.err"; rc=$?
+  check "a page older than the merge is refused" "1 1" "$rc $(grep -c "out of date" "$ty.err")"
 fi
 "$SS" "$d" set-status "running" >/dev/null 2>&1
 before="$(cat "$d")"
@@ -426,8 +436,8 @@ check "ready-units skips reasoned hold" "" "$("$SS" "$h" ready-units)"
 before="$(cat "$h")"
 check "same reason is idempotent" "0" "$("$SS" "$h" set-unit-hold "$hs" on --why 'operator freeze' >/dev/null 2>&1; echo $?)"
 check "same reason leaves JSON unchanged" "$before" "$(cat "$h")"
-check "different reason refuses" "1" "$("$SS" "$h" set-unit-hold "$hs" on --why 'different' >/dev/null 2>&1; echo $?)"
-check "refusal keeps original hold" "$before" "$(cat "$h")"
+check "a different reason replaces it" "0 true different" "$("$SS" "$h" set-unit-hold "$hs" on --why 'different' >/dev/null 2>&1; echo "$? $("$SS" "$h" get | jq -r '.units[0] | "\(.hold) \(.hold_reason)"')")"
+"$SS" "$h" set-unit-hold "$hs" on --why 'operator freeze' >/dev/null 2>&1
 "$SS" "$h" register-plan "$hp" >/dev/null
 check "register-plan preserves reasoned hold" "true operator freeze" "$("$SS" "$h" get | jq -r '.units[0] | "\(.hold) \(.hold_reason)"')"
 check "release succeeds" "0" "$("$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; echo $?)"
@@ -456,6 +466,9 @@ check "same running hold is idempotent" "0" "$("$SS" "$h" set-unit-hold "$hs" on
 check "same running hold leaves JSON unchanged" "$before" "$(cat "$h")"
 check "another running hold refuses" "1" "$("$SS" "$h" set-unit-hold "$hs" on --why 'waits on vendor ticket' --pr acme/widgets#5 >/dev/null 2>&1; echo $?)"
 check "running hold refusal keeps the hold" "$before" "$(cat "$h")"
+check "a new reason replaces a running hold's" "0 vendor answered, waits on the fix" "$("$SS" "$h" set-unit-hold "$hs" on --why 'vendor answered, waits on the fix' >/dev/null 2>&1; echo "$? $("$SS" "$h" get | jq -r '.units[0].running_hold.why')")"
+"$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; "$SS" "$h" set-unit-hold "$hs" on --why one --pr acme/widgets#5 >/dev/null 2>&1
+check "a new reason keeps the running hold's --pr" "two acme/widgets#5" "$("$SS" "$h" set-unit-hold "$hs" on --why two >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0].running_hold | "\(.why) \(.pr)"')"
 check "release a running hold" "0" "$("$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; echo $?)"
 check "release drops running_hold" "false dispatched" "$("$SS" "$h" get | jq -r '.units[0] | "\(has("running_hold")) \(.status)"')"
 check "a PR URL is stored as owner/repo#n" "acme/widgets#17" "$("$SS" "$h" set-unit-hold "$hs" on --why 'upstream fix' --pr https://github.com/acme/widgets/pull/17 >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0].running_hold.pr')"
@@ -478,7 +491,8 @@ hand "$h" '.units[0].status = "dispatched" | .units[0].hold = true | .units[0].h
 check "off on a dispatched unit releases the running hold first" "true false" "$("$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0] | "\(.hold) \(has("running_hold"))"')"
 "$SS" "$h" add-unit parked --hold >/dev/null 2>&1
 before="$(cat "$h")"
-check "on refuses parked hold" "1" "$("$SS" "$h" set-unit-hold parked on --why freeze >/dev/null 2>&1; echo $?)"
+check "on gives a parked follow-up a reason" "0 true freeze parked" "$("$SS" "$h" set-unit-hold parked on --why freeze >/dev/null 2>&1; echo "$? $("$SS" "$h" get | jq -r '.units[] | select(.slug=="parked") | "\(.hold) \(.hold_reason) \(.hold_by)"')")"
+before="$(cat "$h")"
 "$SS" "$h" set-unit-hold parked off >/dev/null 2>"$hp.err"; rc=$?
 check "off refuses parked hold" "1" "$rc"
 check "parked refusal points to promotion path" "1" "$(grep -c 'set-unit-status.*dispatched.*conventions/state.md' "$hp.err")"
@@ -1575,6 +1589,26 @@ check "7o(b) U2 stays held" "true" "$("$SS" "$ph" get | jq -r '.units[]|select(.
 printf 'U1 — Held one — deps: none — Tier: standard — HELD\nU2 — Held two — deps: none — Tier: standard — HELD\nU3 — Free — deps: none — Tier: standard\n' > "$pp"
 "$SS" "$ph" register-plan "$pp" >/dev/null 2>&1
 check "7o no re-hold when HELD is added later" "false" "$("$SS" "$ph" get | jq -r '.units[]|select(.plan_unit=="U1").hold')"
+# A reason on a plan hold shows, never lets `off` lift it, and dropping HELD still releases it.
+"$SS" "$ph" add-unit r-plan >/dev/null 2>&1
+rp="$(tmp)"; rpp="$(tmp)"
+printf 'U1 — Reasoned — deps: none — Tier: standard — HELD\n' > "$rpp"
+"$SS" "$rp" register-plan "$rpp" >/dev/null 2>&1
+check "on gives a plan hold a reason" "0 waits for the vendor plan" "$("$SS" "$rp" set-unit-hold u1-reasoned on --why 'waits for the vendor' >/dev/null 2>&1; echo "$? $("$SS" "$rp" get | jq -r '.units[0] | "\(.hold_reason) \(.hold_by)"')")"
+check "off still refuses the plan hold" "1" "$("$SS" "$rp" set-unit-hold u1-reasoned off >/dev/null 2>&1; echo $?)"
+printf 'U1 — Reasoned — deps: none — Tier: standard\n' > "$rpp"
+"$SS" "$rp" approve-plan "$rpp" >/dev/null 2>&1
+"$SS" "$rp" register-plan "$rpp" >/dev/null 2>&1
+check "dropping HELD releases a reasoned plan hold" "false false false" "$("$SS" "$rp" get | jq -r '.units[0] | "\(.hold) \(has("hold_reason")) \(has("hold_by"))"')"
+
+# set-unit-link and set-unit-about on a unit that exists.
+lk="$(tmp)"; "$SS" "$lk" add-unit a >/dev/null 2>&1
+check "set-unit-link adds links once, in order" "0 https://b.example/2,https://a.example/1" "$("$SS" "$lk" set-unit-link a https://b.example/2 >/dev/null 2>&1; "$SS" "$lk" set-unit-link a https://a.example/1 >/dev/null 2>&1; "$SS" "$lk" set-unit-link a https://b.example/2 >/dev/null 2>&1; echo "$? $("$SS" "$lk" get | jq -r '.units[0].links|join(",")')")"
+check "set-unit-link refuses what is not a web link" "2" "$("$SS" "$lk" set-unit-link a 'notes.txt' >/dev/null 2>&1; echo $?)"
+check "set-unit-about sets the text" "shows the toast" "$("$SS" "$lk" set-unit-about a 'shows   the toast' >/dev/null 2>&1; "$SS" "$lk" get | jq -r '.units[0].about')"
+check "empty text clears both" "false false" "$("$SS" "$lk" set-unit-link a '' >/dev/null 2>&1; "$SS" "$lk" set-unit-about a '' >/dev/null 2>&1; "$SS" "$lk" get | jq -r '.units[0] | "\(has("links")) \(has("about"))"')"
+check "set-unit-about refuses an unknown unit" "1" "$("$SS" "$lk" set-unit-about nope x >/dev/null 2>&1; echo $?)"
+
 # (c) no marker, matched by (plan, plan_unit): the plan holds that exist today
 hand "$ph" '(.units[]|select(.plan_unit=="U2")) |= del(.hold_by)'
 printf 'U1 — Held one — deps: none — Tier: standard\nU2 — Held two — deps: none — Tier: standard\nU3 — Free — deps: none — Tier: standard\n' > "$pp"
