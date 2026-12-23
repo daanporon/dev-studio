@@ -588,7 +588,8 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
   const mayWait = (old: J) => (ref: string) => !mainRepo(ref) || old.status === "planned";
   // A re-run never touches status/builder_wt/pr/wait_until/ext_deps/escalated; an escalated unit stays hard.
   // hold: only a PLAN hold is released, when its line no longer says HELD (hold_by "plan", or no marker and
-  // matched by (plan, plan_unit)). A hold with a hold_reason, another hold_by, or one that comes from
+  // matched by (plan, plan_unit) without a hold_reason); a hold_by "plan" one goes with its reason. Any
+  // other hold with a hold_reason, another hold_by, or one that comes from
   // add-unit --hold (adopted: marked hold_by "parked") stays. A line that adds HELD later never re-holds.
   // U3: a "revalidate after resume" hold that approve-plan marked revalidated (the plan approved
   // again) is freed here; an unmarked one waits for the Thinker, a unit the plan dropped stays held.

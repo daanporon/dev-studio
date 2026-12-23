@@ -467,6 +467,8 @@ check "same running hold leaves JSON unchanged" "$before" "$(cat "$h")"
 check "another running hold refuses" "1" "$("$SS" "$h" set-unit-hold "$hs" on --why 'waits on vendor ticket' --pr acme/widgets#5 >/dev/null 2>&1; echo $?)"
 check "running hold refusal keeps the hold" "$before" "$(cat "$h")"
 check "a new reason replaces a running hold's" "0 vendor answered, waits on the fix" "$("$SS" "$h" set-unit-hold "$hs" on --why 'vendor answered, waits on the fix' >/dev/null 2>&1; echo "$? $("$SS" "$h" get | jq -r '.units[0].running_hold.why')")"
+"$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; "$SS" "$h" set-unit-hold "$hs" on --why one --pr acme/widgets#5 >/dev/null 2>&1
+check "a new reason keeps the running hold's --pr" "two acme/widgets#5" "$("$SS" "$h" set-unit-hold "$hs" on --why two >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0].running_hold | "\(.why) \(.pr)"')"
 check "release a running hold" "0" "$("$SS" "$h" set-unit-hold "$hs" off >/dev/null 2>&1; echo $?)"
 check "release drops running_hold" "false dispatched" "$("$SS" "$h" get | jq -r '.units[0] | "\(has("running_hold")) \(.status)"')"
 check "a PR URL is stored as owner/repo#n" "acme/widgets#17" "$("$SS" "$h" set-unit-hold "$hs" on --why 'upstream fix' --pr https://github.com/acme/widgets/pull/17 >/dev/null 2>&1; "$SS" "$h" get | jq -r '.units[0].running_hold.pr')"

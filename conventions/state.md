@@ -74,7 +74,8 @@ Carries only the gaps Orca leaves:
   Repeating the same reason changes nothing; a different reason replaces it. Release it with
   `squad-state.sh <file> set-unit-hold <slug> off`, which clears the hold and removes
   `hold_reason`. Releasing an unheld unit changes nothing. `register-plan` preserves a
-  reasoned hold on re-runs, except `revalidate after resume`: the hold a suspended feature
+  reasoned hold on re-runs, except a plan hold whose line no longer says `HELD` (released, its reason with it) and
+  `revalidate after resume`: the hold a suspended feature
   squad's resume puts on its approved plan's not-started units. `approve-plan` of that plan
   marks them `revalidated: true` and the next `register-plan` releases them; `set-unit-hold …
   off` releases one directly (`roles/thinker.md`, "After a resume"). Each command targets one unit; a Lead loops over its own units
