@@ -46,6 +46,7 @@ function write(s: Store, m: Row, line: string) {
 }
 const results = (s: Store) => (s.db.query("SELECT payload FROM events WHERE kind = 'stop_checkpoint' ORDER BY id").all() as Row[])
   .map((e) => JSON.parse(String(e.payload)) as Row).map((p) => `${p.why}:${p.result}`);
+const asks = (s: Store) => (s.db.query("SELECT COUNT(*) AS n FROM stop_checkpoints").get() as { n: number }).n;
 
 describe("a restart wish on an idle Builder", () => {
   test("asks once, waits, and stops only after the line with its generation", () => {
@@ -88,6 +89,9 @@ describe("a restart wish on an idle Builder", () => {
     expect(latest(s, Number(b.id))!.state).toBe("failed");
     expect(readFileSync(journal(s, b), "utf8")).toContain(`[keep] checkpoint failed ${gen}: no checkpoint within 5 minutes of the stop checkpoint instruction`);
     expect(results(s)).toEqual(["restart:failed"]);
+    // the stop is still owed on the next tick: the failed row is reused, not asked again
+    const next = acts(s, T + CHECKPOINT_S + 5);
+    expect([stops(next), pokes(next).length, asks(s)]).toEqual([["restart"], 0, 1]);
   });
 
   test("the wish cleared while waiting: nothing stopped, the ask is dropped", () => {
@@ -106,7 +110,6 @@ describe("a restart wish on an idle Builder", () => {
 
   // Note 154: the stop was owed, gone for 6 to 53 seconds, then owed again, and each return asked anew.
   const gone = { restart_at: null, restart_mode: null, restart_by: null };
-  const asks = (s: Store) => (s.db.query("SELECT COUNT(*) AS n FROM stop_checkpoints").get() as { n: number }).n;
 
   test("the line written while the stop is not owed is verified, and the same stop reuses it", () => {
     const s = fixture(), b = builder(s, restart());
@@ -122,13 +125,27 @@ describe("a restart wish on an idle Builder", () => {
     expect(results(s)).toEqual(["restart:verified"]);
   });
 
-  test("a written line is verified even when the stop has been gone for longer than the grace, or the member is gone", () => {
+  const ended = { ...gone, status: "gone", want: "gone", wt: null };
+  test.each([
+    ["the stop has been gone for longer than the grace", gone, "idle", GRACE_S * 5],
+    ["the agent is working", gone, "working", 5],
+    ["the member is gone", ended, "idle", 5],
+  ] as const)("a written line is verified even when %s", (_, set, state, after) => {
     const s = fixture(), b = builder(s, restart());
     acts(s);
     write(s, b, `checkpoint ${latest(s, Number(b.id))!.generation}: done A`);
-    s.upsert("members", { id: b.id }, { ...gone, status: "gone", want: "gone", wt: null });
-    acts(s, T + GRACE_S * 5);
+    s.upsert("members", { id: b.id }, set);
+    s.upsert("observed_workers", { project: "p", wt: "wt_b" }, { state });
+    acts(s, T + after);
     expect(results(s)).toEqual(["restart:verified"]);
+  });
+
+  test("an ask without a line is dropped at once when the member is gone", () => {
+    const s = fixture(), b = builder(s, restart());
+    acts(s);
+    s.upsert("members", { id: b.id }, ended);
+    acts(s, T + 5);
+    expect(results(s)).toEqual(["restart:dropped"]);
   });
 
   test("a stop that comes and goes before the line is written asks once", () => {
