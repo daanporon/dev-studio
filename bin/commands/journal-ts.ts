@@ -1,5 +1,5 @@
 // ds journal-ts — a standing agent's journal (U222): what bin/role/journal.sh runs.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { ROOT, dsLabel, writeErr, writeOut } from "../lib/shared";
@@ -12,6 +12,32 @@ const USAGE = `usage: journal.sh <project> <topic|studio> <role[-suffix]> add <d
 
 export const journalFile = (stateRoot: string, label: string, topic: string, role: string): string =>
   join(stateRoot, label, "journals", topic === "studio" ? "studio.md" : `${topic}-${role}.md`);
+
+/** The project's squad topics: its state files and its loop.db rows (closed ones too). */
+function squadsOf(stateRoot: string, label: string): string[] {
+  const topics = new Set<string>();
+  try {
+    for (const f of readdirSync(join(stateRoot, label, "squads"))) if (f.endsWith(".json") && !f.startsWith(".")) topics.add(f.slice(0, -5));
+  } catch { /* no state files */ }
+  if (existsSync(dbPath(stateRoot))) {
+    try {
+      const s = openReadOnly(stateRoot);
+      try {
+        for (const r of s.db.query("SELECT topic FROM squads WHERE project = ?").all(label) as { topic: string }[]) topics.add(r.topic);
+      } finally { s.close(); }
+    } catch (e: any) { writeErr(`journal: could not read the squads in loop.db (${e?.message ?? e})\n`); }
+  }
+  topics.delete("_studio");
+  return [...topics].sort();
+}
+
+/** What is wrong with `topic` as a journal's squad, or null: a journal under any other name is read by no one. */
+function unknownTopic(stateRoot: string, label: string, topic: string): string | null {
+  if (topic === "studio") return null;
+  const squads = squadsOf(stateRoot, label);
+  if (squads.includes(topic)) return null;
+  return `'${topic}' is no squad of ${label} (the topic is your squad's, a unit goes in the role: builder-<unit-slug>). ${squads.length ? `Squads: ${squads.join(", ")}` : "It has no squads"}; the Studio uses studio.`;
+}
 
 const ANSWERED_SHOWN = 5, ANSWER_MAX = 200;
 
@@ -148,12 +174,16 @@ export async function run(argv: string[]): Promise<number> {
       const kind = argv[4], text = argv[5], why = argv[6];
       if (kind !== "decision" && kind !== "keep") { console.error(`journal: kind must be decision or keep (got '${kind}')`); return 2; }
       if (text === "") { console.error("journal: empty text"); return 2; }
+      const wrong = unknownTopic(stateRoot, label, topic);
+      if (wrong) { console.error(`journal: nothing written: ${wrong}`); return 2; }
       appendJournal(F, kind, text, why);
       writeOut(`journal: ${kind} added to ${F}\n`);
       return 0;
     }
     case "briefing":
     case "rest": {
+      const wrong = unknownTopic(stateRoot, label, topic);
+      if (wrong) writeErr(`journal: warning: ${wrong}\n`);
       const b = briefing(F, stateRoot, label, topic, role, journalCmd([project, topic, role, "rest"]));
       if (op === "briefing") writeOut(b.text);
       else writeOut(b.left.length ? partText(splitParts(b.left.map((l) => l + "\n").join("")), part || 1, part > 0) : "(nothing left out of the briefing)\n");

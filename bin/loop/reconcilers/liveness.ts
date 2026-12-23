@@ -119,7 +119,9 @@ import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { runningHold } from "../squad/running-hold.ts";
 
 export const POKE_TEXT = "dev-studio loop: you went quiet with unread messages. Check your inbox now and carry on with your work.";
-export const TERMINAL_QUESTION_TEXT = "dev-studio loop: you ended your turn with a question in your terminal, and nobody reads it. If you need an answer, ask your Lead with `~/.dev-studio/bin/role/orch.sh ask <squad-run> \"<question>\"`; if not, carry on with your work.";
+/** What `orch.sh ask` takes for this squad: its Run id, or off Orca (no Run) its topic. */
+const askTarget = (store: Store, project: string, squad: string): string => String(store.get("squads", { project, topic: squad })?.run_id || squad);
+export const terminalQuestionText = (target: string): string => `dev-studio loop: you ended your turn with a question in your terminal, and nobody reads it. If you need an answer, ask your Lead with \`~/.dev-studio/bin/role/orch.sh ask ${target} "<question>"\`; if not, carry on with your work.`;
 export const QUIET_POKE_TEXT = "dev-studio loop: you have been working with no output for a while — are you stuck? If you are, ask your Lead; if not, carry on with your work.";
 
 // A limits.conf value: the project's row over the conventions' one. A `[host]` key (restart_rss_gb, U25) is this
@@ -906,9 +908,9 @@ class Pass {
     if (pokes && this.now - Number(row!.started_at ?? 0) < (stale || knob(this.store, this.project, "PROMPT_WAIT_MIN", 20)) * 60) return;
     if (pokes >= 2) { report(); return; }
     const r = prompt
-      ? wake(this.ctx, wt, `dev-studio loop: your turn ended at ${hhmm(due.since)} and only a background command is still running: \`${prompt.command}\`. If it is stuck, stop it. If the unit is done, open the PR. If you are waiting on something, say what with \`~/.dev-studio/bin/role/orch.sh ask <squad-run> "<question>"\` (your Lead answers).`,
+      ? wake(this.ctx, wt, `dev-studio loop: your turn ended at ${hhmm(due.since)} and only a background command is still running: \`${prompt.command}\`. If it is stuck, stop it. If the unit is done, open the PR. If you are waiting on something, say what with \`~/.dev-studio/bin/role/orch.sh ask ${askTarget(this.store, this.project, squad)} "<question>"\` (your Lead answers).`,
         "stale", `${ep}|${pokes + 1}`, { allowWorking: true })
-      : wake(this.ctx, wt, "dev-studio loop: your unit is still open: carry on, or say what you are waiting on with `~/.dev-studio/bin/role/orch.sh ask <squad-run> \"<question>\"` (your Lead answers).", "stale", `${ep}|${pokes + 1}`);
+      : wake(this.ctx, wt, `dev-studio loop: your unit is still open: carry on, or say what you are waiting on with \`~/.dev-studio/bin/role/orch.sh ask ${askTarget(this.store, this.project, squad)} "<question>"\` (your Lead answers).`, "stale", `${ep}|${pokes + 1}`);
     this.actions.push(...r.actions);
     // A nudge that cannot land (no member row, a dialog on screen, capped) will not land twice: the report follows stale_min later.
     if (r.status !== "skipped:tick") { mark("nudged", r.status === "sent" ? pokes + 1 : 2); stall("poked", head); }
@@ -943,7 +945,7 @@ class Pass {
     // A finish record (ds finish, or the Orca worker_done) on its current dispatch: the Lead already has its report.
     if (onContract(this.store, this.project, squad, m?.host) ? !!m && !!finishOf(this.store, m) : !!workerDone(this.store, this.project, squad, w.dispatch_id, this.now)) return;
     if (this.openAsk(squad, wt, m, w)) return;
-    const r = wake(this.ctx, wt, TERMINAL_QUESTION_TEXT, "terminal-question", ep);
+    const r = wake(this.ctx, wt, terminalQuestionText(askTarget(this.store, this.project, squad)), "terminal-question", ep);
     this.actions.push(...r.actions);
     if (r.status !== "sent") return;
     const repeat = !!row && this.now - Number(row.started_at ?? 0) < 3600;
