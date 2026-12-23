@@ -3,6 +3,7 @@
 // feature squad (U238), a plain shell in an up member's folder is a stray (U79, U12b), and a second agent the
 // loop started there is a duplicate (U97, U12b). Every case also checks that nothing went to Orca. The cases
 // that need a Run or Orca's own lists are in members-run.test.ts.
+import { limitValueProblem } from "../../bin/lib/operator.ts";
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -213,6 +214,11 @@ describe("a Reviewer that reported and went quiet is closed", () => {
     expect(want(r).want).toBe("running");
     await r.check(T + 23 * H);
     expect(want(r).want).toBe("gone");
+  });
+
+  test("reviewer_idle_h takes a whole number of hours only", () => {
+    expect(limitValueProblem("reviewer_idle_h", "0")).toBe("");
+    for (const bad of ["-1", "1.5", "soon"]) expect(limitValueProblem("reviewer_idle_h", bad)).not.toBe("");
   });
 
   test("a chat request still waiting keeps it", async () => {
