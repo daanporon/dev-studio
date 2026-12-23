@@ -1,5 +1,5 @@
 // fulfil/update-branch.ts — kind `update-branch`: merge the base into a unit PR that would be merge-ready
-// but is behind it (main-red-liveness-test U2). A ruleset that wants branches up to date holds such a PR
+// but is behind it, its checks still running or not (main-red-liveness-test U2). A ruleset that wants branches up to date holds such a PR
 // BLOCKED, and GitHub's auto-merge waits on it without ever updating it. The lifecycle reconciler emits
 // one per PR head, one PR per repo at a time, only while the project's `auto_merge` is on.
 // `gh pr update-branch <n> -R <repo>` merges the base in on GitHub (never `--rebase`); the new head runs

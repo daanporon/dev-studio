@@ -1130,6 +1130,96 @@ describe("U77: a Builder hears its PR instead of polling", () => {
   });
 });
 
+// feedback-notes-cleanup: PR news a Builder can act on.
+describe("a draft whose CI turns green, and a behind PR the loop updates", () => {
+  const GREEN = "CI is green: mark it ready if the reviews cover this head";
+  const set = (s: Store, sha: string, reasons: string, extra: Row = {}) =>
+    pr(s, 7, { detail: "full", base: "main", mergeable: "MERGEABLE", verdict: "blocked", reasons: JSON.stringify(reasons), since: T, problem: null, draft: reasons.includes("draft") ? 1 : 0, ci: reasons.includes("checks-running") ? "pending" : "green", doc: JSON.stringify({ headRefOid: sha }), ...extra });
+  // Two ticks: a pr-stale poke takes the first one's poke, the news follows on the next.
+  const go = async (l: ReturnType<typeof loop>, at: number) => [...await l.tick(at), ...await l.tick(at + 1)];
+  const pokes = (a: Action[]) => a.filter((x) => x.kind === "poke" && x.member === B).map((x) => String((x.payload as Row).text));
+  const limit = (s: Store, key: string, value: string) => s.upsert("config", { project: "fx", file: "limits.conf", key }, { value, observed_at: T });
+  // The pr-stale ladder is spent and stays so, so pr-news shows on its own.
+  const spent = (s: Store) => {
+    s.upsert("episodes", { project: "fx", subject: "lc/u1", kind: "lifecycle:stale" }, { squad: "lc", episode_key: `7|${T}`, count: 2, state: "poked", source: "loop", started_at: T, observed_at: T });
+    limit(s, "stale_rearm_h", "0");
+  };
+  const updating = (s: Store, method = "squash") => {
+    limit(s, "auto_merge", method);
+    s.upsert("config", { project: "fx", file: "github", key: `default_branch:${NWO}` }, { value: "main", observed_at: T });
+  };
+
+  test("a draft that turns green pokes once per head", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), l = loop(s); spent(s);
+    set(s, "aaa", "draft,checks-running");
+    const first = pokes(await go(l, T));
+    expect(first).toHaveLength(1);
+    expect(first[0]).not.toContain(GREEN);
+    set(s, "aaa", "draft");
+    const green = pokes(await go(l, T + 60));
+    expect(green).toHaveLength(1);
+    expect(green[0]).toContain(GREEN);
+    expect(pokes(await go(l, T + 120))).toEqual([]);
+    // A check that runs again and passes on the same head is not news.
+    set(s, "aaa", "draft,checks-running");
+    expect(pokes(await go(l, T + 180))).toEqual([]);
+    set(s, "aaa", "draft");
+    expect(pokes(await go(l, T + 240))).toEqual([]);
+    set(s, "bbb", "draft,checks-running");
+    expect(pokes(await go(l, T + 300)).filter((t) => t.includes(GREEN))).toEqual([]);
+    set(s, "bbb", "draft");
+    expect(pokes(await go(l, T + 360)).filter((t) => t.includes(GREEN))).toHaveLength(1);
+  });
+
+  test("a draft with a required check nobody posted yet is not green; one that waits on a human gate alone is", async () => {
+    for (const [gates, said] of [["", 0], ["gate", 1]] as [string, number][]) {
+      const { s } = squad([{ slug: "u1", pr: "7" }]), l = loop(s); spent(s);
+      if (gates) s.upsert("config", { project: "fx", file: "github", key: "human_checks" }, { value: gates, observed_at: T });
+      set(s, "aaa", "draft,required:gate");
+      const got = pokes(await go(l, T));
+      expect(got).toHaveLength(1);
+      expect(got.filter((t) => t.includes(GREEN))).toHaveLength(said);
+    }
+  });
+
+  test("a pr-stale poke on a green draft says it is green, and no second poke repeats it", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), l = loop(s);
+    set(s, "aaa", "draft");
+    const got = pokes(await go(l, T));
+    expect(got).toHaveLength(1);
+    expect(got[0]).toContain(GREEN);
+  });
+
+  test("a behind PR whose checks run is updated by the loop, and its Builder is not told to merge main", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), l = loop(s); updating(s);
+    set(s, "aaa", "behind,checks-running");
+    const got = await go(l, T);
+    expect(got.filter((a) => a.kind === "update-branch").map((a) => a.episode)).toEqual([`update-branch:${NWO}#7|aaa`]);
+    expect(pokes(got)).toEqual([]);
+  });
+
+  test("a required check not posted yet does not hold the update while checks run; a human gate, or no running check, does", async () => {
+    for (const [reasons, n] of [["behind,checks-running,required:tests", 1], ["behind,checks-running,required:signoff", 0], ["behind,required:tests", 0]] as [string, number][]) {
+      const { s } = squad([{ slug: "u1", pr: "7" }]), l = loop(s); updating(s);
+      set(s, "aaa", reasons);
+      const got = await go(l, T);
+      expect([reasons, got.filter((a) => a.kind === "update-branch").length]).toEqual([reasons, n]);
+      if (n) expect(pokes(got)).toEqual([]);
+    }
+  });
+
+  test("a conflicting PR, and a behind one the loop will not update, still tell the Builder to merge the base in", async () => {
+    for (const [reasons, extra, method] of [["conflicting,checks-running", { mergeable: "CONFLICTING" }, "squash"], ["behind,checks-running", {}, "off"]] as [string, Row, string][]) {
+      const { s } = squad([{ slug: "u1", pr: "7" }]), l = loop(s); updating(s, method); spent(s);
+      set(s, "aaa", reasons, extra);
+      const got = await go(l, T);
+      expect(got.filter((a) => a.kind === "update-branch")).toEqual([]);
+      expect(pokes(got)).toHaveLength(1);
+      expect(pokes(got)[0]).toContain("merge main in (not a rebase)");
+    }
+  });
+});
+
 // review-comment-escalation-gap U1: the Builder answering a thread (threads:2 → threads:1,answered:1 on
 // the same head) is its own doing, so it is no pr-news; a fresh thread after that still reaches it (U2: as
 // the withdrawal of the operator question the answered threads opened, and a pr-stale poke).
@@ -2179,7 +2269,7 @@ describe("a run on the branch holds merge-ready", () => {
       n.commits.nodes[0].commit.oid = n.headRefOid;
       n.commits.nodes[0].commit.statusCheckRollup.contexts.nodes = [
         { __typename: "CheckRun", name: "tests", databaseId: 100, isRequired: true, status: "COMPLETED", conclusion: "SUCCESS", checkSuite: { workflowRun: { databaseId: 1 } } },
-        ...Object.entries(o.lanes ?? {}).map(([name, c], i) => ({ __typename: "CheckRun", name, databaseId: 500 + i, isRequired: false, status: "COMPLETED", conclusion: c })),
+        ...Object.entries(o.lanes ?? {}).map(([name, c], i) => ({ __typename: "CheckRun", name, databaseId: 500 + i, isRequired: false, status: c === "RUNNING" ? "IN_PROGRESS" : "COMPLETED", conclusion: c === "RUNNING" ? null : c })),
       ];
       if (o.armed) n.autoMergeRequest = { enabledAt: "2026-12-01T00:00:00Z" };
       prs.set(7, n);
@@ -2286,6 +2376,15 @@ describe("a run on the branch holds merge-ready", () => {
       expect(t).toContain("required checks green; not required and failed: Lint, Verify (push run)");
       expect(t).not.toContain("(checks green");
     }
+  });
+
+  test("the ready pokes name a check that is not required and still runs", async () => {
+    const { s } = squad([{ slug: "u1", pr: "7" }]), o = observed(s, "off");
+    worker(s, LEAD, "idle"); finish(s, "u1", HEAD);
+    o.read({ lanes: { Lint: "FAILURE", Preview: "RUNNING", Docs: "SUCCESS" } });
+    const texts = readyPokes([...await o.tick(T), ...await o.tick(T + 1)]).map((a) => String((a.payload as Row).text));
+    expect(texts.length).toBeGreaterThan(0);
+    for (const t of texts) expect(t).toContain("required checks green; not required and failed: Lint; not required and still running: Preview");
   });
 });
 
