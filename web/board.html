@@ -3589,11 +3589,11 @@ function groupUsers(users, project) {
   }
   return { groups: [...by.values()], roles, squads: by.size, mismatches };
 }
-// The mark of one user row: a role blocked on input reads `waiting` from Orca and gets crewDot's amber one.
-const userDot = (it) => it.needs_input ? { cls: "warnd", why: "waiting for your input" } : { cls: ({ working: "working spin", waiting: "waiting", gone: "gone", done: "done" }[it.state] || ""), why: "" };
 // account-free-resets U3: the Free resets cell. Dates are the grant's use-by (expiry), not a reset date.
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayMonthOf = (epoch) => { const d = new Date(epoch * 1000); return d.getDate() + " " + MONTHS[d.getMonth()]; };
+// The mark of one user row: a role blocked on input reads `waiting` from Orca and gets crewDot's amber one.
+const userDot = (it) => it.needs_input ? { cls: "warnd", why: "waiting for your input" } : { cls: ({ working: "working spin", waiting: "waiting", gone: "gone", done: "done" }[it.state] || ""), why: "" };
 const REFILLS = { session: "5-hour", weekly: "7-day", weekly_model: "7-day model" };
 const refillsOf = (g) => (g.refills || []).map((x) => REFILLS[x] || x).join(", ") || "?";
 // U4: a grant usable now gets a Use button. Pressing it asks first (it cannot be undone), then files one

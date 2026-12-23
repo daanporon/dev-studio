@@ -132,7 +132,7 @@ test("squad line: a Builder with nothing open, or blocked on input, still gives 
 const page = readFileSync(join(REPO, "web", "board.html"), "utf8");
 const cut = (a: string, b: string) => page.slice(page.indexOf(a), page.indexOf(b, page.indexOf(a)));
 const ui = new Function("STOP_WHY", "pauseLabel", "html", `${cut("function crewDot(", "\n}\n")}\n}\n
-${cut("const userDot =", "// account-free-resets")}
+${cut("const userDot =", "\n")}
 ${cut("const chatRobotFace =", "function ChatRobot(")}
 ${cut("const ROBOT = (() => {", "function CrewState(")}
 return { ROBOT, userDot, crewDot, turnRuns, chatRobotFace, robotState, robotSay, waitLine, stateWord };`)({}, (x: string) => x, () => "");
