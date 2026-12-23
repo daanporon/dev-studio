@@ -9,9 +9,8 @@
 # …"`. The approval record is what lets a restarted Lead know the plan is cleared, so
 # it is written before the handoff; the handoff's report-path is what the Lead builds
 # from. Idempotent: re-running re-approves (no dup), re-resolves (nothing left to clear)
-# and re-sends the handoff. No explicit `set-status running`: `resolve-question` already
-# clears waiting-on-you once no open question remains, so other questions keep the squad
-# waiting.
+# and re-sends the handoff. A squad still `waiting-on-you` with no open question (the board
+# answered it first) is set to running; any other open question keeps it waiting.
 #
 # <short-name> comes from the canonical plan filename (<topic>-<short>-plan.md, the
 # <topic> read from the state filename), matching the plan-<short-name> id the Thinker

@@ -77,6 +77,12 @@ eq "mismatch warns" "$(printf '%s' "$out" | grep -c "warning: no open question '
 eq "handoff sent despite mismatch" "$(grep -c '^send-worker' "$STUB_LOG")" "1"
 eq "handoff claims no resolve" "$(grep -c "no open 'plan-x' question to resolve" "$STUB_LOG")" "1"
 
+# The board answered first: nothing is open, yet the squad still reads waiting-on-you.
+mkstate "$TMP/b.json"; jq '.waiting_on_you = []' "$TMP/b.json" > "$TMP/b.tmp" && mv "$TMP/b.tmp" "$TMP/b.json"
+goodplan "$TMP/b-x-plan.md"
+"$A" "$TMP/b.json" "$TMP/b-x-plan.md" 'leadwt::/tmp/x' >/dev/null 2>&1; eq "board-answered hand-off exits 0" "$?" "0"
+eq "board-answered squad runs again" "$(jq -r .status "$TMP/b.json")" "running"
+
 # lfg never asked, so a missing question is silent.
 printf '{"status":"running","autonomy":"lfg","waiting_on_you":[],"approved_plans":[],"units":[]}' > "$TMP/l.json"
 goodplan "$TMP/l-x-plan.md"

@@ -81,7 +81,9 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   unit-tier        <slug>    (prints the unit's Builder tier; untagged or unknown = hard)
   set-unit-tier    <slug> <standard|hard>    (standard -> hard also marks it escalated)
   ready-units         (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
-  set-unit-hold    <slug> on|off [--why <text>] [--pr <owner/repo#n>] [--until <ISO time|HH:MM|+Nh|+Nm>]    (on requires a reason; a planned unit is frozen, a dispatched one waits on something outside the squad and gets no pokes until off, or until --pr merges or --until passes (the first); off releases only a reasoned hold)
+  set-unit-hold    <slug> on|off [--why <text>] [--pr <owner/repo#n>] [--until <ISO time|HH:MM|+Nh|+Nm>]    (on requires a reason, and on a unit already held replaces the reason; a planned unit is frozen, a dispatched one waits on something outside the squad and gets no pokes until off, or until --pr merges or --until passes (the first); off releases only a reasoned hold)
+  set-unit-link    <slug> <url>    (add an http(s) link to a unit that exists; "" clears its links; register-plan sets a plan unit's links from the plan again)
+  set-unit-about   <slug> <text>    (say what a unit that exists does; "" clears it; register-plan sets a plan unit's text from the plan again)
   set-unit-approval <slug> --why <text>    (its PR merges only once a person approved its head: the operator's Approve on the board, or a GitHub approval from a person with write access; never taken off)
   set-unit-urgent  <slug> on|off [--why <text>]    (on marks a planned or dispatched unit urgent — its Builder starts next, even at max_builders; refused on done or cancelled; off releases it)
   set-unit-wait    <slug> <epoch>    (no account/model free: hold the unit until then; "" clears)
@@ -374,29 +376,49 @@ function squadRepo(b: Backend, doc: Doc, ...paths: string[]): string {
   return repo ? (store.get("config", { project, file: "github", key: `repo:${repo}` })?.value as string) || "" : "";
 }
 
-// The state (OPEN, CLOSED, MERGED) the loop last observed for a unit's PR, or null when it has no row:
+// The row the loop last observed for a unit's PR, or null when it has none:
 // found the way the lifecycle reconciler's prRow finds it (by `<nwo>#<pr>`, else by `<topic>/<slug>`).
-function observedPrState(b: StoreBackend, doc: Doc, slug: string, pr: string): string | null {
+function observedPr(b: StoreBackend, doc: Doc, slug: string, pr: string): Row | null {
   const { store, project, topic } = b, m = pr.match(/(\d+)\/?$/);  // lifecycle.ts num(): '#12', a URL
   if (!m) return null;
   const n = Number(m[1]), nwo = squadRepo(b, doc);
   const row = (nwo && store.get("observed_prs", { project, ref: `${nwo}#${n}` }))
     || (store.db.query("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?").get(project, `${topic}/${slug}`, n) as Row | null);
-  return row?.state ? String(row.state) : null;
+  return row ?? null;
+}
+
+// Its state (OPEN, CLOSED, MERGED), or null.
+function observedPrState(b: StoreBackend, doc: Doc, slug: string, pr: string): string | null {
+  const state = observedPr(b, doc, slug, pr)?.state;
+  return state ? String(state) : null;
 }
 
 // debrief-in-needs-you pages U1: a feature squad's manual test steps live in `<squads dir>/<topic>-try-it.md`, which the
-// Thinker keeps current. `set-status done` refuses when it is missing, or (on the store) older than the squad's newest
-// unit_done event. Returns the refusal line, or null. A file outside a `squads/` folder (a scratch file) is not checked.
-function tryItRefusal(b: Backend, file: string, units: J[]): string | null {
+// Thinker keeps current. `set-status done` refuses when it is missing, or (on the store) older than the newest landed
+// unit: its PR's merge time, or its unit_done event when it has no PR (the loop marks done after the merge).
+// Returns the refusal line, or null. A file outside a `squads/` folder (a scratch file) is not checked.
+function tryItRefusal(b: Backend, file: string, doc: Doc, units: J[]): string | null {
   if (basename(dirname(file)) !== "squads" || !units.some((u) => u?.status === "done")) return null;
   const page = join(dirname(file), `${basename(file, ".json")}-try-it.md`);
   const fix = `the Thinker writes it (roles/thinker.md, "After the build"): ask it, then run set-status done again`;
   let mt: number;
   try { mt = Math.floor(statSync(page).mtimeMs / 1000); } catch { return `no Try it page — ${page} is missing; ${fix}`; }
   if (!(b instanceof StoreBackend)) return null;
-  const last = (b.store.db.query("SELECT MAX(at) AS at FROM events WHERE project = ? AND squad = ? AND kind = 'unit_done'").get(b.project, b.topic) as { at: number | null } | null)?.at;
-  return last != null && mt < last ? `the Try it page is out of date — ${page} is older than the last unit done; ${fix}` : null;
+  let last = 0;
+  for (const u of units.filter((x) => x?.status === "done")) {
+    const merged = alt(u.pr, "") === "" ? null : observedPr(b, doc, String(u.slug), String(u.pr))?.merged_at;
+    const at = merged ?? (b.store.db.query("SELECT MAX(at) AS at FROM events WHERE project = ? AND squad = ? AND unit = ? AND kind = 'unit_done'").get(b.project, b.topic, String(u.slug)) as { at: number | null } | null)?.at;
+    last = Math.max(last, Number(at ?? 0));
+  }
+  return mt < last ? `the Try it page is out of date — ${page} is older than the last unit that landed; ${fix}` : null;
+}
+
+// What a held unit's hold is: a plan's HELD line, a parked follow-up, or a freeze with a reason. A hold_by marker
+// wins over a reason; without either, a plan unit's bare hold is the plan's.
+function holdKind(u: J): "plan" | "parked" | "reason" {
+  if (u?.hold_by === "plan" || u?.hold_by === "parked") return u.hold_by;
+  if (alt(u?.hold_reason, "") !== "") return "reason";
+  return alt(u?.plan_unit, "") !== "" ? "plan" : "parked";
 }
 
 // satisfied(s, self): dep slug s counts for dependent self. A dep on a CANCELLED unit counts when its
@@ -580,8 +602,8 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
       nu = { ...withoutText(withoutLane(old)), plan: P, plan_unit: p.id, deps: unique([...p.deps, ...Object.keys(old.wait_on ?? {}).filter((k) => !parseExtRef(k))]), ...withExt(unique([...arr(old.ext_deps), ...p.ext.filter(mayWait(old))])), tier: old.escalated === true ? "hard" : p.tier, ...laneFields(p), ...textFields(p), ...(p.text.about === undefined && p.how === "adopted" && old.about ? { about: old.about } : {}) };
       const bare = truthy(alt(old.hold, false)) && alt(old.hold_reason, "") === "";
       if (bare && alt(old.hold_by, "") === "" && p.how === "adopted") nu.hold_by = "parked";
-      else if (bare && !p.held && !["done", "cancelled"].includes(String(old.status)) && (old.hold_by === "plan" || (alt(old.hold_by, "") === "" && p.how === "match"))) {
-        nu.hold = false; delete nu.hold_by; released.push(`note: released plan hold on ${interp(p.slug)} (HELD dropped from ${P})`);
+      else if (truthy(alt(old.hold, false)) && !p.held && !["done", "cancelled"].includes(String(old.status)) && (old.hold_by === "plan" || (bare && alt(old.hold_by, "") === "" && p.how === "match"))) {
+        nu.hold = false; delete nu.hold_by; delete nu.hold_reason; delete nu.revalidated; released.push(`note: released plan hold on ${interp(p.slug)} (HELD dropped from ${P})`);
       } else if (approved && truthy(alt(old.hold, false)) && old.hold_reason === REVALIDATE_WHY && old.revalidated === true && old.status === "planned") {
         nu.hold = false; delete nu.hold_reason; delete nu.revalidated; released.push(`note: released the "${REVALIDATE_WHY}" hold on ${interp(p.slug)} (${P} approved again)`);
       }
@@ -1084,26 +1106,28 @@ function main(argv: string[]): void {
         const held = holdOf(u);
         if (u.status === "dispatched" && (mode === "on" || held)) {
           if (mode === "off") { units(d, (x) => { const n = { ...x }; delete n.running_hold; return n; }); return; }
+          // On a unit already held, only the reason changes: its --pr and --until stay, and other ones need `off` first.
           if (held) {
-            if (held.why === why && (held.pr ?? null) === pr && (until === null || held.until === until)) die(0);
-            die(1, `squad-state: unit '${a[0]}' is already held (${interp(held.why)}) — set-unit-hold ${a[0]} off first`);
+            if ((pr !== null && pr !== held.pr) || (until !== null && until !== held.until)) die(1, `squad-state: unit '${a[0]}' is already held (${interp(held.why)}) — set-unit-hold ${a[0]} off first`);
+            if (held.why === why) die(0);
           }
-          units(d, (x) => ({ ...x, running_hold: { why, ...(pr ? { pr } : {}), ...(until !== null ? { until } : {}) } }));
+          units(d, (x) => ({ ...x, running_hold: held ? { ...held, why } : { why, ...(pr ? { pr } : {}), ...(until !== null ? { until } : {}) } }));
           if (until !== null) say(`hold on ${a[0]} ends at ${localTime(until)}`);
           return;
         }
         if (until !== null) die(1, `squad-state: set-unit-hold --until is for a dispatched unit (slug '${a[0]}' is ${alt(u.status, "planned")})`);
         if (pr !== null) die(1, `squad-state: set-unit-hold --pr is for a dispatched unit (slug '${a[0]}' is ${alt(u.status, "planned")})`);
         if (mode === "on" && u.status !== "planned") die(1, `squad-state: set-unit-hold on requires a planned or dispatched unit (slug '${a[0]}')`);
-        if (u.hold && !u.hold_reason) {
-          if (mode === "off" && (u.hold_by === "plan" || (alt(u.hold_by, "") === "" && alt(u.plan_unit, "") !== ""))) die(1, `squad-state: '${a[0]}' is a plan hold — drop HELD from its line in ${alt(u.plan, "its plan")} and re-run register-plan after approval (approve-handoff.sh)`);
-          die(1, "squad-state: hold has no reason — promote with set-unit-status … dispatched / add-role … builder at triage (conventions/state.md)");
-        }
-        if (mode === "on" && u.hold && u.hold_reason !== why) die(1, `squad-state: unit '${a[0]}' is already held for a different reason`);
-        if ((mode === "on" && u.hold) || (mode === "off" && !u.hold)) die(0);
+        // A plan hold and a parked follow-up stay what they are under a reason: `off` never lifts them.
+        const kind = u.hold ? holdKind(u) : "";
+        if (mode === "off" && kind === "plan") die(1, `squad-state: '${a[0]}' is a plan hold — drop HELD from its line in ${alt(u.plan, "its plan")} and re-run register-plan after approval (approve-handoff.sh)`);
+        if (mode === "off" && kind === "parked") die(1, `squad-state: '${a[0]}' is a parked follow-up — promote it with set-unit-status … dispatched / add-role … builder at triage (conventions/state.md)`);
+        if (mode === "on" && u.hold && u.hold_reason === why) die(0);
+        if (mode === "off" && !u.hold) die(0);
         units(d, (u) => {
           const n = { ...u, hold: mode === "on" };
-          if (mode === "on") n.hold_reason = why; else { delete n.hold_reason; delete n.revalidated; }
+          if (mode === "on") { n.hold_reason = why; delete n.revalidated; if (kind === "plan" || kind === "parked") n.hold_by = kind; else delete n.hold_by; }
+          else { delete n.hold_reason; delete n.revalidated; delete n.hold_by; }
           return n;
         });
         // U1: a Builder queued for it and not started yet goes with the hold, in the same write.
@@ -1127,6 +1151,23 @@ function main(argv: string[]): void {
         if (!u) die(1, `squad-state: unit '${a[0]}' not found`);
         if (approvalOf(u)) die(0);
         units(d, (x) => ({ ...x, merge_approval: { why, by: who ? `${who.role}${who.suffix ? `-${who.suffix}` : ""}` : "operator", at: nowDate() } }));
+      });
+    }
+    case "set-unit-link":
+    case "set-unit-about": {
+      need(2);
+      const link = cmd === "set-unit-link";
+      return set((d) => {
+        const u = firstUnit(unitsOf(d), a[0]);
+        if (!u) die(1, `squad-state: unit '${a[0]}' not found`);
+        const about = squash(a[1], 1200), links = a[1] === "" ? [] : [...new Set([...arr(u.links), a[1]])];
+        if (link) { const bad = linksProblem(links as string[]); if (bad) die(2, `squad-state: set-unit-link: ${bad}`); }
+        units(d, (x) => {
+          const n = { ...x };
+          if (link) { if (links.length) n.links = links; else delete n.links; }
+          else if (about) n.about = about; else delete n.about;
+          return n;
+        });
       });
     }
     case "set-unit-urgent": {
@@ -1386,12 +1427,13 @@ function main(argv: string[]): void {
             }
             for (const slug of f.held) {
               const u = by(slug);
-              if (alt(u?.hold_reason, "") !== "") lines.push(`unit ${slug} is held (${interp(u.hold_reason)}) — set-unit-hold ${slug} off, or cancel-unit ${slug} --why "<why>"`);
-              else if (u?.hold_by === "plan" || (alt(u?.hold_by, "") === "" && alt(u?.plan_unit, "") !== "")) lines.push(`unit ${slug} is held by its plan — drop HELD from the plan line and register-plan again, or cancel-unit ${slug} --why "<why>"`);
+              const kind = holdKind(u);
+              if (kind === "reason") lines.push(`unit ${slug} is held (${interp(u.hold_reason)}) — set-unit-hold ${slug} off, or cancel-unit ${slug} --why "<why>"`);
+              else if (kind === "plan") lines.push(`unit ${slug} is held by its plan — drop HELD from the plan line and register-plan again, or cancel-unit ${slug} --why "<why>"`);
               else lines.push(`unit ${slug} is a held follow-up — promote it with add-role.sh <project> <topic> builder ${slug}, or cancel-unit ${slug} --why "<why>"`);
             }
           }
-          if (feature) { const t = tryItRefusal(b, file, us); if (t) lines.push(t); }
+          if (feature) { const t = tryItRefusal(b, file, d, us); if (t) lines.push(t); }
           if (lines.length) die(1, `squad-state: refusing done: ${lines.join("\n  ")}\n  or leave the squad parked; it is not done`);
         }
         const was = raw(alt(d.status, ""));

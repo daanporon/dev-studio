@@ -56,7 +56,8 @@ Carries only the gaps Orca leaves:
   hold (`hold_by: "plan"`) is released by dropping HELD from the unit's line and
   re-registering after approval (`approve-handoff.sh`); a parked follow-up (`hold_by:
   "parked"`, or no marker) is promoted at triage with `set-unit-status … dispatched` /
-  `add-role … builder`. `set-unit-hold … off` refuses both.
+  `add-role … builder`. `set-unit-hold … off` refuses both, also once `on --why` gave them a reason
+  (`hold_by` keeps what they are).
   A squad whose only other open units are unheld planned units waiting (through `deps`, directly
   or through other such units) on a held unit is still parked (`parked · N held`, N = held units):
   they can never be dispatched while the dep is held (`squad-finish.ts`).
@@ -70,7 +71,7 @@ Carries only the gaps Orca leaves:
   `builder_wish_withdrawn`). A started Builder is never touched. Releasing the hold wishes a fresh one.
   `on` requires a non-empty reason and refuses done and cancelled units (a dispatched unit gets
   `running_hold` instead, below).
-  Repeating the same reason changes nothing; a different reason refuses. Release it with
+  Repeating the same reason changes nothing; a different reason replaces it. Release it with
   `squad-state.sh <file> set-unit-hold <slug> off`, which clears the hold and removes
   `hold_reason`. Releasing an unheld unit changes nothing. `register-plan` preserves a
   reasoned hold on re-runs, except `revalidate after resume`: the hold a suspended feature

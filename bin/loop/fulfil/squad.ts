@@ -113,7 +113,7 @@ function holdForRevalidation(store: Store, r: Row, at: number): void {
   store.fact("units_held_for_revalidation", held.map((u) => {
     let doc: Row = {};
     try { doc = JSON.parse(String(u.doc ?? "{}")) ?? {}; } catch { /* rebuilt from the row */ }
-    return { table: "units", key: { id: u.id }, set: { hold: 1, doc: JSON.stringify({ ...doc, hold: true, hold_reason: REVALIDATE_WHY, revalidated: undefined }), updated_at: at } };
+    return { table: "units", key: { id: u.id }, set: { hold: 1, doc: JSON.stringify({ ...doc, hold: true, hold_reason: REVALIDATE_WHY, hold_by: undefined, revalidated: undefined }), updated_at: at } };
   }), { project, squad: topic, payload: { units: held.map((u) => String(u.slug)), why: REVALIDATE_WHY } });
 }
 
