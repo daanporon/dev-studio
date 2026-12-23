@@ -1,6 +1,6 @@
 // A member that only waits: what the board calls it, first match wins (marks, Orca's own waiting, its turn, its job, its PR's checks).
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildBoard } from "../../bin/board/board-data.ts";
@@ -115,4 +115,33 @@ test("an unchanged transcript is not read again", () => {
   utimesSync(t.path, before.atime, before.mtime);
   expect(statSync(t.path).size).toBe(before.size);
   expect(read(t.root).waiting.what).toBe("the full test run");
+});
+
+// What the page does with it: the face, the words and the mark.
+const page = readFileSync(join(REPO, "web", "board.html"), "utf8");
+const cut = (a: string, b: string) => page.slice(page.indexOf(a), page.indexOf(b, page.indexOf(a)));
+const ui = new Function("STOP_WHY", "pauseLabel", "html", `${cut("function crewDot(", "\n}\n")}\n}\n
+${cut("const chatRobotFace =", "function ChatRobot(")}
+${cut("const ROBOT = (() => {", "function CrewState(")}
+return { ROBOT, crewDot, turnRuns, chatRobotFace, robotState, robotSay, waitLine, stateWord };`)({}, (x: string) => x, () => "");
+const lead = { lead: { verdict: null } };
+const waits = { role: "builder", state: "idle", waiting: { kind: "job", what: "the full test run", since: Math.floor(Date.now() / 1000) - 720, pr: null } };
+
+test("page: a wait has its own face and words, on the row and in the chat", () => {
+  expect(ui.robotState(lead, waits)).toBe("waiting");
+  expect(ui.ROBOT.svg("builder", "waiting").split("rb-hoop").length - 1).toBe(2);
+  expect(ui.robotSay(lead, waits)).toBe("waiting for its own job: the full test run · 12 min");
+  expect(ui.waitLine(lead, waits)).toBe("waiting for its own job: the full test run · 12 min");
+  expect(ui.chatRobotFace(lead, waits, false, false, false)).toEqual(["waiting", "Waiting for its own job: the full test run · 12 min"]);
+  expect(ui.robotSay(lead, { ...waits, waiting: { kind: "checks", what: "", since: null, pr: 7 } })).toBe("waiting for the checks on PR #7");
+  expect(ui.stateWord(waits)).toBe("waiting");
+  expect(ui.stateWord({ state: "done" })).toBe("idle");
+});
+test("page: a mark comes before the wait, and Orca's own waiting is an amber mark", () => {
+  expect(ui.robotState(lead, { ...waits, broken: true })).toBe("broken");
+  expect(ui.crewDot(lead, { role: "lead", state: "waiting", needs_input: true })).toEqual({ cls: "warnd", why: "waiting for your input" });
+});
+test("page: a Builder at its prompt that waits is not shown as working", () => {
+  expect(ui.turnRuns(true, { ...waits, at_prompt: { since: 1 } })).toBe(false);
+  expect(ui.turnRuns(true, { at_prompt: { since: 1 } })).toBe(true);
 });
