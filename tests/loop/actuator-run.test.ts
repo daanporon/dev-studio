@@ -25,6 +25,7 @@ import { classify, fingerprint } from "../../bin/loop/io/refusals.ts";
 import phases from "../../bin/loop/reconcilers/phases.ts";
 import decider from "../../bin/loop/core/decide.ts";
 import { wake } from "../../bin/loop/pause/wake.ts";
+import { lastTyped } from "../../bin/loop/pause/typed.ts";
 import { pause as pauseScope } from "../../bin/loop/pause/pause.ts";
 
 // U150: a transient refusal is tried again every 15 minutes (DS_LOOP_RETRY_S); these tests step
@@ -624,6 +625,17 @@ describe("Orca keys", () => {
       expect(orca.of("poke")[0].args[1]).toStartWith("dev-studio board: the operator answered question q2: ship it");
       expect(req(s, k).done_at).toBe(T);
     } finally { delete process.env.DS_LOOP_PICKER_TYPE_MS; }
+  });
+
+  test("a line submitted from the board is noted as typed; text left unsubmitted is not", async () => {
+    const s = imported(), orca = new FakeOrca(), { tick } = rig(s, { orca });
+    s.request("keys", { text: "draft", enter: false }, { project: "fx", squad: "demo", member: LEAD });
+    await tick(T);
+    expect(orca.of("keys")).toHaveLength(1);
+    expect(lastTyped(s, "fx", LEAD)).toBe(0);
+    s.request("keys", { text: "hello", enter: true }, { project: "fx", squad: "demo", member: LEAD });
+    await tick(T + 5);
+    expect(lastTyped(s, "fx", LEAD)).toBe(T + 5);
   });
 
   // Orca only: "Enter failed" is the Orca adapter's `keys` answer once the text landed.

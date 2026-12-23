@@ -40,6 +40,7 @@ import { actionBlock, actionTargets, actionVersion, deferredMail, paused, versio
 import { outside, sender } from "../messages/coordinator.ts";
 import { herdrIdle } from "../squad/contract-terminal.ts";
 import { driverModule } from "../drivers/index.ts";
+import { noteTyped } from "../pause/typed.ts";
 import { startIdentity } from "./whoami.ts";
 import { startedOn, type ContractSeat, type Driver, type Member, type Seat, type Squad, type StartMeta } from "../drivers/types.ts";
 import { contract as contractDriver, localPath } from "../drivers/contract.ts";
@@ -645,6 +646,7 @@ export class LoopActuator implements Actuator {
       },
       window: (role) => compactWindow(store, project, role),
       gen: () => gen,
+      typed: (wt) => noteTyped(store, project, squad, wt, at),
     };
   }
 
@@ -800,7 +802,16 @@ export class LoopActuator implements Actuator {
     store.event("plugin_error", { project, squad, payload: { plugin: "actuator", error } });
   }
 
-  driver(seat: Seat, agent: string | null): Driver { return (seat.contract ? contractDriver : driverModule(agent)).make(seat); }
+  // A message the loop pokes into a member goes through here, whichever fulfiller sends it, so it is noted here (typed.ts).
+  driver(seat: Seat, agent: string | null): Driver {
+    const d = (seat.contract ? contractDriver : driverModule(agent)).make(seat), poke = d.poke;
+    d.poke = async (m, text) => {
+      const r = await poke.call(d, m, text);
+      if (r !== "failed" && m.wt) seat.typed?.(m.wt);
+      return r;
+    };
+    return d;
+  }
 
   // U11: the contract backend `name` for a project's squads (squad/contracts.ts: tmux, or orca-lite on this
   // actuator's Orca runner; a test passes its fake through `backends`).
@@ -867,7 +878,7 @@ export class LoopActuator implements Actuator {
         return claudeSettings({ window: /^\d+$/.test(window) ? window : "", skillOverrides: so, denied: deniedMcpServers(mcp), plugins: disabledPlugins(pluginLevels(role, shipped, mine)) });
       },
     };
-    return { squad, call: noOrca, send: noOrca, window: (role) => compactWindow(store, project, role), gen, contract };
+    return { squad, call: noOrca, send: noOrca, window: (role) => compactWindow(store, project, role), gen, typed: (wt) => noteTyped(store, project, topic, wt, at), contract };
   }
 
   // The orca_calls row under a contract seat's key: as call() looks it up (same project and member).

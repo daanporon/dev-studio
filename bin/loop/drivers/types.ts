@@ -25,6 +25,7 @@ export type Seat = {
   send(op: string, args: string[], env?: Record<string, string>): Promise<Out>;   // a plain backend op (env: extra for the adapter)
   window?(role: string): string;                     // the role's auto-compact window in tokens (auto_compact_<role>), `-` when unset
   gen?(): string | null;                             // the generation (DS_GEN) the last Claude start through this seat ran under (U4)
+  typed?(wt: string): void;                          // text reached the member's terminal (called after a driver poke and a submitted `keys` text)
   contract?: ContractSeat;                           // U11: set for a squad whose backend is not `orca` (call/send then refuse)
 };
 // U11 (orca-backend-alternatives): what a driver acts through for a squad on a contract backend
