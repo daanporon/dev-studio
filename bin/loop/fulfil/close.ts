@@ -26,6 +26,7 @@ import { effective } from "../pause/pause.ts";
 import { isCancel, reality } from "../core/decide.ts";
 import { view } from "../squad/member-state.ts";
 import { closeBusy } from "../squad/close-busy.ts";
+import { releaseLead } from "../squad/close-drift.ts";
 import { actionBlock, removalStep } from "../pause/pause.ts";
 import { closeTidy, COMMITS_MAX, fetchTarget, leftoverCheck } from "../io/tidy.ts";
 import { removalHold, squadEnd } from "../squad/exposed.ts";
@@ -65,12 +66,6 @@ export function rmRefusal(out: string, err: string): string {
   }
   const own = /^orca adapter: .* failed\b/;
   return (lines.filter((l) => !own.test(l)).at(-1) ?? "no detail from backend").slice(0, 300);
-}
-
-// A Lead whose worktree goes lets go of squads.lead_wt, when it still names that worktree: the squad's later closes
-// would open their sender terminal in it (messages/coordinator.ts sender()); with none it opens in the Studio's.
-function releaseLead(store: Store, r: Row): void {
-  if (r.role === "lead") store.db.run("UPDATE squads SET lead_wt = NULL WHERE project = ? AND topic = ? AND lead_wt = ?", [String(r.project), String(r.squad), String(r.wt)]);
 }
 
 function prune(store: Store, r: Row, at: number, result: string, extra: Rescue = {}): void {

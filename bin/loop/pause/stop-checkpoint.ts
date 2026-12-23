@@ -25,7 +25,7 @@
 //   no line, the member is gone           `dropped`
 //   no line, GRACE_S since the stop was last owed, or the agent last busy (a fallback move is only
 //   seen on an idle member)               `dropped`; until then the row waits and nobody is asked again
-// When the same stop is owed again, a settled row is reused and the stop goes without a new ask, unless
+// When the same stop is owed again, a `verified` or `failed` row is reused and the stop goes without a new ask, unless
 // the stop was not owed for CHECKPOINT_S: by then the line may be behind, so a new row asks.
 // Each settled step logs one `stop_checkpoint` event (member, why, generation, result).
 import { randomUUID } from "node:crypto";
@@ -117,14 +117,14 @@ export function ask(ctx: TickCtx, m: Row, o: Owed): { settled: boolean; actions:
   const wait = (actions: Action[] = []) => ({ settled: false, actions }), go = { settled: true, actions: [] };
   const { store, now } = ctx;
   let row = latest(store, Number(m.id));
-  if (settledFor(row, o.key, now)) return go;
-  if (!row || row.stop_key !== o.key || row.state !== "asking") {
+  if (!row || row.stop_key !== o.key || (row.state !== "asking" && !settledFor(row, o.key, now))) {
     if (row?.state === "asking") settle(store, m, row, "dropped", now);
     const generation = `stop-${randomUUID()}`;
     store.db.run(`INSERT INTO stop_checkpoints (member_id, project, squad, role, suffix, stop_key, why, generation, state, created_at, owed_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'asking', ?, ?)`, [Number(m.id), String(m.project), String(m.squad), String(m.role), String(m.suffix ?? ""), o.key, o.why, generation, now, now]);
     row = latest(store, Number(m.id))!;
   }
+  if (row.state !== "asking") return go;
   const generation = String(row.generation), hash = written(store, row);
   if (hash) { settle(store, m, row, "verified", now, { checkpoint_hash: hash }); return go; }
   if (now >= Number(row.asked_at ?? row.created_at) + CHECKPOINT_S) {
