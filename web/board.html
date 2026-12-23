@@ -8085,8 +8085,8 @@ const waitWords = (m) => {
   return "waiting for its own job" + (w.what ? ": " + w.what : "") + age;
 };
 // A member's words, for tooltips, labels and lines: a mark's reason, else what it waits for, else its state. A `done`
-// agent and an idle standing role read `idle` (Orca's own `waiting` carries needs_input, so crewDot names it first).
-const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || waitWords(m) || (m.state === "done" ? "idle" : m.state) || "idle";
+// agent and an idle standing role (state `waiting`) read `idle`; Orca's own `waiting` carries needs_input, which crewDot names first.
+const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || waitWords(m) || (["done", "idle", "waiting"].includes(m.state) ? "idle" : m.state) || "idle";
 // The words for the line under a crew row: only a wait gets one.
 const waitLine = (s, m) => { const w = robotSay(s, m); return w.startsWith("waiting for ") ? w : ""; };
 const limitFace = (l) => "Usage limit" + (l.wait_label ? " \u00b7 " + l.wait_label : l.line ? ": " + l.line : "");

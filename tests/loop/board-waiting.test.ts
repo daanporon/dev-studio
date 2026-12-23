@@ -136,6 +136,7 @@ test("page: a wait has its own face and words, on the row and in the chat", () =
   expect(ui.robotSay(lead, { ...waits, waiting: { kind: "checks", what: "", since: null, pr: 7 } })).toBe("waiting for the checks on PR #7");
   expect(ui.stateWord(waits)).toBe("waiting");
   expect(ui.stateWord({ state: "done" })).toBe("idle");
+  expect(ui.robotSay(lead, { role: "thinker", state: "waiting" })).toBe("idle");
 });
 test("page: a mark comes before the wait, and Orca's own waiting is an amber mark", () => {
   expect(ui.robotState(lead, { ...waits, broken: true })).toBe("broken");
