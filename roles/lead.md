@@ -392,6 +392,8 @@ worktree would kill you mid-teardown. Write no debrief now.
 
 The loop holds its wrap-up messages (every unit done, retest due, only held work left) while the squad
 has an open blocking question or the Thinker's `test-<topic>` question, and sends them once it is answered.
+The every-unit-done message also waits for a requested or unfinished Tester or Researcher, and does not come again
+for the same units once you took a turn after it.
 
 **When the loop tells you `only held work is left (<slugs>)` (the squad is parked, not done: do not mark
 it `done`), and when the loop asks you to write the debrief (at archive), read
