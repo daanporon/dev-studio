@@ -6533,6 +6533,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // Opened for a question: the folded line names that one, until a blocking item that was not there at the opening arrives.
   // An open card holds the item it shows (shownKey), whatever arrives before it; folding drops the hold.
   const openKey = useRef(null), shownKey = useRef(null);
+  const askShown = useRef({ key: null, at: 0 });   // which question the open card shows, and since when
   if (data && openKey.current === null) openKey.current = blockKey;
   const qNamed = typeof qAt === "string" && (!blockKey || blockKey === openKey.current) ? qItems.findIndex((x) => x.id === qAt) : -1;
   const dock = !qItems.length ? null : qOn && qOn.wt === shown.wt ? qOn.dock : "folded";
@@ -6628,6 +6629,11 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const qIdx = heldAt >= 0 ? heldAt : typeof qAt === "string" ? Math.max(qNamed, 0) : Math.min(qAt, qItems.length - 1);
   const qCur = qItems[qIdx] || null;
   shownKey.current = unfolded && qCur ? qCur.key : null;
+  // A choice is sent on one click, so the second click of a double click that opens the card would answer: choice clicks
+  // count only 600 ms after the card opened or showed another question.
+  const askNow = shownKey.current && shown.wt + "|" + shownKey.current;
+  if (askShown.current.key !== askNow) askShown.current = { key: askNow, at: Date.now() };
+  const justShown = () => Date.now() - askShown.current.at < 600;
   const pageQ = (i) => { shownKey.current = qItems[i].key; setDock(dock === "full" ? "full" : "open"); setQAt(i); };   // paging keeps the card open
   const foldQ = () => { setDock("folded"); setQAt(0); };
   const qRec = qCur && qCur.source !== "picker" ? qCur.suggestion : null;   // a picker's option 1 is only first, not recommended
@@ -6641,7 +6647,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   // A safety-check prompt is also the menu on the screen: answering the menu answers its question, which the loop
   // clears only later, so the card must not open again on it.
   const menuAsks = () => ((data && data.questions) || []).filter((q) => q.id && q.source === "picker" && q.picker_kind === "permission").map(askOf);
-  const pressMenu = async (keys, name) => { await press(keys, name, menuAsks()); foldQ(); };
+  const pressMenu = async (keys, name) => { if (justShown()) return; await press(keys, name, menuAsks()); foldQ(); };
   const pressOpt = (i) => pressMenu([String(i + 1)], String(i + 1));
   const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends);
   const left = CHAT_MAX - chatCount(chatWithQuote(qcard, text));
@@ -6818,7 +6824,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
           : html`<h3>${linkedQ(qCur.title, qCur.repo_slug)}</h3>${qCur.high_why && html`<div class="qline warn" data-ev="high-why"><b>Rated high risk:</b> ${linkedQ(qCur.high_why, qCur.repo_slug)}</div>`}${qCur.why_not_now && html`<div class="qline" data-ev="why-not-now"><b>Why not now:</b> ${linkedQ(qCur.why_not_now, qCur.repo_slug)}</div>`}${qCur.self_start_refused && html`<div class="qline" data-ev="self-start-refused"><b>Not started by itself:</b> ${linkedQ(qCur.self_start_refused, qCur.repo_slug)}</div>`}${qCur.doc && onPlan && html`<div><button type="button" class="btn sm" data-ev="open-doc" onClick=${() => onPlan(qCur.doc)}>${docLabel(qCur)}</button></div>`}
             ${qCur.shown ? html`<${ShownText} n=${qCur} />${qCur.picker_kind === "permission" && !qCur.answerable && html`<${PermWhy} n=${qCur} who=${qCur.asker || shown.label} cls="chat-qprompt" />`}` : qCur.question && qCur.question !== qCur.title && html`<${QMd} cls="chat-qprompt" text=${qCur.question} slug=${qCur.repo_slug} />`}
             ${qCur.answerable
-              ? html`<${QOptions} n=${qCur} rec=${qRec} onPick=${(l) => answerQ(qCur, l)} />
+              ? html`<${QOptions} n=${qCur} rec=${qRec} onPick=${(l) => justShown() || answerQ(qCur, l)} />
                 ${qRec && !qCur.choices.some((c) => c.label === qRec) && html`<div class="sugg"><b>Suggested:</b> ${qRec}${qCur.why ? html` — ${linkedQ(qCur.why, qCur.repo_slug)}` : ""}</div>`}
                 ${qCur.choices.length === 0 && html`<textarea key=${qCur.key} class="chat-qtext" ref=${qText} placeholder="Type your answer"></textarea><button type="button" class="btn pri" onClick=${() => { const v = qText.current && qText.current.value.trim(); if (v) answerQ(qCur, v); }}>Send</button>`}`
               : html`${qCur.picker_kind !== "permission" && html`<${QOptions} n=${qCur} termOnly=${true} />`}<button type="button" class="btn chat-qopt" onClick=${() => { setScreenOn(true); setDock("open"); }}>Open Screen to answer</button>`}`}</div>`}</div>`}
