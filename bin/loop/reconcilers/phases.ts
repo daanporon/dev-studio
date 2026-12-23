@@ -120,7 +120,8 @@ export function babysitPrompt(store: Store, p: { project: string; squad: string;
   const { project, squad, slug, pr } = p, bin = `${ROOT}/bin`;
   const journal = join(store.root, project, "journals", `${squad}-builder-${slug}.md`);
   const state = join(store.root, project, "squads", `${squad}.json`);
-  const ask = p.run ? `\`${bin}/role/orch.sh ask ${p.run} "<question>"\`` : `\`${bin}/role/orch.sh ask <squad-run> "<question>"\``;
+  // A squad off Orca has no Run: its topic names it.
+  const ask = `\`${bin}/role/orch.sh ask ${p.run || squad} "<question>"\``;
   const base = p.base ? `origin/${p.base}` : "origin/<the PR's base branch>";
   return [
     `You are the babysitter Builder of unit ${slug} in squad "${squad}" (project ${project}).`,

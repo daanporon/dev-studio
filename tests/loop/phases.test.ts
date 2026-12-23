@@ -105,4 +105,11 @@ describe("phases", () => {
     expect(babysitPrompt(s, p)).toContain("rebase onto its base on a conflict");
   });
 
+  test("the babysitter brief of a squad with no Run asks by the squad's topic", () => {
+    const { s } = fixture();
+    const brief = babysitPrompt(s, { project: "fx", squad: "demo", slug: U2, pr: 93, url: null, branch: BRANCH, base: "main", wt: WT, run: null });
+    expect(brief).toContain('orch.sh ask demo "<question>"');
+    expect(brief).not.toContain("<squad-run>");
+  });
+
 });

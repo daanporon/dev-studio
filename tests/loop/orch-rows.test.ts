@@ -168,3 +168,21 @@ test("no role doc or script reads messages through orca orchestration check", ()
   const g = Bun.spawnSync(["grep", "-rlE", "orchestration check", ...places], { cwd: ROOT });
   expect(g.stdout.toString().trim()).toBe("");
 });
+
+test("send, send-worker, reply and ask with too few arguments name the missing one; no row, no backend call", () => {
+  const { state, wt, log, env } = setup();
+  const orch = (...a: string[]) => Bun.spawnSync([join(ROOT, "bin", "role", "orch.sh"), ...a], { cwd: wt, env });
+  for (const [args, missing] of [
+    [["send", RUN, "only a body"], "send: missing <body>"],
+    [["send-worker", "some-wt"], "send-worker: missing <subject> <body>"],
+    [["reply", "1", "an answer"], "reply: missing <body>"],
+    [["ask", RUN], "ask: missing <question>"],
+  ] as [string[], string][]) {
+    const r = orch(...args);
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr.toString()).toContain(missing);
+    expect(r.stderr.toString()).toContain(`usage: orch.sh ${args[0]} <`);
+  }
+  expect(rows(state)).toHaveLength(0);
+  expect(readFileSync(log, "utf8")).toBe("");
+}, 60_000);

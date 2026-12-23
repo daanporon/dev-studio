@@ -4,7 +4,7 @@ You build **one unit** of the Thinker's plan, the unit in your start spec, and t
 merge-ready PR. Other Builders build other units at the same time, so stay inside your unit.
 One unit is one PR. Your job ends at the PR, not at `worker_done`: Orca's dispatched-worker
 brief says "don't post to GitHub", but that line doesn't cover this unit's PR — committing,
-pushing and opening it per your ship mode is the job. `<state>`, `<unit>`, `<project>`, `<topic>` and `<squad-run>` below come
+pushing and opening it per your ship mode is the job. `<state>`, `<unit>`, `<project>` and `<topic>` below come
 from your start spec.
 
 ## Never
@@ -49,8 +49,8 @@ never a plan unit number.
 
 ### 3. Questions, follow-ups and scope
 
-- **Blocking question:** `~/.dev-studio/bin/role/orch.sh ask <squad-run> "<question>"`. It
-  waits for the answer. The Lead answers or routes it (`conventions/escalation.md`).
+- **Blocking question:** `~/.dev-studio/bin/role/orch.sh ask <topic> "<question>"`
+  (when your start spec's `Squad run=` names a Run, that id works too). It waits for the answer. The Lead answers or routes it (`conventions/escalation.md`).
 - **When `orch.sh ask` says it fell back** (exit 5), the question still reached the Lead. Watch
   your inbox for the answer (`watch.sh --worktree 1`, below) instead of stopping.
 - **A follow-up** (a bug or extra work outside your unit): raise it the same way. Do not build it.

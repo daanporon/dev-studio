@@ -12,6 +12,8 @@ export OPEN_DB="$ROOT/tests/lib/open-db.ts"
 . "$ROOT/tests/lib/state-root.sh"  # temp DS_STATE_ROOT: no write to the live state (U253)
 TMP="$(mktemp -d)"
 LABEL="finishunit-$$"; SD="$DS_STATE_ROOT/$LABEL"
+# The squad as the state root knows it: journal.sh refuses a topic that is no squad there.
+mkdir -p "$SD/squads"; echo '{}' > "$SD/squads/regplan.json"
 state_root_on_exit 'rm -rf "$TMP" "$SD"'
 
 export STUB_DIR="$TMP" BACKEND="$TMP/backend" DS_GH="$TMP/gh" GH_JSON='[]' BACKEND_FAIL=0 BACKEND_ERR="" GH_FAIL=0 GH_HEALTH=''

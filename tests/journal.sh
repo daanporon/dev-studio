@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LBL="zzjn_$$"; JD="$DS_STATE_ROOT/$LBL/journals"
 state_root_on_exit 'rm -rf "$DS_STATE_ROOT/$LBL"'
 J="$ROOT/bin/role/journal.sh"
+mkdir -p "$DS_STATE_ROOT/$LBL/squads"; echo '{}' > "$DS_STATE_ROOT/$LBL/squads/mt.json"
 
 pass=0; fail=0
 eq(){ if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $1 — want [$3] got [$2]" >&2; fi; }
@@ -75,6 +76,28 @@ set +e; "$J" "$LBL" mt nope add maybe "x" "y" >/dev/null 2>&1; rc=$?; set -e
 eq "unknown kind exits 2" "$rc" "2"
 [ -e "$JD/mt-nope.md" ] && r=written || r=none
 eq "unknown kind writes nothing" "$r" "none"
+
+# A topic that is no squad (a unit slug): add is refused and names the squads, briefing only warns.
+set +e; out="$("$J" "$LBL" u8-some-unit builder-u8-some-unit add keep "x" "y" 2>&1)"; rc=$?; set -e
+eq "unit slug as topic exits 2" "$rc" "2"
+[ -e "$JD/u8-some-unit-builder-u8-some-unit.md" ] && r=written || r=none
+eq "unit slug as topic writes nothing" "$r" "none"
+has "it names the squads" "$out" "Squads: mt"
+set +e; out="$("$J" "$LBL" u8-some-unit builder-u8-some-unit briefing 2>&1)"; rc=$?; set -e
+eq "briefing on an unknown topic still runs" "$rc" "0"
+has "and warns" "$out" "journal: warning: 'u8-some-unit' is no squad of $LBL"
+has "and prints the briefing" "$out" "(journal empty: "
+"$J" "$LBL" studio studio add keep "s-keep" "w" >/dev/null
+has "the Studio still writes" "$("$J" "$LBL" studio studio briefing 2>&1)" "s-keep"
+# A squad that only has its loop.db row is a squad too.
+(cd "$ROOT" && bun -e '
+const { open } = await import("./bin/loop/core/store.ts");
+const s = open(process.env.DS_STATE_ROOT);
+s.db.query("INSERT INTO squads (project, topic, observed_at, updated_at) VALUES (?, ?, 0, 0)").run(process.argv[1], "rowonly");
+s.close();
+' "$LBL")
+"$J" "$LBL" rowonly lead add keep "r-keep" "w" >/dev/null
+has "a squad known from loop.db writes" "$(cat "$JD/rowonly-lead.md")" "r-keep"
 
 # Quotes and | round-trip.
 t='he said "ship it" | then '"'"'stop'"'"''
