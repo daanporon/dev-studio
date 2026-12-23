@@ -900,7 +900,29 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return ok;
   } },
   { name: "page", strict: true, kind: "page", open: async () => true },
-  { name: "squad", strict: true, kind: "page", open: (p) => click(p, ".row.squad") },
+  // The opened squad with a long plan name: on a phone the name is cut, and the row with its age, badge and menu ends inside Documents.
+  { name: "squad", strict: true, kind: "page", open: async (p, base) => {
+    await p.route("**/board.json*", async (route: any) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      for (const q of data.squads ?? []) q.plans = [{ name: "a-made-up-plan-with-a-very-long-name-that-does-not-fit-on-one-line-of-a-phone-screen.md", markdown: "# A plan", approved: true, mtime: 1 }];
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await reload(p);
+    if (!(await click(p, ".row.squad"))) return false;
+    if (base) return true;
+    await p.waitForTimeout(300);
+    const why = await p.evaluate(() => {
+      if (innerWidth > 600) return "";
+      const row = document.querySelector(".docbox .docs .plan:has(.plan-menu-btn)");
+      if (!row) return "no approved plan row in Documents";
+      const out = row.closest(".docbox")!.getBoundingClientRect(), edge = Math.min(out.right, innerWidth) + 1;
+      const wide = [row, ...[".pl", ".dage", ".plan-approved", ".plan-menu-btn"].map((s) => row.querySelector(s)!)].filter((e) => e.getBoundingClientRect().right > edge);
+      return wide.map((e) => e.getAttribute("class") + " ends at " + Math.round(e.getBoundingClientRect().right) + " px, Documents at " + Math.round(out.right)).join("; ");
+    });
+    if (why) console.log("  squad: " + why);
+    return !why;
+  } },
   // A squad with cards its Lead handles: the count on its row opens it, and "With its Lead" lists them inside the phone's width.
   { name: "squad-cards", strict: true, kind: "page", open: async (p, base) => {
     await p.route("**/board.json*", async (r: any) => {
