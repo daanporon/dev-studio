@@ -674,6 +674,90 @@ describe("10: all-done nudge (finish nudge, sweep-required U9)", () => {
     expect(events(s, "squad_all_done").length).toBe(1);
   });
 
+  test("an answered nudge is not repeated for the same units; a new finished unit pokes again", async () => {
+    const { s } = merged(), l = loop(s);
+    expect(eps(await l.tick(T))).toEqual([`poke ${EP}#1`]);
+    worker(s, LEAD, "idle", null, T + 60); // the Lead's turn after the poke ended here
+    for (const at of [T + 400, T + 1000, T + 4000]) expect(await l.tick(at)).toEqual([]);
+    worker(s, LEAD, "idle"); // the start of its idle spell unknown: the answer stands
+    expect(await l.tick(T + 8000)).toEqual([]);
+    worker(s, LEAD, "idle", null, T + 60);
+    s.db.run("UPDATE units SET status = 'done', pr = '8' WHERE slug = 'u2'");
+    pr(s, 8, { head: "feat-u2", state: "MERGED", verdict: "merged" });
+    expect(eps(await l.tick(T + 9000))).toEqual(["poke all-done:done|lc|u1#7,u2#8#1"]);
+  });
+
+  test("an answered squad that got more work and is all done again with the same units: poked again", async () => {
+    const { s } = merged(), l = loop(s);
+    await l.tick(T);
+    worker(s, LEAD, "idle", null, T + 60);
+    expect(await l.tick(T + 400)).toEqual([]);
+    s.db.run("UPDATE units SET status = 'pending', hold = 1 WHERE slug = 'u2'");
+    await l.tick(T + 500);
+    expect(sq(s).all_done_at ?? null).toBeNull();
+    s.db.run("UPDATE units SET status = 'cancelled', hold = 0 WHERE slug = 'u2'");
+    expect(eps(await l.tick(T + 1000))).toEqual([`poke ${EP}#2`]);
+  });
+
+  test("a turn before the poke was typed is no answer: a poke still waiting, or typed after that turn, goes again", async () => {
+    const { s } = merged(), l = loop(s);
+    await l.tick(T);
+    const claim = { project: "fx", subject: `${LEAD}|wake:all-done`, kind: "action:poke" };
+    worker(s, LEAD, "idle", null, T + 60);
+    s.upsert("episodes", claim, { state: "failed", ended_at: T + 30 });
+    expect(eps(await l.tick(T + 400))).toEqual([`poke ${EP}#2`]);
+    worker(s, LEAD, "idle", null, T + 410); // a turn on something else, over just before the poke was typed
+    s.upsert("episodes", claim, { state: "done", ended_at: T + 420 });
+    expect(eps(await l.tick(T + 900))).toEqual([`poke ${EP}#3`]);
+  });
+
+  const helper = (s: Store, role: string, set: Row) => s.db.run(
+    "INSERT INTO members (project, squad, role, suffix, wt, want, want_result, status, gen, observed_at, updated_at) VALUES ('fx', 'lc', ?, 'x', ?, ?, ?, ?, ?, ?, ?)",
+    [role, set.wt ?? null, set.want ?? null, set.want_result ?? null, set.status ?? null, set.gen ?? null, T, T] as never[]);
+  const HELPER = "wt-r1::/ws/ds-researcher-x-lc";
+
+  test("a requested Researcher holds the nudge; a refused request does not", async () => {
+    const { s } = merged(), l = loop(s);
+    helper(s, "researcher", { want: "running" });
+    expect(eps(await l.tick(T))).toEqual([]);
+    expect(sq(s).all_done_at).toBe(T);
+    s.db.run("UPDATE members SET want_result = 'rejected: no such role' WHERE role = 'researcher'");
+    expect(eps(await l.tick(T + 5))).toEqual([`poke ${EP}#1`]);
+  });
+
+  test("a live Researcher holds the nudge until it finished; an older generation's finish does not count", async () => {
+    const { s } = merged(), l = loop(s);
+    helper(s, "researcher", { want: "running", wt: HELPER, gen: "g2" });
+    worker(s, HELPER, "idle");
+    const fin = (gen: string) => s.db.run("INSERT INTO finishes (key, project, squad, member, unit, gen, outcome, body, at) VALUES (?, 'fx', 'lc', 'fx/lc/researcher-x', NULL, ?, 'ok', 'report', ?)", [`f-${gen}`, gen, T]);
+    fin("g1");
+    expect(eps(await l.tick(T))).toEqual([]);
+    fin("g2"); // kept after its finish: it holds nothing
+    expect(eps(await l.tick(T + 5))).toEqual([`poke ${EP}#1`]);
+  });
+
+  test("a Researcher whose restart was given up holds nothing", async () => {
+    const { s } = merged(), l = loop(s);
+    helper(s, "researcher", { want: "running", wt: HELPER, gen: "g2" });
+    expect(eps(await l.tick(T))).toEqual([]);
+    s.db.run("UPDATE members SET want_result = 'failed: no worktree' WHERE wt = ?", [HELPER]);
+    expect(eps(await l.tick(T + 5))).toEqual([`poke ${EP}#1`]);
+  });
+
+  test("a Researcher whose Orca dispatch completed holds nothing", async () => {
+    const { s } = merged(), l = loop(s);
+    helper(s, "researcher", { want: "running", wt: HELPER });
+    worker(s, HELPER, "idle");
+    s.upsert("observed_workers", { project: "fx", wt: HELPER }, { dispatch: "completed" });
+    expect(eps(await l.tick(T))).toEqual([`poke ${EP}#1`]);
+  });
+
+  test("a requested Tester holds the nudge", async () => {
+    const { s } = merged(), l = loop(s);
+    helper(s, "tester", { want: "running" });
+    expect(eps(await l.tick(T))).toEqual([]);
+  });
+
   test("register-plan of a new plan on a done squad: running again, all_done_at cleared, the new unit queued", async () => {
     const { s, root } = merged(), l = loop(s);
     await l.tick(T);
