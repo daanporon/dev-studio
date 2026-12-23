@@ -802,7 +802,7 @@ export class LoopActuator implements Actuator {
     store.event("plugin_error", { project, squad, payload: { plugin: "actuator", error } });
   }
 
-  // Every text the loop types into a member goes through this driver's poke, so this is where it is noted (typed.ts).
+  // A message the loop pokes into a member goes through here, whichever fulfiller sends it, so it is noted here (typed.ts).
   driver(seat: Seat, agent: string | null): Driver {
     const d = (seat.contract ? contractDriver : driverModule(agent)).make(seat), poke = d.poke;
     d.poke = async (m, text) => {

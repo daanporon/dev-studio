@@ -1,6 +1,6 @@
-// typed.ts — when the loop last typed text into a member (Bun): one `episodes` row per member (subject its
+// typed.ts — when the loop last typed a message into a member (Bun): one `episodes` row per member (subject its
 // worktree, kind `typed`, observed_at the time), written by the actuator's driver() after every poke that was
-// not refused. Only the quiet poke reads it (reconcilers/liveness.ts), so an agent that was just spoken to is not
+// not refused and by fulfil/keys.ts for a line submitted from the board. Only the quiet poke reads it (reconcilers/liveness.ts), so an agent that was just spoken to is not
 // asked if it is stuck. It is no `deliveries` row on purpose: poke.ts verify() types an unverified delivery again,
 // and the hung clock (quietSince) counts deliveries, so a hung agent that keeps being poked would never restart.
 import type { Store } from "../core/store.ts";
