@@ -1471,6 +1471,33 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
     return !r;
   } },
 
+  // The Studio chat's title on a phone: Ask, ⋯ and ✕ all on screen, and Ask folds away while the keyboard is up. Phones only.
+  { name: "studio-chat-ask", strict: true, open: async (p, base) => {
+    if (base) return true;   // the base board has no Ask on the Studio
+    await p.route("**/board.json*", async (route) => {
+      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+      if (!data) return;
+      data.studio = [{ label: data.project || "fixture", wt: "wt-studio", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null }];
+      await route.fulfill({ response: res!, json: data }).catch(() => {});
+    });
+    await p.route("**/api/chat?*", (r: any) => r.fulfill({ json: { agent: "claude", source: "transcript", working: false, updated_at: 1, turns: [{ role: "assistant", text: "hi", at: 1 }], sends: [], crew: [] } }));
+    await reload(p);
+    if (!(await click(p, "button.studio-bot")) || !(await click(p, "button.studio-chat"))) { console.log("  studio-chat-ask: no Studio robot or Open chat"); return false; }
+    await p.waitForTimeout(800);
+    const bad = () => p.evaluate(() => {
+      const vw = document.documentElement.clientWidth;
+      return [".chat-askbtn", ".studio-menu", ".mhd .mclose"].filter((s) => { const e = document.querySelector(".chat " + s), b = e?.getBoundingClientRect(); return !b || !b.width || b.left < 0 || b.right > vw + 0.5; });
+    });
+    const up = await bad();
+    if (up.length) { console.log("  studio-chat-ask: not on screen: " + up.join(", ")); return false; }
+    const vp = p.viewportSize()!;
+    await p.locator(".chat-in").focus(); await p.setViewportSize({ width: vp.width, height: vp.height - 300 }); await p.waitForTimeout(700);
+    const down = await bad();
+    await p.setViewportSize(vp); await p.waitForTimeout(400);
+    if (down.join() !== ".chat-askbtn") { console.log("  studio-chat-ask: with the keyboard up, hidden or off screen: " + (down.join(", ") || "nothing")); return false; }
+    return true;
+  } },
+
   // studio-robot-corner: the Studio's robot in the corner, resting, with its ask bubble open and with a new answer open:
   // each stays inside the screen, the robot is a touch-size target and an answer's link to Questions is in view.
   ...(["resting", "bubble", "answer"] as const).map((kind) => ({ name: `studio-robot-${kind}`, strict: false, open: async (p: any, base: boolean) => {
@@ -1636,10 +1663,10 @@ const shoot = async (size: any, v: View, base: boolean, before?: (p: any) => Pro
 // A phone page with the keyboard up, where the keyboard shrinks it.
 const SHORT = [[375, 367], [390, 364], [390, 328]];
 // The long name and its menu are also measured at 390 px (the middle phone width).
-const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-idle", "chat-bot-long", "chat-bot-keyboard", "chat-bot-gone", "chat-bot-gave-up", "studio-chat-menu"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! })),
+const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-idle", "chat-bot-long", "chat-bot-keyboard", "chat-bot-gone", "chat-bot-gave-up", "studio-chat-menu", "studio-chat-ask"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! })),
   ...SHORT.map(([w, h]) => ({ size: { w, h, phone: true }, v: VIEWS.find((v) => v.name === "studio-bubble-short")! }))];
 for (const { size, v } of RUNS) {
-  if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu") && !size.phone) continue;   // the desktop chat has tabs, no member menu
+  if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu" || v.name === "studio-chat-ask") && !size.phone) continue;   // the desktop chat has tabs, no member menu
   if (v.name === "chat-panel" && size.phone) continue;   // the side panel is part of the full-screen squad view
   if (v.name === "studio-bubble-short" && !SHORT.some(([w, h]) => w === size.w && h === size.h)) continue;
   const key = `${size.w}/${v.name}${v.name === "studio-bubble-short" ? "-" + size.h : ""}`;

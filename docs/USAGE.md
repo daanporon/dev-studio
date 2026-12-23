@@ -1556,11 +1556,12 @@ squad dialog in front of the chat (on a host-wide board for the shown squad's pr
 back the chat. A list taller than the screen scrolls, with **+ Start squad** kept in view at its bottom, and
 opens on the shown squad. Escape or a click elsewhere closes the list, not the panel.
 
-**Ask from the Chat panel.** For a squad (not the Studio) the title has an **Ask** button right after the squad
-name, on every tab, in full screen and on a phone (the boxed chat on a computer has none). It opens the Questions page
-for that squad in front of the chat, with the ask box on top set to the member you were chatting with; on the
-Overview tab it is set to the Thinker, or to the Lead when the squad has no Thinker. A
-badge on the button counts the squad's answers you have not seen. Escape returns to the chat.
+**Ask from the Chat panel.** For a squad and for the Studio the title has an **Ask** button right after the name, in full
+screen and on a phone (the boxed chat on a computer has none), and not in the terminal. It opens the Questions page in
+front of the chat, with the ask box on top. For a squad the box is set to the member you were chatting with; on the
+Overview tab it is set to the Thinker, or to the Lead when the squad has no Thinker. For the Studio it is set to the
+Studio. A badge on the button counts the answers you have not seen, from that squad or the Studio. Escape returns to
+the chat.
 
 **The shown role's controls from the Chat panel.** On a phone, and in any chat that is not the full-screen view with its
 side panel, the title has a **⋯** button before ✕. It opens the menu of the member you are chatting with, with that
