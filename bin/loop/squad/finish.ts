@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { now, type Row, type Store } from "../core/store.ts";
 import { redact } from "../core/redact.ts";
-import { roleName, sendMessage, splitRole } from "../messages/messages.ts";
+import { leadAndThinkers, roleName, sendMessage, splitRole } from "../messages/messages.ts";
 
 export const OUTCOMES = ["ok", "failed", "no-pr", "verdict"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
@@ -51,11 +51,9 @@ export const replacedError = (f: Pick<Finish, "member" | "gen">): string =>
 function tellVerdict(s: Store, f: Finish, key: string, at: number): void {
   const { project, squad, role, suffix } = f.member;
   if (s.get("squads", { project, topic: squad })?.run_id) return;
-  const thinkers = s.db.query(`SELECT DISTINCT COALESCE(suffix, '') AS suffix FROM members WHERE project = ? AND squad = ? AND role = 'thinker'
-    AND COALESCE(want, '') != 'gone' AND COALESCE(status, '') != 'gone'`).all(project, squad) as { suffix: string }[];
   const from = { project, squad, role, suffix, member: f.wt ?? null };
   const subject = `verdict from ${roleName(role, suffix)}${f.unit ? ` on ${f.unit}` : ""}`;
-  for (const to of [{ role: "lead", suffix: "" }, ...thinkers.map((t) => ({ role: "thinker", suffix: t.suffix }))])
+  for (const to of leadAndThinkers(s, project, squad))
     sendMessage(s, { to: { project, squad, ...to }, from, subject, body: f.body, key: `verdict:${key}:${roleName(to.role, to.suffix)}` }, at);
 }
 
