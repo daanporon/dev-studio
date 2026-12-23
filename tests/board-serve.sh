@@ -1050,14 +1050,14 @@ ovr_line=$(grep -F '<span class="ovr">' "$ROOT/web/board.html")
 menu_fn=$(sed -n '/^function MemberActions(/,/^}/p' "$ROOT/web/board.html")
 eq "web board: crew row renders one actions-menu trigger" "$(grep -cF '<span class="ovr">' "$ROOT/web/board.html")$(printf '%s' "$ovr_line" | grep -cF '<${MemberActions} s=${s} m=${m}')$(printf '%s' "$menu_fn" | grep -cF 'aria-haspopup="menu"')" "111"
 eq "web board: the actions menu has its ARIA" "$(printf '%s' "$menu_fn" | grep -cF 'aria-expanded=${open ? "true" : "false"} aria-label=${"Actions for " + m.label}')$(printf '%s' "$menu_fn" | grep -cF 'role="menu"')" "11"
-eq "web board: crew row has no action buttons of its own" "$(printf '%s' "$ovr_line" | grep -cE 'RestartMember|PauseControls|PinForm|clear: true|class="btn')" "0"
+eq "web board: crew row has no menu actions of its own as buttons" "$(printf '%s' "$ovr_line" | grep -cE 'RestartMember|PauseControls|PinForm|clear: true|class="btn')" "0"
 eq "web board: pin, auto, Restart, Pause/Resume and Wait live in the menu" "$(for s in '<${PinForm} s=${s} m=${m}' '{ clear: true }' '<${RestartMember} s=${s} m=${m}' '<${PauseControls} target=${{ scope: "member"' 'wait=${onWait}'; do printf '%s' "$menu_fn" | grep -cF "$s"; done | tr -d '\n')" "11111"
 eq "web board: the override badge stays in the row" "$(printf '%s' "$ovr_line" | grep -cF '<${CrewPin} m=${m} />')$(sed -n '/^function CrewPin(/,/^}/p' "$ROOT/web/board.html" | grep -cF 'class="badge pin"')" "11"
 eq "web board: the menu closes on a choice, outside click, Escape and focus leaving" "$(printf '%s' "$menu_fn" | grep -cE 'e.target.closest\("button,a"\)) close|addEventListener\("pointerdown", away\)|e.key === "Escape"\) close|onBlur=.*e.relatedTarget && !wrap.current.contains\(e.relatedTarget\)\) close')" "4"
 eq "web board: a closed menu is hidden, and a row with no actions gets no menu" "$(grep -cF '.amenu[hidden]{display:none}' "$ROOT/web/board.html")$(printf '%s' "$menu_fn" | grep -cF 'if (!m.override && !m.wt && !pausable && !links.length) return null')" "11"
-eq "web board: the wide action column is only for a crew with a pinned member" "$(grep -cF '"box crew" + (s.members.some((m) => m.override) ? " pinned" : "")' "$ROOT/web/board.html")$(grep -cF '.crew.pinned .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px minmax(0,220px)}' "$ROOT/web/board.html")" "11"
+eq "web board: the wide action column is only for a crew with a pinned member" "$(grep -cF '"box crew" + (s.members.some((m) => m.override) ? " pinned" : "")' "$ROOT/web/board.html")$(grep -cF '.crew.pinned .m{grid-template-columns:22px minmax(0,1.2fr) 64px 72px 80px minmax(0,1.6fr) minmax(0,1fr) 72px minmax(72px,220px)}' "$ROOT/web/board.html")" "11"
 eq "web board: crew plan badge is its own chip, not the .plan link style" "$(grep -cF 'class="badge plan"' "$ROOT/web/board.html")$(grep -cF 'class="badge acct-plan"' "$ROOT/web/board.html")" "01"
-eq "web board: crew action column fits the ⋯ button" "$(grep -cF 'minmax(0,380px)' "$ROOT/web/board.html")$(grep -cF 'minmax(0,1fr) 72px 32px}' "$ROOT/web/board.html")" "01"
+eq "web board: crew action column fits the chat and ⋯ buttons" "$(grep -cF 'minmax(0,380px)' "$ROOT/web/board.html")$(grep -cF 'minmax(0,1fr) 72px 72px}' "$ROOT/web/board.html")" "01"
 
 # A project alert: first in the Needs-you list, on no squad, and dismissed by answering it (a
 # `dismiss` request: the loop runs alerts.sh resolve on <state root>/<label>/alerts.json).

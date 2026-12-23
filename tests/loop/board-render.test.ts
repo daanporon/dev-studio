@@ -465,7 +465,7 @@ test("the unit window: title, status line, only filled rows, Builder model, Plan
     await click(doc.querySelector(".ud-show"));
     expect(text(".link-chip")).toContain("1");
     const row = doc.querySelector(".link-chip")?.closest(".m") as any;
-    await click(row.querySelector(".acts-btn"));
+    await click(row.querySelector(".acts-btn:not(.member-chat)"));
     const items = [...row.querySelectorAll(".mlink-item")];
     expect(items.map((x: any) => x.textContent)).toEqual(["open stack"]);
     expect((items[0] as any).getAttribute("href")).toBe("http://localhost:3000/");
