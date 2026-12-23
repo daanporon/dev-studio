@@ -22,6 +22,7 @@
 import { basename, dirname } from "node:path";
 import { limit, limitInt } from "../settings/limits.ts";
 import { openReadOnly, type Row, type Store } from "../core/store.ts";
+import { replacedAsPending } from "./replaced-runs.ts";
 
 // The project's expected checks, as the GitHub observer reads them: unset (or `-`) is none.
 export function expectedChecks(store: Store, project: string): string[] {
@@ -95,7 +96,8 @@ export function checksOf(r: Row, expected: string[] = []): Check[] {
   // A head keeps every run of a check (a retarget may cancel the older): only the newest
   // non-skipped run of an expected check is judged, as the observer judges them.
   const runs = ctx.filter((c) => { const x = c as Row; return x.__typename === "CheckRun" && x.databaseId != null && expected.includes(String(x.name ?? "")) && !["SKIPPED", "NEUTRAL"].includes(String(x.conclusion ?? "")); });
-  ctx = ctx.filter((c) => !runs.some((r) => (r as Row).name === (c as Row)?.name && Number((r as Row).databaseId) > Number((c as Row)?.databaseId ?? 0)));
+  // A check a newer unfinished run of its workflow replaces is pending, as the observer reads it.
+  ctx = replacedAsPending(ctx.filter((c) => !runs.some((r) => (r as Row).name === (c as Row)?.name && Number((r as Row).databaseId) > Number((c as Row)?.databaseId ?? 0))), ctx);
   // Judged as the observer judges them: the required checks plus the expected ones, when any
   // check is required; otherwise all of them.
   const anyRequired = ctx.some((c) => (c as Row).isRequired === true);

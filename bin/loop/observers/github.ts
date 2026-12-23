@@ -62,6 +62,7 @@ import { feedbackRepo } from "../feedback/post.ts";
 import { budgetBackAt, budgetOf, budgetShare, hasBudget, isRateLimit, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
 import { parseExtRef } from "../squad/ext-ref.ts";
 import { runningHold } from "../squad/running-hold.ts";
+import { replacedAsPending } from "../squad/replaced-runs.ts";
 
 export type GhResult = { code: number; stdout: string; stderr: string };
 export type Gh = (query: string) => Promise<GhResult>;
@@ -262,11 +263,12 @@ function expectedMissing(ctx: any[], expected: string[]): string[] {
 // A head keeps every run of a check (a rerun or a retarget adds one, and a workflow's concurrency group
 // cancels the older), so per check name only the newest run that did not skip is judged, and a CANCELLED
 // run with any newer run of its name (a skipped one too) is superseded and not judged at all (U3).
-// GitHub matches a required check by its name alone, so the name is the key here too.
+// GitHub matches a required check by its name alone, so the name is the key here too. What is left of an older
+// run while a newer run of its workflow is unfinished reads as pending (squad/replaced-runs.ts).
 function latestRuns(ctx: any[]): any[] {
   const runs = ctx.filter((c) => c?.__typename === "CheckRun" && c.databaseId != null);
   const newer = (c: any, which: (r: any) => boolean) => runs.some((r) => r.name === c?.name && r.databaseId > (c?.databaseId ?? 0) && which(r));
-  return ctx.filter((c) => !newer(c, notSkipped) && !(isCancelled(c) && newer(c, () => true)));
+  return replacedAsPending(ctx.filter((c) => !newer(c, notSkipped) && !(isCancelled(c) && newer(c, () => true))), ctx);
 }
 const isCancelled = (c: any) => c?.__typename === "CheckRun" && c.status === "COMPLETED" && c.conclusion === "CANCELLED";
 // The contexts the base branch requires: rulesets plus classic protection's refUpdateRule.
@@ -407,11 +409,12 @@ const threadsSel = (first: number, node = THREAD_NODE) => `reviewThreads(first: 
 // A unit's PR: what pr_health asks, isRequired bound to the PR's own number; and who opened it (U1: their own
 // approval never counts), and its head commit's parents and signature (U1: a release carries across the loop's base
 // update only to GitHub's merge of the base into the approved head, squad/approval.ts baseMergeOn). feedback-fixes-plan U2:
-// each check run names its workflow run, so a run on the branch the checks list is not read as one started by hand.
+// each check run names its workflow run, so a run on the branch the checks list is not read as one started by hand;
+// the run's workflow and its suite's status tell a check a newer run is replacing (squad/replaced-runs.ts).
 const full = (n: number) => `${LIGHT} author { login } files(first: 100) { nodes { path } } headRefOid mergeable mergeStateStatus autoMergeRequest { enabledAt } ${threadsSel(100)} `
   + `baseRef { rules(first: 50) { nodes { type parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } refUpdateRule { requiredStatusCheckContexts } } `
   + `commits(last: 1) { nodes { commit { oid parents(first: 2) { nodes { oid } } signature { wasSignedByGitHub } statusCheckRollup { contexts(first: 100) { nodes { __typename `
-  + `... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber: ${n}) checkSuite { workflowRun { databaseId } } } `
+  + `... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber: ${n}) checkSuite { status workflowRun { databaseId workflow { databaseId } } } } `
   + `... on StatusContext { context state createdAt isRequired(pullRequestNumber: ${n}) } } } } } } }`;
 const q = (s: string) => JSON.stringify(s);
 // A feedback issue this host filed (ds-feedback-github-issues U5): how it ended and the PR that closed it.
