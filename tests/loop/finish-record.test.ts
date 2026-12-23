@@ -162,6 +162,15 @@ describe("ds finish", () => {
     expect(orca.out).not.toContain("worker_done");
   });
 
+  test("a worker on a side host is told the verdict is its whole report, in an Orca squad too", () => {
+    const root = temp("zzfin-cli-");
+    const s = store(root);
+    s.upsert("members", { id: 1 }, { project: "zzfin", squad: "sq", role: "tester", suffix: "", host: "zzside", status: "running", observed_at: 1, updated_at: 1 });
+    s.close();
+    const r = sh([DS, "finish", "-", "--outcome", "verdict", "--body", "pass", "--as", "sq/tester", "--project", "zzfin"], { env: env(root) });
+    expect(r.out).toContain("you are on a side host: no worker_done");
+  });
+
   test("DS_MEMBER names the finisher and '-' records no unit", () => {
     const root = temp("zzfin-cli-");
     const a = sh([DS, "finish", "-", "--outcome", "verdict", "--body", "report: docs/r.md"], { env: env(root, { DS_MEMBER: "zzfin/sq/researcher" }) });
