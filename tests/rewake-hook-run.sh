@@ -2,6 +2,7 @@
 # rewake-hook-run.sh — the Run half of rewake-hook.sh (split by U17c): the hook is off while the loop holds the
 # squad's Run (a coordinators row). It goes with the Run code in U18 (docs/backends/tests-to-delete.txt).
 set -euo pipefail
+unset DS_STATE_ROOT   # a role terminal carries the live state root; this test builds its own world
 # shellcheck source=tests/lib/hook-tree.sh
 . "$(dirname "$0")/lib/hook-tree.sh"
 
