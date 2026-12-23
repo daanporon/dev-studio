@@ -224,6 +224,9 @@ operator).
   finding rules sets the options (`conventions/project-rules.md`; a "separate fix PR now" is a unit added
   now, not held). By default, only after "file it" record a held follow-up:
   `bin/role/squad-state.sh <state> add-unit --hold <slug>`. It stays off `ready-units`.
+- **Holds and unit text:** `set-unit-hold <slug> on --why "<text>"` on a unit already held replaces its reason
+  (a plan or follow-up hold stays one). A unit that exists takes a link with `set-unit-link <slug> <url>` and a
+  description with `set-unit-about <slug> "<text>"`.
 - **PR still open:** the change belongs in that PR. Give it to the **same** Builder
   (`send-worker <builder_wt>` to poke it; restart it only if it is wedged). A new Builder would open a
   competing PR.

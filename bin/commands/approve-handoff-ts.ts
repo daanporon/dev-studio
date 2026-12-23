@@ -66,6 +66,13 @@ export async function run(argv: string[]): Promise<number> {
       writeOut(sf.out); writeErr(sf.err);
       if (sf.rc !== 0) return sf.rc;
     }
+    // A board answer closes the question without ending waiting-on-you: with nothing left open, the squad runs.
+    const now = readJson(STATE);
+    if (now?.status === "waiting-on-you" && !(now.waiting_on_you ?? []).length) {
+      const ss = await runCmd([SS, STATE, "set-status", "running"]);
+      writeOut(ss.out); writeErr(ss.err);
+      if (ss.rc !== 0) return ss.rc;
+    }
     const word = self ? `Started by itself (register-plan dry-run passed: ${nUnits} units). Ready to build.\nThis small plan started by itself for squad ${topic} on ${date}, on the operator's pick ${pick}; they were not asked to approve it and can stop it from the board. It is in approved_plans`
       : `Approved (${cleared}, register-plan dry-run passed: ${nUnits} units). Ready to build.\nThe operator approved this plan for squad ${topic} on ${date} (it is in approved_plans)`;
     const body = `report-path=${PLAN}\n${word}. It widens the squad's framing: build it.`;
