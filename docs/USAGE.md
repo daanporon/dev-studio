@@ -1432,7 +1432,7 @@ answered within `thinker_rule_min`). A PR with nothing left for you raises no th
 the unit's window shows **Settled by the Thinker (n)** under the PR line, folded, one line per thread with its
 link and why, and **Rejected by the Thinker (n)** for the threads sent back to the Builder.
 
-**Chat with a member from the board.** A squad row's chat button (a speech bubble, next to its ⋯; it opens the squad's Thinker, the Lead when no Thinker runs), a crew member's **⋯ → chat** and a question card's
+**Chat with a member from the board.** A squad row's chat button (a speech bubble, next to its ⋯; it opens the squad's Thinker, the Lead when no Thinker runs), the chat button on a crew member's row (left of its ⋯; one click, ready to type) and a question card's
 **Chat with <asker>** open a Chat panel: that member's recent turns as the loop last read
 them (the newest 20, secrets redacted, tool calls as one muted line; the brief the member started with is one line,
 **Started with a brief**, never shown as something you said, and each loop message, reminder or finished background
@@ -1565,7 +1565,7 @@ the chat.
 
 **The shown role's controls from the Chat panel.** On a phone, and in any chat that is not the full-screen view with its
 side panel, the title has a **⋯** button before ✕. It opens the menu of the member you are chatting with, with that
-member's Crew-row actions except **chat**, **Inbox**, **Events** and **Wait for dependencies**: Restart, Reload, Move to
+member's Crew-row ⋯ actions except **Inbox**, **Events** and **Wait for dependencies**: Restart, Reload, Move to
 main, pause and pin among them. It is not shown on the Team tab, in the terminal or for the Studio.
 
 **Full-screen chat.** On a computer, the full-screen button next to ✕ (four corners) makes the Chat panel fill the board's

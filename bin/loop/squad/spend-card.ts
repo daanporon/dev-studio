@@ -13,7 +13,7 @@
 //   card    the operator's card is up (`raised`: the spend when it went up)
 //   held    answered: the Builder goes on (`raised`: the spend at the answer, `from` too after a spend pause)
 //   paused  the Builder is paused for spend (`raised` as it was; `operator`: the pause the operator decided)
-import { sendMessage } from "../messages/messages.ts";
+import { leadAndThinkers, sendMessage } from "../messages/messages.ts";
 import { intents, pause, paused, resume, type PauseTarget } from "../pause/pause.ts";
 import type { Row, Store } from "../core/store.ts";
 
@@ -85,12 +85,7 @@ export function pauseForSpend(store: Store, a: { project: string; squad: string;
   const { project, squad, slug, suffix } = a, who = suffix ? `builder-${suffix}` : "builder";
   store.tx(() => {
     pause(store, builderTarget(project, squad, suffix), { source: "manual", by: "runaway" }, now);
-    const thinkers = store.db.query(`SELECT DISTINCT COALESCE(m.suffix, '') AS suffix FROM members m WHERE m.project = ? AND m.squad = ? AND m.role = 'thinker'
-      AND COALESCE(m.want, '') != 'gone' AND COALESCE(m.status, '') != 'gone'
-      AND m.id = (SELECT MAX(id) FROM members l WHERE l.project = m.project AND l.squad = m.squad AND l.role = m.role AND COALESCE(l.suffix, '') = COALESCE(m.suffix, ''))`)
-      .all(project, squad) as { suffix: string }[];
-    const to = [{ role: "lead", suffix: "" }, ...thinkers.map((t) => ({ role: "thinker", suffix: t.suffix }))];
-    for (const t of to) sendMessage(store, { to: { project, squad, ...t }, from: { project, squad, role: "loop", suffix: "", member: null },
+    for (const t of leadAndThinkers(store, project, squad)) sendMessage(store, { to: { project, squad, ...t }, from: { project, squad, role: "loop", suffix: "", member: null },
       subject: `Builder paused for spend: ${slug}`,
       body: `The loop paused ${who} (unit ${slug}): ${a.reason}. Do not restart or replace it; ${resumedBy(t.role, slug, a.operator === true)}.`,
       key: `unit-stop:${squad}/${slug}:${a.raised}${t.role === "lead" ? "" : `:thinker:${t.suffix}`}` }, now);
