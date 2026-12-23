@@ -56,7 +56,7 @@ for (const [name, viewport] of [["desktop", { width: 1280, height: 800 }], ["pho
     await r.fulfill({ response: res, json: j });
   });
   await load(p, url!);
-  if (!((await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) && (await click(p, ".chat-dock.folded .chat-dline", undefined)))) { console.error(`${name}: the chat did not open`); process.exit(1); }
+  if (!((await click(p, ".qrow, .qnote")) && (await click(p, ".modal .chat-btn")) && (await click(p, ".chat-dock.folded .chat-dline")))) { console.error(`${name}: the chat did not open`); process.exit(1); }
   // Fold it again: the double click below is what opens it.
   await click(p, ".chat-dfold");
   const line = await p.locator(".chat-dline").boundingBox();
