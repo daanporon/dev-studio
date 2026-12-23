@@ -51,6 +51,10 @@ Request a Reviewer only for an **extra** independent pass on a high-risk or comp
 read-only and hands findings back to the owning Builder; it does not check out or ship
 (`roles/reviewer.md`).
 
+The loop closes a Reviewer that sent its report once it has had no mail or operator chat for
+`reviewer_idle_h` hours (default 12, `0` = off), and one that recorded `ds finish` once its agent stops.
+A follow-up after that needs a new Reviewer. One that never sent a report stays: look at it yourself.
+
 ## Tester
 
 A testing squad's Tester is started for you. In a **feature** squad it is on-demand: request one when the

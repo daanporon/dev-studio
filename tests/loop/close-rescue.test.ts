@@ -18,6 +18,7 @@ import { rescuePages } from "../../bin/loop/io/rescue.ts";
 import { oursLine, wtProbe } from "../../bin/loop/io/wt-probe.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
+import { reconcile } from "../../bin/loop/reconcilers/members.ts";
 
 const T = 1_800_000_000;
 const ENV = ["DS_CLOSE_ROLE", "BACKEND", "FAKE_LOG", "DS_CLAUDE_TMP_ROOT", "DS_TIDY_WAIT_MS", "DS_RESCUE_FOLDER_MB", "DS_RESCUE_SCRATCH_MB"];
@@ -256,6 +257,19 @@ describe("scratch files copied whole stop keeping a closed worktree (orca-worktr
     expect(r.rmArgs()).toEqual([]);
     expect(r.leftovers()[0]).toMatchObject({ reason: "kept: 0 uncommitted, 1 unpushed", unpushed: 1 });
     for (const [rel, body] of Object.entries(DRILL)) expect(copied(r.dest, rel)).toBe(body);
+  });
+
+  test("a Reviewer closed for being quiet with a dirty worktree leaves it as a leftover", async () => {
+    const r = rig({ tracked: true, files: DRILL });
+    writeFileSync(join(r.wt, "README.md"), "changed\n");
+    r.s.db.run("UPDATE members SET role = 'reviewer', want = 'running', want_result = 'done', since = ? WHERE wt = 'wtb'", [new Date((T - 100) * 1000).toISOString()]);
+    r.s.db.run(`INSERT INTO messages (key, project, squad, to_role, to_suffix, from_project, from_squad, from_role, from_suffix, subject, body, needs_reply, sent_at)
+      VALUES ('rev-report', 'fx', 't1', 'lead', '', 'fx', 't1', 'reviewer', 'u1', 's', 'b', 0, ?)`, [T]);
+    await reconcile({ store: r.s, project: "fx", tick: 1, now: T + 13 * 3600, fired: [], poked: new Set() }, r.orca);
+    expect(r.member().want).toBe("gone");
+    await r.close();
+    expect(r.rmArgs()).toEqual([]);
+    expect(r.leftovers()[0]).toMatchObject({ reason: "kept: 1 uncommitted, 0 unpushed", files: ["README.md"] });
   });
 
   test("(c) the same plus a modified tracked file: kept, only that file named", async () => {

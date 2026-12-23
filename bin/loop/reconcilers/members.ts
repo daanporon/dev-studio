@@ -41,6 +41,8 @@ import type { Row, Store } from "../core/store.ts";
 import { noteRunWorkers } from "../squad/run-reads.ts";
 import { limitInt } from "../settings/limits.ts";
 import { heldTester } from "../squad/held-tester.ts";
+import { ANSWERED_BY, UNREAD } from "../messages/messages.ts";
+import { replyAt, type Turn } from "../chat/turns.ts";
 
 export type Worker = { wt: string; live: boolean; dispatch: string | null; handle: string | null; task: string | null; status: string | null; reported?: boolean };
 // busy: the agent-handles 4th column (`busy` mid-turn, `idle` at its prompt); null when the backend
@@ -258,25 +260,67 @@ function contractTesters(ctx: TickCtx): void {
   }
 }
 
-// researcher-retire U1: a finished Researcher is retired, on Orca and off it, in every squad type. One the
-// operator wants running whose one-shot ended (view stopped: a completed dispatch, or off Orca a finish row of its
-// generation) and whose agent is gone (reality none: never unknown, an unreachable side host) gets want = gone;
-// the decider's close then rescues its notes and removes its worktree, or keeps a dirty one as a leftover. A
-// squad with `keep_researchers` (squad-state.sh keep-researchers on) keeps them until it closes or suspends.
-function retireResearchers(ctx: TickCtx): void {
+// researcher-retire U1: a finished Researcher is retired, on Orca and off it, in every squad type; a finished
+// Reviewer the same way. One the operator wants running whose one-shot ended (view stopped: a completed dispatch,
+// or off Orca a finish row of its generation) and whose agent is gone (reality none: never unknown, an unreachable
+// side host) gets want = gone; the decider's close then rescues its notes and removes its worktree, or keeps a
+// dirty one as a leftover. A squad with `keep_researchers` (squad-state.sh keep-researchers on) keeps its
+// Researchers until it closes or suspends.
+// A Reviewer records no finish on the normal path, so one that reported and went quiet for `reviewer_idle_h`
+// hours (0 = off) is retired too (quietReviewer).
+function retireOneShots(ctx: TickCtx): void {
   const { store, project } = ctx;
   const rows = store.db.query(`SELECT m.* FROM members m JOIN squads s ON s.project = m.project AND s.topic = m.squad
-      WHERE m.project = ? AND m.role = 'researcher' AND m.wt IS NOT NULL AND m.want = 'running' AND COALESCE(m.status, '') != 'gone'
+      WHERE m.project = ? AND m.role IN ('researcher', 'reviewer') AND m.wt IS NOT NULL AND m.want = 'running' AND COALESCE(m.status, '') != 'gone'
       AND COALESCE(s.status, '') NOT IN ('suspended', 'closed', 'gone') ORDER BY m.id`).all(project) as Row[];
+  const idleS = limitInt(store, project, "reviewer_idle_h", 12) * 3600;
   const keeps = new Map<string, boolean>();
   for (const m of rows) {
     const squad = String(m.squad);
     if (stopping(store, project, String(m.wt)) || paused(store, m as { project: string }) || starting(m, ctx.now, store)) continue;
-    if (view(store, m) !== "stopped" || reality(store, m, ctx.now) !== "none") continue;
-    if (!keeps.has(squad)) keeps.set(squad, squadDoc(store, project, squad)?.keep_researchers === true);
-    if (keeps.get(squad)) continue;
-    store.want("member", String(m.id), "gone", { by: "loop", why: "researcher pass finished" });
+    const v = view(store, m);
+    if (v !== "stopped" && !(m.role === "reviewer" && v === "running" && idleS > 0)) continue;
+    const agent = reality(store, m, ctx.now);
+    let why: string;
+    if (v === "stopped") {
+      if (agent !== "none") continue;
+      if (m.role === "researcher") {
+        if (!keeps.has(squad)) keeps.set(squad, squadDoc(store, project, squad)?.keep_researchers === true);
+        if (keeps.get(squad)) continue;
+      }
+      why = `${m.role} pass finished`;
+    } else {
+      if ((agent !== "none" && agent !== "running") || !quietReviewer(store, m, agent, ctx.now, idleS)) continue;
+      why = "reviewer quiet";
+    }
+    store.want("member", String(m.id), "gone", { by: "loop", why });
   }
+}
+
+// Whether this Reviewer sent a report and has had no mail or operator chat, in or out, for `idleS`. Only what
+// came since it was asked for (`members.since`: set by a request, kept across restarts) counts, so a new Reviewer
+// under an old name inherits neither the old report nor its clock. Never one that is working, has unread mail or an
+// open question. Terminal output is not the clock: an idle agent's screen redraws.
+function quietReviewer(store: Store, m: Row, agent: "none" | "running", now: number, idleS: number): boolean {
+  const since = Date.parse(String(m.since ?? "")) / 1000;
+  if (!Number.isFinite(since)) return false;
+  const project = String(m.project), squad = String(m.squad), suffix = String(m.suffix ?? ""), wt = String(m.wt);
+  if (agent === "running") {
+    const state = store.get("observed_workers", { project, wt })?.state;
+    if (state === "working" || state === "waiting") return false;
+  }
+  const mail = store.db.query(`SELECT m.sent_at, m.from_role = 'reviewer' AND COALESCE(m.from_suffix, '') = ?3 AS sent, ${UNREAD} AND m.to_role = 'reviewer' AS unread,
+      m.needs_reply = 1 AND m.replied_at IS NULL AND ${ANSWERED_BY} IS NULL AS open
+    FROM messages m WHERE m.project = ?1 AND m.squad = ?2 AND m.sent_at >= ?4
+      AND ((m.to_role = 'reviewer' AND COALESCE(m.to_suffix, '') = ?3) OR (m.from_role = 'reviewer' AND COALESCE(m.from_suffix, '') = ?3))`)
+    .all(project, squad, suffix, since) as Row[];
+  if (!mail.some((r) => r.sent) || mail.some((r) => r.unread || r.open)) return false;
+  const chat = store.db.query("SELECT created_at, done_at FROM requests WHERE project = ? AND member = ? AND kind = 'chat' AND created_at >= ?").all(project, wt, since) as Row[];
+  if (chat.some((r) => r.done_at == null)) return false;
+  const turns = JSON.parse(String(store.get("observed_chat", { project, wt })?.turns ?? "[]")) as Turn[];
+  const spoken = [replyAt(turns), ...turns.filter((t) => t?.from === "operator").map((t) => t.at)].map(Number).filter((at) => at >= since);
+  const last = Math.max(...mail.map((r) => Number(r.sent_at)), ...chat.map((r) => Number(r.created_at)), ...spoken);
+  return now - last >= idleS;
 }
 
 // U12b: strays and duplicate agents off Orca, from what the contract observer lists in an up member's
@@ -342,7 +386,7 @@ function strayCards(store: Store, project: string, contract = true): { id: strin
 
 export async function reconcile(ctx: TickCtx, orca: Orca): Promise<Action[]> {
   contractTesters(ctx);
-  retireResearchers(ctx);
+  retireOneShots(ctx);
   const guards = contractGuards(ctx);
   return [...guards, ...await orcaMembers(ctx, orca)];
 }

@@ -205,6 +205,23 @@ describe("a member the Run doesn't count gets one rebind", () => {
     }
   });
 
+  test("a Reviewer that reported and went quiet is closed on Orca too", async () => {
+    const { s, check } = await rig();
+    const REV = "wt-rev::/ws/ds-reviewer-demo";
+    s.db.run(`INSERT INTO members (project, squad, wt, role, suffix, status, want, want_by, want_at, want_result, since, updated_at, observed_at)
+      VALUES ('fx', 'demo', ?, 'reviewer', 'u5', 'running', 'running', 'lead', ?, 'done', ?, ?, ?)`, [REV, T - 14 * 3600, new Date((T - 14 * 3600) * 1000).toISOString(), T, T]);
+    s.upsert("observed_workers", { project: "fx", wt: REV }, { state: "idle", walk: "none", presence: "none", dispatch: "dispatched", gone_at: null, observed_at: T });
+    s.db.run(`INSERT INTO messages (key, project, squad, to_role, to_suffix, from_project, from_squad, from_role, from_suffix, subject, body, needs_reply, sent_at)
+      VALUES ('rev-report', 'fx', 'demo', 'lead', '', 'fx', 'demo', 'reviewer', 'u5', 's', 'b', 0, ?)`, [T - 13 * 3600]);
+    const want = () => (s.db.query("SELECT want FROM members WHERE wt = ?").get(REV) as Row).want;
+    s.db.run("UPDATE messages SET sent_at = ? WHERE key = 'rev-report'", [T - 11 * 3600]);
+    await check();
+    expect(want()).toBe("running");
+    s.db.run("UPDATE messages SET sent_at = ? WHERE key = 'rev-report'", [T - 13 * 3600]);
+    await check();
+    expect(want()).toBe("gone");
+  });
+
   test("U215: a Lead whose dispatch failed by a worker report is still rebound (standing)", async () => {
     const { orca, wt, check } = await rig();
     orca.dispatched(RUN, wt("lead"), "term_lead", { status: "failed", provenance: "worker_report" });
