@@ -42,7 +42,7 @@ for the Thinker to triage.
    way you keep exercising the env and surfacing the next issue. **A pass ends with
    `worker_done`**, carrying your verdict and the bugs; first record the verdict with
    `~/.dev-studio/bin/ds finish <unit|-> --outcome verdict --body "<verdict and bugs>"` (one
-   finishes row; `-` when the pass tested no single unit). On a squad not on Orca (`ds finish` says
+   finishes row; `-` when the pass tested no single unit). On a squad not on Orca, or on a side host (`ds finish` says
    so: "no worker_done") that row is the whole report: skip `worker_done`. There your Lead and Thinker
    each get your verdict as a message from it, so do not send it to them again. In a feature squad the loop then closes
    you (the env stays up for the operator).

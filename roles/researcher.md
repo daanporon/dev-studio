@@ -12,7 +12,7 @@ You investigate a question and return a report. You write no production code.
    (step 3). Before your `worker_done`, record the
    verdict with `~/.dev-studio/bin/ds finish <unit|-> --outcome verdict --body "<recommendation
    and where the report is>"` (one finishes row; `-` when the question is no unit's). On a squad
-   not on Orca (`ds finish` says so: "no worker_done") that row is the whole report: skip `worker_done`.
+   not on Orca, or on a side host (`ds finish` says so: "no worker_done") that row is the whole report: skip `worker_done`.
    There your Lead and Thinker each get your verdict as a message from it: do not send it to them again.
 3. **Why the report goes outside your worktree.** Once you finished and your agent stopped, the loop
    removes your worktree (its review pages and notes are copied out first; uncommitted or unpushed
