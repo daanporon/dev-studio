@@ -736,6 +736,14 @@ describe("10: all-done nudge (finish nudge, sweep-required U9)", () => {
     expect(eps(await l.tick(T + 5))).toEqual([`poke ${EP}#1`]);
   });
 
+  test("a Researcher whose restart was given up holds nothing", async () => {
+    const { s } = merged(), l = loop(s);
+    helper(s, "researcher", { want: "running", wt: HELPER, gen: "g2" });
+    expect(eps(await l.tick(T))).toEqual([]);
+    s.db.run("UPDATE members SET want_result = 'failed: no worktree' WHERE wt = ?", [HELPER]);
+    expect(eps(await l.tick(T + 5))).toEqual([`poke ${EP}#1`]);
+  });
+
   test("a Researcher whose Orca dispatch completed holds nothing", async () => {
     const { s } = merged(), l = loop(s);
     helper(s, "researcher", { want: "running", wt: HELPER });

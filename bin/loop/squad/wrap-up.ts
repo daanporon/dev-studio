@@ -1,6 +1,7 @@
 // wrap-up.ts — when the all-done poke to a Lead (reconcilers/lifecycle.ts step 10) must not go (Bun):
 //   testOrResearchOpen  a Tester or Researcher of the squad is requested, or is live without a verdict of its
-//                       current generation. A kept one that finished does not count, nor a refused request.
+//                       current generation. A kept one that finished does not count, nor one whose request was
+//                       refused or whose start was given up (nothing starts it again without a new wish).
 //   wrapUpAnswered      the Lead took a turn after the poke of this same set of units.
 import type { Row, Store } from "../core/store.ts";
 import { wakeSubject } from "../pause/wake.ts";
@@ -11,9 +12,8 @@ import { view } from "./member-state.ts";
 export function testOrResearchOpen(store: Store, project: string, topic: string): boolean {
   const ms = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role IN ('tester', 'researcher') AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'")
     .all(project, topic) as Row[];
-  return ms.some((m) => (m.wt
-    ? view(store, m) === "running" && !finishOf(store, m)
-    : m.want === "running" && !/^(rejected|failed)/.test(String(m.want_result ?? ""))));
+  return ms.some((m) => !/^(rejected|failed)/.test(String(m.want_result ?? ""))
+    && (m.wt ? view(store, m) === "running" && !finishOf(store, m) : m.want === "running"));
 }
 
 // The answer is kept on the poke's own episode, so a later unreadable or restarted Lead does not lose it. A squad
