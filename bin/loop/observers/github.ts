@@ -330,6 +330,11 @@ export function failedLanes(node: any, expected: string[] = []): Failed[] {
   const judged = judgedChecks(ctx, expected, []);
   return [...live.filter((c) => !judged.includes(c) && isFailed(c)).map(asFailed), ...runs];
 }
+// feedback-notes-cleanup: the checks outside the judged ones that still run, by name (the merge-ready text names them).
+export function runningLanes(node: any, expected: string[] = []): string[] {
+  const ctx = nodeCtx(node), judged = judgedChecks(ctx, expected, []);
+  return [...new Set(latestRuns(ctx).filter((c) => !judged.includes(c) && isPending(c)).map((c) => String(c.name ?? c.context ?? "?")))];
+}
 // How to read why each failed: a check run by its job, a workflow run by its id.
 export const failedLogs = (fs: Failed[]): string[] => fs.flatMap((c) => c.id !== null ? [`gh run view --job ${c.id} --log-failed`] : c.runId ? [`gh run view ${c.runId} --log-failed`] : []);
 
