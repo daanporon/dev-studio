@@ -1642,6 +1642,8 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .studio-bot.spin .rb-ox,.studio-bot.spin .rb-oy{animation-duration:.35s}
 .studio-bot.spin .rb-halo{animation:rb-hf 1s ease-out}
 @keyframes rb-hf{0%{opacity:.6;transform:scale(1)}30%{opacity:1;transform:scale(1.35)}100%{opacity:.6;transform:scale(1)}}
+.rb-hoop{transform-box:fill-box;transform-origin:center;animation:rb-hoop 2s linear infinite}
+@keyframes rb-hoop{to{transform:rotate(360deg)}}
 .rb-batt{animation:rb-batt 3s ease-in-out infinite}
 @keyframes rb-batt{0%,60%,100%{opacity:1}75%,90%{opacity:.25}}
 @media (prefers-reduced-motion:reduce){.rb-batt{animation:none!important}}
@@ -1650,6 +1652,7 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .rb-note{animation:rb-note 3s ease-in-out infinite}
 @keyframes rb-note{0%,100%{transform:translateY(12px)}25%,80%{transform:translateY(0)}}
 @media (prefers-reduced-motion:reduce){.rb-breathe,.rb-blink,.rb-z,.rb-w *,.rb-centre *{animation:none!important}}
+@media (prefers-reduced-motion:reduce){.rb-hoop{animation:none!important}}
 .chat-bot{flex:none;display:flex;align-items:center;gap:10px;height:44px;min-width:0}
 .chat-bot>.robot{width:40px;height:40px;transform-origin:50% 100%}
 .chat-bot.big{flex-direction:column;justify-content:flex-end;gap:6px;height:100px}
@@ -1662,6 +1665,11 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-bot.down>.chat-bottext{flex:1 1 auto}
 .chat-bot.big.down>.chat-bottext{flex:none;text-align:center}
 .chat-bot.down .chat-botsay{white-space:normal}
+/* A wait says its job and age in full, on as many lines as it needs. */
+.chat-bot[data-state=waiting]{height:auto;min-height:44px}
+.chat-bot.big[data-state=waiting]{min-height:100px}
+.chat-bot[data-state=waiting] .chat-botsay{white-space:normal}
+.chat-bot.big[data-state=waiting] .chat-botsay{text-align:center}
 .chat-botwhy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
 .chat-bot[data-state=need] .chat-botsay{color:var(--amber)}
 .chat-bot[data-state=limit] .chat-botsay{color:var(--amber)}
@@ -3576,7 +3584,7 @@ function groupUsers(users, project) {
     if (!by.has(k)) by.set(k, { squad: (!project || u.project !== project ? u.project + "/" : "") + u.squad, items: [] });
     by.get(k).items.push({ role: u.label || u.role, model: u.model_label, mismatch: !!u.mismatch, configured: u.model || null, account: u.account || null,
       phase: u.phase || "", effort_label: u.effort_label || "", effort: u.effort || "", effort_real: u.effort_real || "", effort_mismatch: !!u.effort_mismatch,
-      sub: !!u.sub, state: u.state || "", tokens: u.tokens || null, review_tokens: u.review_tokens || null, ctx_level: u.ctx_level || "" });
+      sub: !!u.sub, state: u.state || "", waiting: u.waiting, needs_input: u.needs_input, tokens: u.tokens || null, review_tokens: u.review_tokens || null, ctx_level: u.ctx_level || "" });
     roles++; if (u.mismatch) mismatches++;
   }
   return { groups: [...by.values()], roles, squads: by.size, mismatches };
@@ -3664,7 +3672,7 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
         <span class="sq" title=${q.squad}>${i === 0 ? q.squad : ""}</span><span class="role" title=${it.role}>${it.role}</span>
         <span class="st" title="the loop's phase for this Builder">${it.phase}</span>
         <span class=${"num tok ctx " + it.ctx_level} title=${it.tokens ? tokTip(it.tokens, true) : ""}>${it.tokens ? (it.tokens.ctx == null ? "?" : fmtTok(it.tokens.ctx)) : ""}</span>
-        <span class="st">${it.state}</span>
+        <span class="st">${stateWord(it)}</span>
         <span class="mdl">${it.model}${it.effort_label && html`<span class=${it.effort_mismatch ? "mm" : ""} title=${it.effort_mismatch ? "running at " + it.effort_real + ", configured " + it.effort : it.effort_real ? "effort it runs at" : "configured effort"}> · ${it.effort_label}</span>`}${it.sub && html`<span class="badge" title="a sub-agent this worker runs beside its own agent">sub</span>`}${it.mismatch && html`<span class="mm"> ${icon("warn")}${it.configured || it.account ? " (configured " + [it.configured, it.account && "@" + it.account].filter(Boolean).join(" ") + ")" : ""}</span>`}</span></div>`))}</div>`}
   </div>`;
 }
@@ -5825,7 +5833,7 @@ const chatTabLabel = (s, m, members) => {
 };
 // A tab's member as the board knows it (the chat's own crew has no state): the crew list's row for the same worktree.
 const chatTabMember = (s, m) => ((s && s.members) || []).find((x) => x.wt && x.wt === m.wt) || null;
-const chatDotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || m.state || "";
+const chatDotSay = (s, m) => robotSay(s, m);
 // The squad list draws a robot per member and says its crew's worst state: a broken member, else the one whose crewDot is
 // red, else amber, else working, waiting, done.
 const CHAT_DOT_RANK = ["", "done", "waiting", "working spin", "warnd", "bad"];
@@ -5909,7 +5917,7 @@ function ChatMember({ s, m, prerequisites, toast }) {
     <div><${CrewMach} m=${m} /></div>
     ${m.tokens && m.tokens.spent ? html`<div>spent 7d <${CrewSpent} m=${m} /></div>` : null}
     ${m.override && html`<div><${CrewPin} m=${m} /></div>`}
-    <${CrewDoing} m=${m} />
+    <${CrewDoing} s=${s} m=${m} />
     <${CrewActivity} m=${m} prerequisites=${prerequisites} />
     <div class="chat-macts"><${RestartMember} s=${s} m=${m} toast=${toast} /><${ReloadMember} s=${s} m=${m} toast=${toast} /><${MoveToMain} s=${s} m=${m} toast=${toast} />${!suspendedLike(s) && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }) }} pause=${m.pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} />`}</div>
   </div>`;
@@ -5980,7 +5988,7 @@ function NeedsYou({ s, setAsk, askKeys, prerequisites, onMember }) {
 // The Overview's second box: one row per working member with what it is doing; a click shows that member's tab. A member
 // whose chat gives no sentence (read from the screen, or nothing written yet) says only that it works.
 function WorkingNow({ s, onMember }) {
-  const busy = (s.members || []).filter((m) => m.doing || m.state === "working");
+  const busy = (s.members || []).filter((m) => !m.waiting && (m.doing || m.state === "working"));
   if (!busy.length) return null;
   const who = (m) => {
     const u = m.role === "builder" && builderUnit(s, m);
@@ -6173,8 +6181,10 @@ const chatRobotFace = (s, m, working, asks, reading) => {
   if (working) return ["work", "Working…"];
   if (reading) return ["work", "Reading your message…"];
   if (asks) return ["need", "Waiting on you"];
-  return st === "need" ? ["need", cap(robotSay(s, m))] : ["idle", ""];
+  return st === "need" || st === "waiting" ? [st, cap(robotSay(s, m))] : ["idle", ""];
 };
+// Is the shown member in its turn? A Builder at its prompt reads working to Orca while it only waits.
+const turnRuns = (working, m) => !!working && !(m && m.at_prompt && m.waiting);
 // Is a message on its way to the shown member: its newest send is being typed, or was typed less than two minutes ago and
 // nothing came of it yet. `ran` holds the sends a turn was seen running for: once that turn ends they wake nobody.
 const chatReading = (turns, sends, working, now, ran) => {
@@ -6674,8 +6684,8 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   const pressOpt = (i) => pressMenu([String(i + 1)], String(i + 1));
   const turns = (data && data.turns) || [], sends = (data && data.sends) || [], rows = chatRows(turns, sends);
   const left = CHAT_MAX - chatCount(chatWithQuote(qcard, text));
-  const ran = useRef(new Set()), reading = !!data && chatReading(turns, sends, !!data.working, Date.now() / 1000, ran.current);
-  const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${!!data.working} asks=${qItems.length > 0} reading=${reading} toast=${toast}
+  const ran = useRef(new Set()), turn = !!data && turnRuns(data.working, shownMember), reading = !!data && chatReading(turns, sends, turn, Date.now() / 1000, ran.current);
+  const robot = (big) => html`<${ChatRobot} key=${"bot:" + project + "/" + shown.wt} big=${big} s=${squad || {}} working=${turn} asks=${qItems.length > 0} reading=${reading} toast=${toast}
     m=${topic === "_studio" ? { role: "studio", down: studioSt && (studioSt.down || (studioSt.state === "starting" ? { kind: "starting" } : null)), limited: studioSt && studioSt.limited } : shownMember || { role: (crew.find((m) => m.wt === shown.wt) || {}).role }} />`;
   // The members to show: the live crew in the Crew box's order; the shown member always has a tab (first when it is not in `crew`).
   const members = topic === "_studio" ? [] : crew.some((m) => m.wt === shown.wt) ? crew : [{ wt: shown.wt, label: shown.label, role: null, unread: 0, reply_due: 0, reply_at: null }, ...crew];
@@ -7047,6 +7057,7 @@ function crewDot(s, m) {
   if (m.state === "⚠ settled") return amber("dispatch settled: waiting on the Lead");
   if (m.terminals > 1) return amber(m.terminals + " live sessions in one worktree");
   if (m.state === "unplaced") return amber("no worktree yet");
+  if (m.needs_input) return amber("waiting for your input");
   return { cls: ({ working: "working spin", waiting: "waiting", done: "done" }[m.state] || ""), why: "" };
 }
 
@@ -7230,7 +7241,7 @@ function UnitDetails({ s, u, toast, onClose, ask, onAsk, onShow, onPlan, planOpe
     needs.length > 0 && ["ud-waits", "Needs", html`<ul class="ud-list">${needs.map(depLine)}</ul>`],
     unblocks.length > 0 && ["ud-dependents", "Unblocks", html`<ul class="ud-list">${unblocks.map(depLine)}</ul>`],
     open && (bm || u.builder_wt) && ["ud-builder", "Builder", bm
-      ? html`<b>${bm.label}</b> <span class="mut">· ${bm.state || "?"}${tierName ? " · " + tierName : ""}${model ? " · " : ""}</span>${model && (b.model_mismatch && b.model ? html`${model} <span class="mut">(set: ${b.model})</span>` : model)}${memberLinks(s, bm).length > 0 && html` <span class="mut">· ${icon("link")}</span> <${MemberLinks} items=${memberLinks(s, bm)} />`}`
+      ? html`<b>${bm.label}</b> <span class="mut">· ${robotSay(s, bm)}${tierName ? " · " + tierName : ""}${model ? " · " : ""}</span>${model && (b.model_mismatch && b.model ? html`${model} <span class="mut">(set: ${b.model})</span>` : model)}${memberLinks(s, bm).length > 0 && html` <span class="mut">· ${icon("link")}</span> <${MemberLinks} items=${memberLinks(s, bm)} />`}`
       : html`<span class="none">gone — its worktree is no longer on the squad</span>`],
     open && ["ud-runs", "Runs on", html`${runsOn(u)}${bm && bm.host && bm.wt && html` ${bm.move && bm.move.pending ? html`<span class="mut move-state">moving to main</span>` : html`${bm.move && bm.move.error && html`<span class="mut move-state">move to main failed: ${bm.move.error}</span> `}<${MoveToMain} s=${s} m=${bm} toast=${toast} />`}`}`],
     machine && ["ud-res", "Machine", machine],
@@ -8003,7 +8014,10 @@ const ROBOT = (() => {
   };
   const eyes = (s, a, b, y) => s === "idle" ? l(`M${a - 3.2} ${y}q3.2 3.5 6.4 0M${b - 3.2} ${y}q3.2 3.5 6.4 0`, "#fff", 2.2)
     : [a, b].map((x) => l(`M${x - 2.6} ${y - 2.6}l5.2 5.2M${x + 2.6} ${y - 2.6}l-5.2 5.2`, "#fff", 2.2)).join("");
+  // Waiting: each eye is a ring that goes round, a white arc on a grey one.
+  const hoop = (x, y) => `<circle cx="${x}" cy="${y}" r="4.1" fill="none" stroke="#414a5a" stroke-width="2.4"/><circle class="rb-hoop" cx="${x}" cy="${y}" r="4.1" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="8.5 17.3"/>`;
   const look = (s, a, b, y, big) => {
+    if (s === "waiting") return hoop(a, y) + hoop(b, y);
     if (s === "idle" || s === "stuck" || s === "broken") return eyes(s, a, b, y);
     const up = s === "need" ? -1.3 : 0, x = 0.4 - up * 0.5, t = y + 0.6 + up * 1.2, g = y - 0.5 + up * 1.2;
     return `<g class="rb-blink">${grp(s, "rb-el", e(a, y, 3.9, 4.8, "#fff"))}${grp(s, "rb-er", e(b, y, big ? 5 : 3.9, big ? 5.6 : 4.8, "#fff"))}<g class="${s === "work" ? "rb-look" : ""}">${c(a + x, t, 2.3, K)}${c(b + x, t, big ? 2.9 : 2.3, K)}${c(a + x + 0.8, g, 0.8, "#fff")}${c(b + x + 0.8, g, 0.9, "#fff")}</g></g>`;
@@ -8059,21 +8073,36 @@ const robotState = (s, m) => {
   if (m.limited && !m.limited.switching) return "limit";
   const { cls, pause } = crewDot(s, m);
   if (pause) return pause === "pausing" && m.working ? "work" : "pause";
-  return cls === "bad" ? "stuck" : cls === "warnd" ? "need" : cls === "working spin" ? "work" : "idle";
+  return cls === "bad" ? "stuck" : cls === "warnd" ? "need" : m.waiting ? "waiting" : cls === "working spin" ? "work" : "idle";
 };
-const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || m.state || "idle";
+// What a member whose turn ended waits for, in full; "" when it waits for nothing.
+const waitWords = (m) => {
+  const w = m.waiting;
+  if (!w) return "";
+  if (w.kind === "checks") return "waiting for the checks on PR #" + w.pr;
+  const min = w.since == null ? null : Math.max(0, Math.floor((Date.now() / 1000 - w.since) / 60));
+  const age = min == null ? "" : " \u00b7 " + (min < 1 ? "<1 min" : min < 180 ? min + " min" : Math.floor(min / 60) + " h");
+  return "waiting for its own job" + (w.what ? ": " + w.what : "") + age;
+};
+// A member's words, for tooltips, labels and lines: a mark's reason, else what it waits for, else its state. A `done`
+// agent and an idle standing role (state `waiting`) read `idle`; Orca's own `waiting` carries needs_input, which crewDot names first.
+const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || waitWords(m) || (["done", "idle", "waiting"].includes(m.state) ? "idle" : m.state) || "idle";
+// The words for the line under a crew row: only a wait gets one.
+const waitLine = (s, m) => { const w = robotSay(s, m); return w.startsWith("waiting for ") ? w : ""; };
 const limitFace = (l) => "Usage limit" + (l.wait_label ? " \u00b7 " + l.wait_label : l.line ? ": " + l.line : "");
 const robotView = (s, m, reading) => {
   if (!ROBOT.has(m.role)) return crewDotView(s, m);
   let st = robotState(s, m), say = robotSay(s, m);
-  if (reading && !m.down && (st === "idle" || st === "need")) { st = "work"; say = "reading your message"; }
+  if (reading && !m.down && (st === "idle" || st === "need" || st === "waiting")) { st = "work"; say = "reading your message"; }
   return robotSpan(m.wt || m.label, m.role, st, say);
 };
 const robotSpan = (key, role, st, say) => html`<span key=${key} class="robot" data-role=${role} data-state=${st} role="img" title=${say} aria-label=${say}
   dangerouslySetInnerHTML=${{ __html: ROBOT.svg(role, st) }}></span>`;
-const crewDotView = (s, m) => { const d = crewDot(s, m); return html`<span class=${"dot " + d.cls} title=${d.why || undefined} aria-label=${d.why || undefined}></span>`; };
+const crewDotView = (s, m) => { const d = crewDot(s, m), say = d.why || waitWords(m) || undefined; return html`<span class=${"dot " + d.cls} title=${say} aria-label=${say}></span>`; };
+// The one word a state cell says.
+const stateWord = (m) => m.waiting || m.needs_input ? "waiting" : ["done", "idle", "waiting"].includes(m.state) ? "idle" : m.state;
 function CrewState({ m }) {
-  return html`<span class="st" title=${[m.pause && m.pause.reason, wishText(m.wish)].filter(Boolean).join(" · ")}>${m.pause && m.pause.state !== "active" ? pauseLabel(m.pause.state) : m.state}${wishText(m.wish) ? html`<span class="wish"> · ${wishText(m.wish)}</span>` : ""}</span>`;
+  return html`<span class="st" title=${[m.pause && m.pause.reason, wishText(m.wish)].filter(Boolean).join(" · ")}>${m.pause && m.pause.state !== "active" ? pauseLabel(m.pause.state) : stateWord(m)}${wishText(m.wish) ? html`<span class="wish"> · ${wishText(m.wish)}</span>` : ""}</span>`;
 }
 function CrewModel({ m }) {
   const acct = m.account_real ? (m.account_real_label || m.account_real) : m.account ? (m.account_label || m.account) : m.account_label;
@@ -8093,7 +8122,9 @@ function DoingText({ d }) {
   const min = d.at == null ? null : Math.floor((Date.now() / 1000 - d.at) / 60);
   return html`${d.unit && html`<b>${d.unit}</b>`}<span>${d.text}</span>${min != null && html`<span class="mut">${min < 1 ? "<1m" : fmtAge(min)} ago</span>`}`;
 }
-function CrewDoing({ m }) {
+function CrewDoing({ s, m }) {
+  const wait = waitLine(s, m);
+  if (wait) return html`<span class="activity doing"><span>${wait}</span></span>`;
   return m.doing ? html`<span class="activity doing"><${DoingText} d=${m.doing} /></span>` : null;
 }
 // What is going on with the member: its pause, a planned restart or a move to main.
@@ -8132,7 +8163,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
           <${CrewMach} m=${m} />
           <${CrewSpent} m=${m} />
           <span class="ovr"><${CrewPin} m=${m} /><${MemberChat} s=${s} m=${m} onChat=${(c) => openChat({ ...c, focus: true })} /><${MemberActions} s=${s} m=${m} toast=${toast} onWait=${() => setWaitMember(m)} onView=${() => setMsgWith(m)} onEvents=${() => openEvents({ project: s.label, squad: s.topic, member: m.wt })} /></span>
-          <${CrewDoing} m=${m} />
+          <${CrewDoing} s=${s} m=${m} />
           <${CrewActivity} m=${m} prerequisites=${prerequisites} />
         </div>`)}
         ${s.role_tokens && Object.values(s.role_tokens).some((v) => v) && html`<div class="tier" title="price-weighted tokens per role, 7 days">spent 7d · ${["lead", "thinker", "builders (all units)", "review", "other"].map((r) => r + " ≈" + fmtTok(s.role_tokens[r.split(" ")[0]])).join(" · ")}</div>`}</div>`}

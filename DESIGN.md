@@ -213,6 +213,12 @@ it says the same thing; an icon-only button carries an `aria-label`, and an icon
 that tests, a critical swap) gets a label of its own. A new icon is added to `ICONS` from the same set, with its
 licence note kept above the map.
 
+### Robot faces
+Each role's robot (`ROBOT` in `web/board.html`) keeps its colour and hat in every state; the face says the state.
+**Waiting** (the turn is over, its own job or its PR's checks still run): each eye is an open ring that turns once in
+2s (`.rb-hoop`, transform only, still with reduced motion or a hidden window), with the small smile and no tool or
+badge. Words always go with it: a wait is never said by the face alone.
+
 ### Navigation
 The Settings menu (`.set-nav`): plain 13px Muted items with a 16px line icon, 34px high (44px in the drawer); the
 current one is Raised Panel and Ink at 500 weight. Menu headings (`.set-head`, 12px Muted) group it into

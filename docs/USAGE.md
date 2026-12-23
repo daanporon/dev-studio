@@ -1499,7 +1499,7 @@ In the chat log, the `> ` lines of a message you sent show as a quote; a quote t
 shows a tab per member under its title in the Crew box's order: `lead`, `thinker` and `tester` by role, a
 Builder by its unit's number and the first words of its title (`U1 carry on`), with the member's full name in the
 tooltip. A tab starts with the member's robot (each role its own colour and hat), which shows the Crew box's state: it moves
-while the agent works, sleeps when idle, has an amber mark when held, looks switched off (grey, with a pause sign for a face) when paused or resuming (while
+while the agent works, sleeps when idle, has turning rings for eyes while it waits for something of its own (below), has an amber mark when held, looks switched off (grey, with a pause sign for a face) when paused or resuming (while
 pausing it keeps working until the agent stops), a red mark when stuck, a grey look with shut eyes and a slowly blinking empty battery when it is at a usage limit (the words say when it resets; the Studio's centre robot looks the same), and X eyes when the agent
 stopped unexpectedly (the tooltip says it in words). The tab has a `?` when the member asks you
 something and a blue dot at its end when it wrote a reply you have not seen in this browser;
@@ -1509,6 +1509,12 @@ typed for each member stays with it (per browser tab, kept across a switch, a cl
 A working robot moves in its role's own way: the Lead marches and waves the flag, the Thinker looks up and the bulb lights
 up, the Builder hammers, the Reviewer moves the magnifying glass from eye to eye, the Tester shakes the flask, the Researcher
 leans out to look left and right, and the Studio bobs softly with the hat on. With reduced motion it stands still.
+A member whose turn has ended but that still waits is not shown as asleep. Its robot has two turning rings for eyes (still with
+reduced motion), and the board says what it waits for: **waiting for its own job: <the job's description> · 12 min** (a
+command it started in the background), or, for a Builder, **waiting for the checks on PR #<n>**. The words show on a line under
+its Crew row, in the robot's tooltip, in the unit's detail and beside the chat's robot; a state cell says `waiting`. A member
+that Orca reads as waiting for your answer gets the amber mark **waiting for your input**. Every other mark (stopped, limit,
+stuck, paused, held) comes first. Only Claude members show a job, and a background watch or your own review page is not one.
 The same robot starts each row of an opened squad's Crew list and the member's box in the full-screen chat's right panel;
 a role with no robot keeps the state dot.
 While a member is working, its Crew row also shows a "doing now" line: the first sentence of its newest plain message (at
@@ -1520,7 +1526,7 @@ At the bottom of the chat, above the divider over the message box, the member's 
 scroll (the text fades out above it). It stands
 for its state (a bit smaller on a phone): working with **Working…** beside it, awake with **Reading your message…** from the
 moment your message is being typed to the member until its turn shows (its tab's robot wakes with it; a queued or failed
-message wakes nobody), asleep when the member is idle (no words), looking up at its amber mark with the reason when it waits
+message wakes nobody), asleep when the member is idle (no words), ring-eyed with what it waits for, looking up at its amber mark with the reason when it waits
 for you or is held, with flat eyes and **Paused** plus the reason in grey when it is paused (a message to it does not wake
 it), and crossed out with the reason when it is stuck or stopped unexpectedly. It hops once when the member's
 turn ends. A chat with no messages shows the same robot larger, above the empty text. Messages have no robot, and it stands

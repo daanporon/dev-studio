@@ -167,7 +167,7 @@ test("a Lead and two Builders give three tabs: the role, and each unit's number 
 
 for (const [name, patch, state, say] of [
   ["working", { state: "working" }, "work", "working"],
-  ["waiting", { state: "waiting" }, "idle", "waiting"],
+  ["waiting", { state: "waiting" }, "idle", "idle"],
   ["limited", { state: "working", limited: { line: "resets at noon" } }, "limit", "usage limit: resets at noon"],
   ["gone", { state: "gone" }, "stuck", "gone: no live session"],
   ["broken", { state: "gone", broken: true }, "broken", "stopped unexpectedly"],
