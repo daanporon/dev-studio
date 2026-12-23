@@ -1642,7 +1642,7 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .studio-bot.spin .rb-ox,.studio-bot.spin .rb-oy{animation-duration:.35s}
 .studio-bot.spin .rb-halo{animation:rb-hf 1s ease-out}
 @keyframes rb-hf{0%{opacity:.6;transform:scale(1)}30%{opacity:1;transform:scale(1.35)}100%{opacity:.6;transform:scale(1)}}
-.rb-hoop{animation:rb-hoop 2s linear infinite}
+.rb-hoop{transform-box:fill-box;transform-origin:center;animation:rb-hoop 2s linear infinite}
 @keyframes rb-hoop{to{transform:rotate(360deg)}}
 .rb-batt{animation:rb-batt 3s ease-in-out infinite}
 @keyframes rb-batt{0%,60%,100%{opacity:1}75%,90%{opacity:.25}}
@@ -1665,6 +1665,11 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-bot.down>.chat-bottext{flex:1 1 auto}
 .chat-bot.big.down>.chat-bottext{flex:none;text-align:center}
 .chat-bot.down .chat-botsay{white-space:normal}
+/* A wait says its job and age in full, on as many lines as it needs. */
+.chat-bot[data-state=waiting]{height:auto;min-height:44px}
+.chat-bot.big[data-state=waiting]{min-height:100px}
+.chat-bot[data-state=waiting] .chat-botsay{white-space:normal}
+.chat-bot.big[data-state=waiting] .chat-botsay{text-align:center}
 .chat-botwhy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--mono);color:var(--dim)}
 .chat-bot[data-state=need] .chat-botsay{color:var(--amber)}
 .chat-bot[data-state=limit] .chat-botsay{color:var(--amber)}
@@ -8010,7 +8015,7 @@ const ROBOT = (() => {
   const eyes = (s, a, b, y) => s === "idle" ? l(`M${a - 3.2} ${y}q3.2 3.5 6.4 0M${b - 3.2} ${y}q3.2 3.5 6.4 0`, "#fff", 2.2)
     : [a, b].map((x) => l(`M${x - 2.6} ${y - 2.6}l5.2 5.2M${x + 2.6} ${y - 2.6}l-5.2 5.2`, "#fff", 2.2)).join("");
   // Waiting: each eye is a ring that goes round, a white arc on a grey one.
-  const hoop = (x, y) => `<circle cx="${x}" cy="${y}" r="4.1" fill="none" stroke="#414a5a" stroke-width="2.4"/><circle class="rb-hoop" style="transform-origin:${x}px ${y}px" cx="${x}" cy="${y}" r="4.1" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="8.5 17.3"/>`;
+  const hoop = (x, y) => `<circle cx="${x}" cy="${y}" r="4.1" fill="none" stroke="#414a5a" stroke-width="2.4"/><circle class="rb-hoop" cx="${x}" cy="${y}" r="4.1" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="8.5 17.3"/>`;
   const look = (s, a, b, y, big) => {
     if (s === "waiting") return hoop(a, y) + hoop(b, y);
     if (s === "idle" || s === "stuck" || s === "broken") return eyes(s, a, b, y);
@@ -8081,7 +8086,7 @@ const waitWords = (m) => {
 };
 // A member's words, for tooltips, labels and lines: a mark's reason, else what it waits for, else its state. A `done`
 // agent and an idle standing role read `idle` (Orca's own `waiting` carries needs_input, so crewDot names it first).
-const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || waitWords(m) || (["done", "waiting"].includes(m.state) ? "idle" : m.state) || "idle";
+const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || waitWords(m) || (m.state === "done" ? "idle" : m.state) || "idle";
 // The words for the line under a crew row: only a wait gets one.
 const waitLine = (s, m) => { const w = robotSay(s, m); return w.startsWith("waiting for ") ? w : ""; };
 const limitFace = (l) => "Usage limit" + (l.wait_label ? " \u00b7 " + l.wait_label : l.line ? ": " + l.line : "");

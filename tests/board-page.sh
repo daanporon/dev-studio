@@ -42,6 +42,7 @@ RC="$TMP/resets-cell.mjs"
   sed -n '/^function evSentence(/,/^}/p' "$W"   # the event line of a free reset (cancelled use)
   echo 'const tokTip = () => "", fmtTok = (n) => String(n);'
   sed -n '/^function groupUsers(/,/^}/p' "$W"
+  sed -n '/^const stateWord = /p' "$W"
   sed -n '/^const MONTHS/,/^function UsageCell/p' "$W" | sed '$d'
   echo 'const g = [{id:"g1",label:"Sooner",refills:["session","weekly"],use_by:1796940000,left:1,total:1,usable_now:true},{id:"g2",label:"Later",refills:["weekly_model"],use_by:null,left:1,total:1,usable_now:false}];'
   echo 'const acc = (more, grants) => ({agent:"claude",account:"two",resets:{state:"reported",count:(grants||g).length,first_use_by:1796940000,grants:grants||g},...more});'
@@ -160,7 +161,7 @@ eq "web board: units PR column is 150px, then the 32px ⋯ column" "$(grep -cF '
 eq "web board: crew has a Machine column between the account and Spent 7d" "$(grep -cF '<span>Model · Effort @ Account</span><span>Machine</span><span class="num">Spent 7d</span>' "$BH")" "1"
 eq "web board: the RAM badge and the sessions mark sit in the Machine cell, not the account cell" "$(grep -F 'class="mach"' "$BH" | grep -F 'RAM ${kbText' | grep -cF 'live agent sessions in one worktree')" "1"
 eq "web board: the account cell has no RAM badge" "$(grep -F 'class=${"acct"' "$BH" | grep -cF 'RAM ${kbText')" "0"
-eq "web board: crew dot comes from crewDot with a reason title" "$(grep -cF 'const d = crewDot(s, m); return html`<span class=${"dot " + d.cls} title=${d.why || undefined}' "$BH")" "1"
+eq "web board: crew dot comes from crewDot with a reason title" "$(grep -cF 'const d = crewDot(s, m), say = d.why || waitWords(m) || undefined; return html`<span class=${"dot " + d.cls} title=${say}' "$BH")" "1"
 eq "web board: documents merge plans and pages" "$(grep -cF 'count[i.name] > 1 && i.dir ? i.dir' "$BH")" "1"
 eq "web board: documents show-all past 10" "$(grep -cF 'items.slice(0, 10)' "$BH")" "1"
 eq "web board: graph has no auto-collapse rule" "$(grep -cF 'units.length <= 20' "$BH")" "0"
@@ -841,7 +842,7 @@ eq "U5 page: at phone width the panel fills the screen" "$(grep -cF '@media (max
 eq "U5 page: a counter, Working…, the ↓ button, no send strip (the second data.working line is the card's ■ Stop)" "$(printf '%s' "$chat_fn" | grep -c '} left`}</span>')$(printf '%s' "$chat_fn" | grep -c 'data.working && html')$(printf '%s' "$chat_fn" | grep -c 'class="btn chat-down"')$(grep -c 'chat-sends\|chat-send ' "$BP")" "1210"
 # crew-terminal-access U4: the Flow card opens the unit details window, which names the Builder and offers Chat / Show in squad / Answer.
 ud_fn=$(sed -n '/^function UnitDetails(/,/^}/p' "$BP")
-eq "U4 page: the window's Builder row names the member and its state, or says why it is gone" "$(printf '%s' "$ud_fn" | grep -cF '<b>${bm.label}</b> <span class="mut">· ${bm.state')$(printf '%s' "$ud_fn" | grep -cF 'gone — its worktree')" "11"
+eq "U4 page: the window's Builder row names the member and its state, or says why it is gone" "$(printf '%s' "$ud_fn" | grep -cF '<b>${bm.label}</b> <span class="mut">· ${robotSay(s, bm)')$(printf '%s' "$ud_fn" | grep -cF 'gone — its worktree')" "11"
 eq "U4 page: Chat opens that Builder's panel; Show in squad marks its crew row; Answer opens the question" "$(printf '%s' "$ud_fn" | grep -cF 'openChat({ project: s.label, topic: s.topic, wt: bm.wt, label: bm.label })')$(printf '%s' "$ud_fn" | grep -cF 'class="btn sm ud-chat"')$(printf '%s' "$ud_fn" | grep -cF 'onShow(s, bm)')$(printf '%s' "$ud_fn" | grep -cF 'onAsk(ask)')" "1111"
 eq "U4 page: a crew row has an id the squad view scrolls to and highlights for 4 s" "$(grep -cF 'id=${m.wt ? crewRowId(s, m) : null}' "$BP")$(grep -cF 'el.classList.add("hl"); setTimeout(() => el.classList.remove("hl"), 4000)' "$BP")$(grep -c '^\.crew \.m\.hl{' "$BP")" "111"
 eq "U4/U6 page: the Flow opens the window for every card, the Work units row shares it" "$(grep -cF 'onOpen=${openFlowUnit}' "$BP")$(grep -cF 'onShow=${showCrewRow}' "$BP")$(grep -cF '<${UnitDetails} s=${sq} u=${un}' "$BP")" "111"
