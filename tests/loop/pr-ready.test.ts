@@ -23,6 +23,29 @@ describe("pr-ready", () => {
     expect(askState(r, [], ["e2e"])?.blockers).toEqual([]);
   });
 
+  // feedback-notes-cleanup-fixes: the ask judges a head's checks with the observer's own code.
+  describe("an older run of a required check that is not in expected_checks", () => {
+    const suite = (id: number, status: string) => ({ checkSuite: { status, workflowRun: { databaseId: id, workflow: { databaseId: 1 } } } });
+    const tests = (id: number, conclusion: string | null, extra: Row = {}) => cr("tests", conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, { databaseId: id, isRequired: true, ...extra });
+
+    test("an old failure under a newer success does not block the ask", () => {
+      expect(askState(row([tests(1, "FAILURE"), tests(2, "SUCCESS")]))).toEqual({ gates: [], blockers: [], waits: [] });
+    });
+    test("an old failure with a newer unfinished run blocks as running, not failing", () => {
+      expect(askState(row([tests(1, "FAILURE"), tests(2, null)]))?.blockers).toEqual(["checks-running"]);
+      // the newer run has not created the job yet, and lists only a finished job nobody requires
+      const early = [tests(1, "FAILURE", suite(100, "COMPLETED")), cr("setup", "COMPLETED", "SUCCESS", { databaseId: 2, ...suite(101, "IN_PROGRESS") })];
+      expect(askState(row(early, "checks-running"))?.blockers).toEqual(["checks-running"]);
+    });
+    test("a newest run that failed still blocks", () => {
+      expect(askState(row([tests(1, "SUCCESS"), tests(2, "FAILURE")], "checks-failing"))?.blockers).toEqual(["checks-failing"]);
+    });
+    test("a pending human gate still shows as a gate and does not block", () => {
+      const gate = [cr("signoff", "COMPLETED", "FAILURE", { databaseId: 1, isRequired: true }), cr("signoff", "IN_PROGRESS", null, { databaseId: 2, isRequired: true })];
+      expect(askState(row([...gate, tests(3, "SUCCESS")]))).toEqual({ gates: ["signoff"], blockers: [], waits: [] });
+    });
+  });
+
   test("a StatusContext can fail and pend; a required human gate pending does not block", () => {
     const failing = row([sc("Proof hold", "FAILURE")]);
     expect(humanGates(failing)).toEqual(["Proof hold"]);
