@@ -706,6 +706,7 @@ describe("10: all-done nudge (finish nudge, sweep-required U9)", () => {
     worker(s, LEAD, "idle", null, T + 60);
     s.upsert("episodes", claim, { state: "failed", ended_at: T + 30 });
     expect(eps(await l.tick(T + 400))).toEqual([`poke ${EP}#2`]);
+    worker(s, LEAD, "idle", null, T + 410); // a turn on something else, over just before the poke was typed
     s.upsert("episodes", claim, { state: "done", ended_at: T + 420 });
     expect(eps(await l.tick(T + 900))).toEqual([`poke ${EP}#3`]);
   });
