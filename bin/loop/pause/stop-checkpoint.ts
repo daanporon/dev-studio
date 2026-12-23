@@ -62,10 +62,13 @@ export function latest(store: Store, memberId: number): Row | null {
   return store.db.query("SELECT * FROM stop_checkpoints WHERE member_id = ? ORDER BY id DESC LIMIT 1").get(memberId) as Row | null;
 }
 
+// When the row's stop was last owed; a row from before `owed_at` has only its later steps' times.
+const lastOwed = (row: Row): number => Number(row.owed_at ?? row.settled_at ?? row.asked_at ?? row.created_at);
+
 // Does this row's checkpoint still stand for the stop `key`, so it needs no new ask?
 function settledFor(row: Row | null, key: string, now: number): boolean {
   return !!row && row.stop_key === key && (row.state === "verified" || row.state === "failed")
-    && now - Number(row.owed_at ?? row.settled_at) < CHECKPOINT_S;
+    && now - lastOwed(row) < CHECKPOINT_S;
 }
 
 // The why compare() must turn into `checkpoint`: the owed stop's, unless its row has settled.
@@ -155,7 +158,7 @@ export function sweep(ctx: TickCtx, seen: Map<number, { m: Row; owed: Owed | nul
     const hash = written(store, row);
     if (hash) settle(store, m, row, "verified", now, { checkpoint_hash: hash });
     else if (s && !s.idle) mark(row);
-    else if (!s || now - Number(row.owed_at ?? row.asked_at ?? row.created_at) >= GRACE_S) settle(store, m, row, "dropped", now);
+    else if (!s || now - lastOwed(row) >= GRACE_S) settle(store, m, row, "dropped", now);
   }
 }
 
