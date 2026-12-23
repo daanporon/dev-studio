@@ -26,6 +26,7 @@ import { effective } from "../pause/pause.ts";
 import { isCancel, reality } from "../core/decide.ts";
 import { view } from "../squad/member-state.ts";
 import { closeBusy } from "../squad/close-busy.ts";
+import { releaseLead } from "../squad/close-drift.ts";
 import { actionBlock, removalStep } from "../pause/pause.ts";
 import { closeTidy, COMMITS_MAX, fetchTarget, leftoverCheck } from "../io/tidy.ts";
 import { removalHold, squadEnd } from "../squad/exposed.ts";
@@ -70,6 +71,7 @@ export function rmRefusal(out: string, err: string): string {
 function prune(store: Store, r: Row, at: number, result: string, extra: Rescue = {}): void {
   store.fact("wish_done", [{ table: "members", key: { id: r.id }, set: { status: "gone", doc: null, want_result: `done: ${result}`, updated_at: at } }],
     { project: String(r.project), squad: String(r.squad), member: (r.wt as string | null) ?? null, payload: { want: "gone", result, ...extra } });
+  releaseLead(store, r);
 }
 
 // A suspended member keeps its row, journal and branch: only the worktree goes, and its wt
@@ -77,7 +79,7 @@ function prune(store: Store, r: Row, at: number, result: string, extra: Rescue =
 function suspendPrune(store: Store, r: Row, at: number, result: string, extra: Rescue = {}): void {
   store.fact("member_suspended", [{ table: "members", key: { id: r.id }, set: { status: "suspended", wt: null, updated_at: at } }],
     { project: String(r.project), squad: String(r.squad), member: (r.wt as string | null) ?? null, payload: { id: r.id, result, ...extra } });
-  if (r.role === "lead") store.db.run("UPDATE squads SET lead_wt = NULL WHERE project = ? AND topic = ? AND lead_wt = ?", [String(r.project), String(r.squad), String(r.wt)]);
+  releaseLead(store, r);
 }
 
 // Do the unpushed commits hold nothing: no file changed, or only files already equal to main? A failed or
