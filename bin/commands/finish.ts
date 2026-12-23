@@ -9,7 +9,7 @@ import { parse, print } from "../loop/core/cli.ts";
 import { dsLabel } from "../lib/shared";
 import { toplevel } from "../loop/squad/exposed.ts";
 import { senderAt, splitRole } from "../loop/messages/messages.ts";
-import { OUTCOMES, finishLine, isOutcome, listFinishes, memberName, parseMember, recordFinish, type Member } from "../loop/squad/finish.ts";
+import { OUTCOMES, finishLine, isOutcome, listFinishes, memberName, onSideHost, parseMember, recordFinish, type Member } from "../loop/squad/finish.ts";
 
 export const help = "<unit|-> --outcome ok|failed|no-pr|verdict --body <text> [--key k] [--as <squad>/<role> --project <label>] | list [--project p] [--squad s] [--member m] [--json] — record a worker's finish (finishes rows)";
 
@@ -68,7 +68,8 @@ export async function run(args: string[]): Promise<number> {
     else console.log(`${r.created ? "finish recorded" : "finish already recorded"}: #${r.row.id} ${memberName(m)} ${unit ?? "-"} ${outcome}${r.row.gen ? ` gen=${r.row.gen}` : ""}`);
     // U11: a squad on a contract backend has no Run to send worker_done to: this row is the whole report.
     const on = process.env.DS_BACKEND || String(s.get("squads", { project: m.project, topic: m.squad })?.backend ?? "orca");
-    if (!flag.has("json") && on !== "orca") console.log(`squad on backend ${on}: no worker_done — this finish row is your report`);
+    const why = on !== "orca" ? `squad on backend ${on}` : onSideHost(s, m) ? "you are on a side host" : "";
+    if (!flag.has("json") && why) console.log(`${why}: no worker_done — this finish row is your report`);
     return 0;
   } finally { s.close(); }
 }
