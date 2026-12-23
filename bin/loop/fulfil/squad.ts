@@ -250,10 +250,12 @@ const squad: Fulfiller & { scope: "host" } = {
   kinds: ["squad"],
   run(ctx) {
     const { store } = ctx, out: Action[] = [];
-    // Keep squads.lead_wt in step with the Lead member's worktree (starts set the member's wt).
-    store.db.run(`UPDATE squads SET lead_wt = (SELECT wt FROM members WHERE members.project = squads.project AND members.squad = squads.topic AND role = 'lead' AND wt IS NOT NULL ORDER BY id DESC LIMIT 1), updated_at = updated_at
-      WHERE EXISTS (SELECT 1 FROM members WHERE members.project = squads.project AND members.squad = squads.topic AND role = 'lead' AND wt IS NOT NULL)
-        AND COALESCE(lead_wt, '') != COALESCE((SELECT wt FROM members WHERE members.project = squads.project AND members.squad = squads.topic AND role = 'lead' AND wt IS NOT NULL ORDER BY id DESC LIMIT 1), '')`);
+    // Keep squads.lead_wt in step with the Lead member's worktree (starts set the member's wt). A closed Lead (status gone)
+    // keeps its wt but not the squad: close.ts cleared lead_wt, and copying it back would undo that.
+    const lead = "FROM members WHERE members.project = squads.project AND members.squad = squads.topic AND role = 'lead' AND wt IS NOT NULL AND COALESCE(status, '') != 'gone'";
+    const newest = `(SELECT wt ${lead} ORDER BY id DESC LIMIT 1)`;
+    store.db.run(`UPDATE squads SET lead_wt = ${newest}, updated_at = updated_at
+      WHERE EXISTS (SELECT 1 ${lead}) AND COALESCE(lead_wt, '') != COALESCE(${newest}, '')`);
     // A squad suspended before U158 (status already suspended, no pause intent) with a live
     // agent still gets its pause flow: emit suspend for it too, once.
     const live = store.db.query(`SELECT s.* FROM squads s WHERE s.want = 'suspended' AND s.status = 'suspended'

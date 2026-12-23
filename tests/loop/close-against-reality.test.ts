@@ -17,6 +17,7 @@ import { stopRetry } from "../../bin/loop/squad/close-drift.ts";
 import { dispatchRuns, presence } from "../../bin/loop/observers/orca.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import close, { rmRefusal } from "../../bin/loop/fulfil/close.ts";
+import squadFulfiller from "../../bin/loop/fulfil/squad.ts";
 import { lastStopSent } from "../../bin/loop/squad/member-state.ts";
 import type { Exec } from "../../bin/loop/core/actuator.ts";
 import type { TickCtx } from "../../bin/loop/core/plugins.ts";
@@ -430,5 +431,40 @@ describe("the close's remove reads the agent gone like the decider", () => {
     expect(staleWorkingAt(s, m)).toBe(T - 50 + 180);
     stop(T - 30, { sent_at: T - 30 });
     expect(staleWorkingAt(s, m)).toBeNull();
+  });
+});
+
+// Note 152: an archived Lead left squads.lead_wt on its removed worktree, so the archive's next close opened its
+// sender terminal there, failed five times and was refused for good.
+describe("a closed Lead lets go of squads.lead_wt", () => {
+  const leadWt = (s: Store) => s.get("squads", { project: "p", topic: "one" })!.lead_wt;
+  async function closeLead(set: Row, leadWtOf: string) {
+    const s = fixture({ status: "running", want: "gone", lead_wt: leadWtOf });
+    const m = member(s, "lead", "r::/nowhere/lead", { want: "gone", ...set });
+    s.upsert("observed_worktrees", { project: "p", wt: "r::/nowhere/lead" }, { path: "/nowhere/lead", observed_at: T, gone_at: T - 5 });
+    const a = { project: "p", squad: "one", member: "r::/nowhere/lead", subject: `member:${m.id}`, kind: "member.close", episode: "close:remove:archived:1",
+      payload: { id: Number(m.id), phase: "remove", why: "archived" } } as Action;
+    const r = await close.exec(a, { ...ctx(s), act: {} } as unknown as Exec) as { background?: Promise<unknown> };
+    const res = r.background ? await r.background : r;
+    return { s, m, res };
+  }
+  test("its own worktree is cleared, and the squad fulfiller's next tick does not bring it back", async () => {
+    const { s, m, res } = await closeLead({}, "r::/nowhere/lead");
+    expect(res).toMatchObject({ done: true });
+    expect(s.get("members", { id: m.id })).toMatchObject({ status: "gone", wt: "r::/nowhere/lead" });
+    expect(leadWt(s)).toBeNull();
+    squadFulfiller.run(ctx(s, T + 5));
+    expect(leadWt(s)).toBeNull();
+  });
+  test("another Lead's worktree stays", async () => {
+    const { s } = await closeLead({}, "r::/nowhere/newer");
+    expect(leadWt(s)).toBe("r::/nowhere/newer");
+  });
+  test("the fulfiller still copies a live Lead's worktree, past a gone Lead row", () => {
+    const s = fixture({ status: "running", lead_wt: null });
+    member(s, "lead", "r::/nowhere/live", { status: null });
+    s.upsert("members", { project: "p", squad: "one", role: "lead", suffix: "old" }, { wt: "r::/nowhere/old", status: "gone", observed_at: 1, updated_at: 1 });
+    squadFulfiller.run(ctx(s));
+    expect(leadWt(s)).toBe("r::/nowhere/live");
   });
 });

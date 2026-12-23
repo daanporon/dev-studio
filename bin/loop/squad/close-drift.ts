@@ -22,6 +22,12 @@ export const STOP_TRIES = 3;
 export const REMOVE_CARD_TRIES = 3;
 export const REMOVE_WAIT_MAX_MIN = 30;
 
+// A Lead whose worktree goes lets go of squads.lead_wt, when it still names that worktree: the squad's later closes
+// would open their sender terminal in it (messages/coordinator.ts sender()); with none it opens in the Studio's.
+export function releaseLead(store: Store, m: Row): void {
+  if (m.role === "lead") store.db.run("UPDATE squads SET lead_wt = NULL WHERE project = ? AND topic = ? AND lead_wt = ?", [String(m.project), String(m.squad), String(m.wt)]);
+}
+
 export function driftCleared(store: Store, m: Row, now: number): boolean {
   if (!m.wt) return false;
   const v = view(store, m);
@@ -41,7 +47,7 @@ export function driftCleared(store: Store, m: Row, now: number): boolean {
   const suspended = v === "suspended";
   store.fact("member_drift_cleared", [{ table: "members", key: { id: m.id }, set: suspended ? { status: "suspended", wt: null, updated_at: now } : { status: "gone", wt: null, doc: null, want_result: "done: worktree already gone", updated_at: now } }],
     { project, squad: String(m.squad), member: wt, payload: { id: m.id, path, status: suspended ? "suspended" : "gone" } });
-  if (m.role === "lead") store.db.run("UPDATE squads SET lead_wt = NULL WHERE project = ? AND topic = ? AND lead_wt = ?", [project, String(m.squad), wt]);
+  releaseLead(store, m);
   return true;
 }
 
