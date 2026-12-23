@@ -1213,6 +1213,36 @@ describe("U1: a Builder at its prompt with only a background command", () => {
     expect(t.nudges()).toEqual([NUDGE, NUDGE]);
   });
 
+  function blobRig() {
+    const t = prompt();
+    const at = "2026-10-01T10:00:00.000Z";
+    const call = { type: "tool_use", id: "b", name: "Bash", input: { command: CMD, run_in_background: true } };
+    const result = { type: "tool_result", tool_use_id: "b", content: "Command running in background with ID: bz9" };
+    const started = [JSON.stringify({ type: "assistant", timestamp: at, message: { role: "assistant", content: [call] } }),
+      JSON.stringify({ type: "user", message: { role: "user", content: [result] } })];
+    const blob = (role: string, x: Row) => JSON.stringify({ type: "api-request-blob", message: { role, content: [x] } });
+    const read = (...lines: string[]) => { writeFileSync(t.path, lines.join("\n") + "\n"); return openCalls(t.s, B2); };
+    return { at, call, result, started, blob, read };
+  }
+
+  test("openCalls: an api-request-blob line that repeats the call keeps the job's since", () => {
+    const { at, call, result, started, blob, read } = blobRig();
+    expect(read(...started, blob("assistant", call), blob("user", result))?.background.map((b) => b.since)).toEqual([Date.parse(at) / 1000]);
+  });
+
+  test("openCalls: an api-request-blob line that repeats the result does not reopen a finished job", () => {
+    const { result, started, blob, read } = blobRig();
+    const notice = JSON.stringify({ type: "queue-operation", content: "<task-notification><task-id>bz9</task-id><status>completed</status></task-notification>" });
+    expect(read(...started, notice, blob("user", result))?.background.length).toBe(0);
+  });
+
+  test("openCalls: api-request-blob lines alone open nothing", () => {
+    const { call, result, blob, read } = blobRig();
+    const alone = read(blob("assistant", call), blob("user", result));
+    expect([alone?.foreground, alone?.background.length]).toEqual([false, 0]);
+    expect(read(blob("assistant", call))?.foreground).toBe(false);
+  });
+
   test("openCalls: one parse gives the foreground call and the open background tasks; stepOpen and foregroundOpen keep their answers", () => {
     const t = prompt();
     expect(openCalls(t.s, B2)).toEqual({ foreground: false, background: [{ id: "btp4sj13h", command: CMD, description: "", since: null }], ended: false, endedAt: null });
