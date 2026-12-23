@@ -411,7 +411,7 @@ function fullChecks(rev: Rev, runDir: string, runId: string): boolean {
     // The skill may count project-standards at select and then leave it out of the roster, saying why.
     const why = get(get(path(finS, 0, "roster"), "standards"), "not_run_reason");
     const excluded = typeof why === "string" && why !== ""
-      && !sel.some((e: any) => /^project-standards(-reviewer)?$/.test(get(e, "reviewer"))) ? 1 : 0;
+      && !hasName(sel.map((e: any) => get(e, "reviewer")), "project-standards") ? 1 : 0;
     if (count !== null && count > sel.length + excluded) throw new JqError("roster shorter than select count");
     if (count !== null && count > sel.length) rev.slipNotes?.push(`project-standards was counted at select and not run: ${why}`);
     names = sel.map((e: any) => rawOut(get(e, "reviewer")));
@@ -445,7 +445,7 @@ function fullChecks(rev: Rev, runDir: string, runId: string): boolean {
     // The reviewers that may answer in prose: their file and the report may use either name.
     const prose = bare(sel) === "learnings" || bare(sel) === "learnings-researcher" ? [...forms("learnings"), ...forms("learnings-researcher")]
       : bare(sel) === "agent-native" ? forms("agent-native")
-      : sel === "deployment-verification-agent" ? [sel] : null;
+      : bare(sel) === "deployment-verification-agent" ? forms("deployment-verification-agent") : null;
     if (prose) {
       const paths = jqR(fin, (v, emit) => {
         const u = path(v, "collection", "unstructured_returns");
