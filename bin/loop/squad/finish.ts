@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { now, type Row, type Store } from "../core/store.ts";
 import { redact } from "../core/redact.ts";
-import { roleName, splitRole } from "../messages/messages.ts";
+import { roleName, sendMessage, splitRole } from "../messages/messages.ts";
 
 export const OUTCOMES = ["ok", "failed", "no-pr", "verdict"] as const;
 export type Outcome = (typeof OUTCOMES)[number];
@@ -46,7 +46,20 @@ export function staleGen(s: Store, f: Pick<Finish, "member" | "gen">): string | 
 export const replacedError = (f: Pick<Finish, "member" | "gen">): string =>
   `you were replaced (generation ${f.gen} is not ${memberName(f.member)}'s current one)`;
 
-/** Write one finish row (and a `finish_recorded` event); the same key again returns the row it wrote, created false.
+/** A verdict on a squad with no Orca Run reaches no one by itself (a squad on a Run gets it as `worker_done` mail):
+ *  a message row each to the Lead and every Thinker the squad still has. */
+function tellVerdict(s: Store, f: Finish, key: string, at: number): void {
+  const { project, squad, role, suffix } = f.member;
+  if (s.get("squads", { project, topic: squad })?.run_id) return;
+  const thinkers = s.db.query(`SELECT DISTINCT COALESCE(suffix, '') AS suffix FROM members WHERE project = ? AND squad = ? AND role = 'thinker'
+    AND COALESCE(want, '') != 'gone' AND COALESCE(status, '') != 'gone'`).all(project, squad) as { suffix: string }[];
+  const from = { project, squad, role, suffix, member: f.wt ?? null };
+  const subject = `verdict from ${roleName(role, suffix)}${f.unit ? ` on ${f.unit}` : ""}`;
+  for (const to of [{ role: "lead", suffix: "" }, ...thinkers.map((t) => ({ role: "thinker", suffix: t.suffix }))])
+    sendMessage(s, { to: { project, squad, ...to }, from, subject, body: f.body, key: `verdict:${key}:${roleName(to.role, to.suffix)}` }, at);
+}
+
+/** Write one finish row (and a `finish_recorded` event; a verdict also tells the Lead and Thinker); the same key again returns the row it wrote, created false.
  *  A finish from a replaced generation throws ("you were replaced") and writes nothing, unless its generation
  *  was checked when its request was written (genChecked). */
 export function recordFinish(s: Store, f: Finish, at = now()): { created: boolean; row: Row } {
@@ -57,10 +70,14 @@ export function recordFinish(s: Store, f: Finish, at = now()): { created: boolea
   const had = s.get("finishes", { key });
   if (had) return { created: false, row: had };
   const member = memberName(f.member), unit = f.unit || null, gen = f.gen || null;
-  s.fact("finish_recorded", [{ table: "finishes", key: { key }, set: {
-    project: f.member.project, squad: f.member.squad, member, wt: f.wt ?? null, unit, gen, outcome: f.outcome, body: redact(f.body), at,
-  } }], { project: f.member.project, squad: f.member.squad, unit: unit ?? undefined, member: f.wt ?? undefined,
-    payload: { key, member, outcome: f.outcome, ...(unit ? { unit } : {}), ...(gen ? { gen } : {}) } });
+  // One transaction: the loop closes a Tester once its row is there, so the message must be there with it.
+  s.tx(() => {
+    s.fact("finish_recorded", [{ table: "finishes", key: { key }, set: {
+      project: f.member.project, squad: f.member.squad, member, wt: f.wt ?? null, unit, gen, outcome: f.outcome, body: redact(f.body), at,
+    } }], { project: f.member.project, squad: f.member.squad, unit: unit ?? undefined, member: f.wt ?? undefined,
+      payload: { key, member, outcome: f.outcome, ...(unit ? { unit } : {}), ...(gen ? { gen } : {}) } });
+    if (f.outcome === "verdict") tellVerdict(s, f, key, at);
+  });
   return { created: true, row: s.get("finishes", { key }) as Row };
 }
 

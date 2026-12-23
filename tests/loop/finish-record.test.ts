@@ -77,6 +77,40 @@ describe("recordFinish", () => {
     expect(r.row.gen).toBe("g1");
   });
 
+  const told = (s: Store): Row[] => s.db.query("SELECT * FROM messages ORDER BY id").all() as Row[];
+  const squad = (s: Store, run_id: string | null) => s.upsert("squads", { project: "zzfin", topic: "sq" }, { run_id, observed_at: 1, updated_at: 1 });
+  const seat = (s: Store, id: number, role: string, status = "running") =>
+    s.upsert("members", { id }, { project: "zzfin", squad: "sq", role, suffix: "", status, observed_at: 1, updated_at: 1 });
+  const verdict = { member, unit: "u1-x", outcome: "verdict" as const, body: "fail: login breaks", gen: "g1" };
+
+  test("a verdict sends one message to the Lead and one to the Thinker; the same finish again sends none", () => {
+    const s = store(temp("zzfin-"));
+    squad(s, null); seat(s, 1, "lead"); seat(s, 2, "thinker"); seat(s, 3, "builder");
+    recordFinish(s, verdict, 1000);
+    recordFinish(s, verdict, 2000);
+    expect(told(s).map((m) => m.to_role)).toEqual(["lead", "thinker"]);
+    for (const m of told(s)) expect(m).toMatchObject({ project: "zzfin", squad: "sq", from_role: "tester", subject: "verdict from tester on u1-x", body: "fail: login breaks", sent_at: 1000 });
+  });
+
+  test("a verdict in a squad on an Orca Run sends no message, and neither does another outcome", () => {
+    const s = store(temp("zzfin-"));
+    squad(s, "run-1"); seat(s, 1, "thinker");
+    recordFinish(s, verdict);
+    expect(told(s)).toHaveLength(0);
+    squad(s, null);
+    recordFinish(s, { ...verdict, outcome: "ok" });
+    expect(told(s)).toHaveLength(0);
+  });
+
+  test("a verdict in a squad with no Thinker, or a gone one, still informs the Lead", () => {
+    const s = store(temp("zzfin-"));
+    squad(s, null);
+    recordFinish(s, verdict);
+    seat(s, 1, "thinker", "gone");
+    recordFinish(s, { ...verdict, unit: null });
+    expect(told(s).map((m) => [m.to_role, m.subject])).toEqual([["lead", "verdict from tester on u1-x"], ["lead", "verdict from tester"]]);
+  });
+
   test("parseMember reads the DS_MEMBER shape", () => {
     expect(parseMember("p/sq/builder-u3-x")).toEqual({ project: "p", squad: "sq", role: "builder", suffix: "u3-x" });
     expect(parseMember("p/sq/lead")).toEqual({ project: "p", squad: "sq", role: "lead", suffix: "" });

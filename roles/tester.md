@@ -43,7 +43,8 @@ for the Thinker to triage.
    `worker_done`**, carrying your verdict and the bugs; first record the verdict with
    `~/.dev-studio/bin/ds finish <unit|-> --outcome verdict --body "<verdict and bugs>"` (one
    finishes row; `-` when the pass tested no single unit). On a squad not on Orca (`ds finish` says
-   so: "no worker_done") that row is the whole report: skip `worker_done`. In a feature squad the loop then closes
+   so: "no worker_done") that row is the whole report: skip `worker_done`. Your Lead and Thinker
+   each get your verdict as a message from it, so do not send it to them again. In a feature squad the loop then closes
    you (the env stays up for the operator).
 4. **Supply the e2e / browser proof at ship time** (under `ce-pipeline`). When a unit's
    PR needs its live-UI proof, run the **project's own e2e / browser gate** against the
