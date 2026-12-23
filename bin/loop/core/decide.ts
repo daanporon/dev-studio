@@ -316,7 +316,7 @@ function look(store: Store, m: Row, now: number): Seen {
     switchDue: m.want_result == null && (!ACTED.includes(w.why as string | undefined) || pinsOther(m, w)),
     givenUp: String(m.want_result ?? "").startsWith("failed"), capped: crashCapped(store, m), rebroke: rebroke(store, m, now),
     switchStop: sw.stop, tellLimit: sw.tell, tellOk: sw.ok,
-    ...stops, move, checkpoint: pendingWhy(store, m, { ...stops, move, switchStop: sw.stop }),
+    ...stops, move, checkpoint: pendingWhy(store, m, { ...stops, move, switchStop: sw.stop }, now),
     ...clearFacts(store, m, now),
   } };
 }

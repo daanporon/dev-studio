@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { compare, decide, type Facts } from "../../bin/loop/core/decide.ts";
 import { CHECKPOINT_S, journalPath } from "../../bin/loop/pause/pause.ts";
 import type { TickCtx } from "../../bin/loop/core/plugins.ts";
-import { latest, owed, pendingOf } from "../../bin/loop/pause/stop-checkpoint.ts";
+import { GRACE_S, latest, owed, pendingOf } from "../../bin/loop/pause/stop-checkpoint.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -46,6 +46,7 @@ function write(s: Store, m: Row, line: string) {
 }
 const results = (s: Store) => (s.db.query("SELECT payload FROM events WHERE kind = 'stop_checkpoint' ORDER BY id").all() as Row[])
   .map((e) => JSON.parse(String(e.payload)) as Row).map((p) => `${p.why}:${p.result}`);
+const asks = (s: Store) => (s.db.query("SELECT COUNT(*) AS n FROM stop_checkpoints").get() as { n: number }).n;
 
 describe("a restart wish on an idle Builder", () => {
   test("asks once, waits, and stops only after the line with its generation", () => {
@@ -88,6 +89,9 @@ describe("a restart wish on an idle Builder", () => {
     expect(latest(s, Number(b.id))!.state).toBe("failed");
     expect(readFileSync(journal(s, b), "utf8")).toContain(`[keep] checkpoint failed ${gen}: no checkpoint within 5 minutes of the stop checkpoint instruction`);
     expect(results(s)).toEqual(["restart:failed"]);
+    // the stop is still owed on the next tick: the failed row is reused, not asked again
+    const next = acts(s, T + CHECKPOINT_S + 5);
+    expect([stops(next), pokes(next).length, asks(s)]).toEqual([["restart"], 0, 1]);
   });
 
   test("the wish cleared while waiting: nothing stopped, the ask is dropped", () => {
@@ -102,6 +106,87 @@ describe("a restart wish on an idle Builder", () => {
     acts(s, T + 120);
     const row = latest(s, Number(b.id))!;
     expect(row).toMatchObject({ state: "asking", stop_key: `restart:${T + 100}` });
+  });
+
+  // Note 154: the stop was owed, gone for 6 to 53 seconds, then owed again, and each return asked anew.
+  const gone = { restart_at: null, restart_mode: null, restart_by: null };
+
+  test("the line written while the stop is not owed is verified, and the same stop reuses it", () => {
+    const s = fixture(), b = builder(s, restart());
+    acts(s);
+    const gen = latest(s, Number(b.id))!.generation;
+    write(s, b, `checkpoint ${gen}: done A; next step B`);
+    s.upsert("members", { id: b.id }, gone);
+    expect(stops(acts(s, T + 20))).toEqual([]);
+    expect(latest(s, Number(b.id))).toMatchObject({ state: "verified", generation: gen, settled_at: T + 20 });
+    s.upsert("members", { id: b.id }, restart());
+    const back = acts(s, T + 70);
+    expect([stops(back), pokes(back).length, asks(s)]).toEqual([["restart"], 0, 1]);
+    expect(results(s)).toEqual(["restart:verified"]);
+  });
+
+  const ended = { ...gone, status: "gone", want: "gone", wt: null };
+  test.each([
+    ["the stop has been gone for longer than the grace", gone, "idle", GRACE_S * 5],
+    ["the agent is working", gone, "working", 5],
+    ["the member is gone", ended, "idle", 5],
+  ] as const)("a written line is verified even when %s", (_, set, state, after) => {
+    const s = fixture(), b = builder(s, restart());
+    acts(s);
+    write(s, b, `checkpoint ${latest(s, Number(b.id))!.generation}: done A`);
+    s.upsert("members", { id: b.id }, set);
+    s.upsert("observed_workers", { project: "p", wt: "wt_b" }, { state });
+    acts(s, T + after);
+    expect(results(s)).toEqual(["restart:verified"]);
+  });
+
+  test("an ask without a line is dropped at once when the member is gone", () => {
+    const s = fixture(), b = builder(s, restart());
+    acts(s);
+    s.upsert("members", { id: b.id }, ended);
+    acts(s, T + 5);
+    expect(results(s)).toEqual(["restart:dropped"]);
+  });
+
+  test("a stop that comes and goes before the line is written asks once", () => {
+    const s = fixture(), b = builder(s, restart());
+    expect(pokes(acts(s)).length).toBe(1);
+    let poked = 0;
+    for (let t = 5; t <= 4 * GRACE_S; t += 5) {   // owed for one tick in every eleven
+      s.upsert("members", { id: b.id }, t % 55 === 0 ? restart() : gone);
+      poked += pokes(acts(s, T + t)).length;
+    }
+    expect([poked, asks(s), latest(s, Number(b.id))!.state]).toEqual([0, 1, "asking"]);
+  });
+
+  test("the grace starts when the agent is idle again: while it works, a fallback stop cannot be seen", () => {
+    const s = fixture(), b = builder(s, restart());
+    acts(s);
+    s.upsert("members", { id: b.id }, gone);
+    s.upsert("observed_workers", { project: "p", wt: "wt_b" }, { state: "working" });
+    acts(s, T + 200);
+    s.upsert("observed_workers", { project: "p", wt: "wt_b" }, { state: "idle" });
+    acts(s, T + 205);
+    expect(latest(s, Number(b.id))!.state).toBe("asking");
+    acts(s, T + 200 + GRACE_S);
+    expect(latest(s, Number(b.id))!.state).toBe("dropped");
+  });
+
+  test("a checkpoint whose stop was not owed for CHECKPOINT_S is old: the same stop asks again", () => {
+    const s = fixture(), b = builder(s, restart());
+    acts(s);
+    const gen = String(latest(s, Number(b.id))!.generation);
+    write(s, b, `checkpoint ${gen}: done A`);
+    s.upsert("members", { id: b.id }, gone);
+    acts(s, T + 20);
+    s.upsert("members", { id: b.id }, restart());
+    const back = acts(s, T + 20 + CHECKPOINT_S);
+    expect([stops(back), pokes(back).length, asks(s)]).toEqual([[], 1, 2]);
+    expect(latest(s, Number(b.id))!.generation).not.toBe(gen);
+    // while the stop stays owed, a proved checkpoint does not age: a stop that keeps failing asks no more
+    write(s, b, `checkpoint ${latest(s, Number(b.id))!.generation}: done B`);
+    for (let t = 400; t <= 1200; t += 200) expect(stops(acts(s, T + t))).toEqual(["restart"]);
+    expect(asks(s)).toBe(2);
   });
 
   test("the board sees the pending ask", () => {
