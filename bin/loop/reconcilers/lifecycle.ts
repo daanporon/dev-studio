@@ -62,8 +62,9 @@
 //           U214: a failed check RUN the stretch never sent is news too, but one that only ran again and failed
 //           again on a head already told about waits red_repoke_min (15; 0 = off), needs an idle Builder, and
 //           pokes at most twice a head; its key carries a digest of the failed runs, and the poke names the lanes
+//           feedback-notes-cleanup: a draft whose CI turns green is news once per head (draftGreen)
 //   U2      (main-red-liveness-test) with auto_merge on, a dispatched unit PR into the default branch that is
-//           mergeable and only `behind` gets an `update-branch` action per head (fulfil/update-branch.ts merges
+//           mergeable and only `behind` (its checks may still run) gets an `update-branch` action per head (fulfil/update-branch.ts merges
 //           the base in on GitHub), one PR per repo at a time, lowest PR number first: the slot (episode
 //           `lifecycle:update-branch`, subject the repo, key the PR ref) holds until the PR merges or closes,
 //           turns blocked for another reason, its update fails, or it has not merged DS_LOOP_UPDATE_HOLD_S
@@ -100,7 +101,7 @@ import { cancellationActions } from "../squad/cancel.ts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { expectedChecks, failedChecks, failedLanes, failedLogs, requiredOnly, RUN_HOLD, RUNS_UNREAD, runHeld, runWaits } from "../observers/github.ts";
+import { expectedChecks, failedChecks, failedLanes, failedLogs, requiredOnly, runningLanes, RUN_HOLD, RUNS_UNREAD, runHeld, runWaits } from "../observers/github.ts";
 import { budgetOf, hasBudget, isRateLimit } from "../io/github-budget.ts";
 import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isDoneAnswer, isHumanGate, latestReview, prQuestionKey, rowNotReady, threadGatesFor, threadOrigin } from "../squad/pr-ready.ts";
 import { threadSteps } from "../squad/thread-route.ts";
@@ -187,11 +188,21 @@ const blockingOf = (pr: Row): string[] => (pr.reasons ? String(JSON.parse(String
   .filter((r) => r && r !== "mergeable-unknown" && r !== "checks-running" && !r.startsWith("required:") && !runWaits(r));
 export const reasonsOf = (pr: Row): string[] => { try { return String(JSON.parse(String(pr.reasons ?? '""'))).split(",").filter(Boolean); } catch { return []; } };
 // feedback-fixes-plan U2: what a merge-ready poke says of the checks: the required ones are green, and a check
-// that is not required but failed is named (never news by itself, U214).
+// that is not required but failed or still runs is named (never news by itself, U214).
 export function greenText(store: Store, project: string, pr: Row): string {
-  const lanes = failedLanes(docOf(pr), expectedChecks(store, project));
-  return `required checks green${lanes.length ? `; not required and failed: ${lanes.map((c) => c.name).join(", ")}` : ""}`;
+  const doc = docOf(pr), expected = expectedChecks(store, project), lanes = failedLanes(doc, expected), going = runningLanes(doc, expected);
+  return `required checks green${lanes.length ? `; not required and failed: ${lanes.map((c) => c.name).join(", ")}` : ""}${going.length ? `; not required and still running: ${going.join(", ")}` : ""}`;
 }
+// feedback-notes-cleanup: a draft whose CI is green waits for its Builder to mark it ready. `draft` is a blocking reason
+// before and after CI ends, so this is news of its own, once per head. A required check nobody posted yet means CI is not
+// done (a human gate aside), and a conflicting draft needs a push first.
+function draftGreen(store: Store, project: string, pr: Row): boolean {
+  const reasons = reasonsOf(pr);
+  if (pr.detail !== "full" || pr.ci !== "green" || !reasons.includes("draft") || reasons.includes("conflicting")) return false;
+  const gates = humanCheckNames(store, project);
+  return reasons.every((r) => !r.startsWith("required:") || isHumanGate(r.slice(9), gates));
+}
+const DRAFT_GREEN = " CI is green: mark it ready if the reviews cover this head.";
 
 // U178: what a red stretch (one `since`) has told its Builder, kept as JSON in the lifecycle:news
 // episode's `result`: the head it last heard about, the blocking reasons it was sent (a failed check
@@ -214,6 +225,8 @@ function heard(store: Store, project: string, pr: Row): Heard {
       runs.push(...f.map((c) => `${c.name}#${c.run}`));
     } else sent.push(r);
   }
+  // By head: `sent` lasts the whole stretch, and each head's green is news.
+  if (draftGreen(store, project, pr)) sent.push(`draft-green:${doc.headRefOid ?? ""}`);
   return { head: String(doc.headRefOid ?? ""), sent, threads, runs };
 }
 function toldOf(row: Row | null, since: unknown): Told | null {
@@ -313,7 +326,7 @@ function endDisarmCard(store: Store, project: string, ref: string): void {
 
 // U77: what a watched PR's Builder should hear. Null while nothing is news: a local-only squad, a PR
 // not read in full, a verdict that is only waiting (checks still running), or merged/closed. The key is
-// `pr-news|<head sha>|<verdict>|<reasons>`; on a blocked PR, U178's `fresh` decides whether it is news.
+// `pr-news|<head sha>|<verdict>|<reasons>` (and `|green` on a draft whose CI is green); on a blocked PR, U178's `fresh` decides whether it is news.
 // U182: a conflicting or behind PR is told to merge the base in (never rebase), the way the repo's
 // AGENTS.md says; only a project with `base_update rebase` keeps the rebase wording.
 function prNews(store: Store, project: string, pr: Row, u: Row, applies: boolean, sf: string, dflt: string | null, approval = false): { key: string; text: string } | null {
@@ -322,7 +335,8 @@ function prNews(store: Store, project: string, pr: Row, u: Row, applies: boolean
   const failed = list.includes("checks-failing") ? failedChecks(doc, expectedChecks(store, project)) : [];
   // U214: the failed runs are in the key, so a repeat is a poke of its own, not a retry counted toward the cap.
   const digest = failed.length ? `|${createHash("sha1").update(failed.map((c) => `${c.name}#${c.run}`).sort().join(",")).digest("hex").slice(0, 8)}` : "";
-  const key = `pr-news|${doc.headRefOid ?? ""}|${pr.verdict}|${reasons}${digest}`, slug = String(u.slug), head = `dev-studio loop: PR #${pr.pr} for your unit ${slug}`;
+  const green = draftGreen(store, project, pr);
+  const key = `pr-news|${doc.headRefOid ?? ""}|${pr.verdict}|${reasons}${digest}${green ? "|green" : ""}`, slug = String(u.slug), head = `dev-studio loop: PR #${pr.pr} for your unit ${slug}`;
   if (pr.verdict === "ready") {
     // U1: a unit marked for a person's approval merges only once a person approved this head.
     const person = approval ? ", but the unit needs a person's approval of this head before it merges: the PR waits on a person (the operator's Approve on the board, or an approval on GitHub from a person with write access), not on you" : "";
@@ -344,7 +358,7 @@ function prNews(store: Store, project: string, pr: Row, u: Row, applies: boolean
       to.push(`the branch is ${list.includes("conflicting") ? `conflicting with ${b}` : `behind ${b}`}: merge ${b} in (not a rebase), with the command the repo's AGENTS.md names if it names one, resolve, push.`);
     }
   }
-  if (list.includes("draft")) to.push("the PR is a draft.");
+  if (list.includes("draft")) to.push(`the PR is a draft.${green ? DRAFT_GREEN : ""}`);
   if (!to.length) return null;
   return { key, text: `${head} changed (${reasons}): ${to.join(" ")}${pullFirst(store, project, pr)} The loop pokes you again when the PR changes; do not poll GitHub. If a blocker needs the Lead, orch.sh ask it.` };
 }
@@ -355,10 +369,11 @@ type Updatable = { nwo: string; n: number; ref: string; head: string; topic: str
 const updateEp = (ref: string, head: string) => `update-branch:${ref}|${head}`;
 const updateClaim = (store: Store, project: string, ref: string) => store.get("episodes", { project, subject: ref, kind: "action:update-branch" });
 // U2: the loop merges the base into this PR itself: auto_merge on, a dispatched unit's open PR into the
-// default branch, mergeable, `behind` its only reason, and no update of this head failed.
+// default branch, mergeable, `behind` its only reason, and no update of this head failed. Checks that still run on
+// a behind head do not hold the update (feedback-notes-cleanup): that head cannot merge, whatever they say.
 function loopUpdates(store: Store, project: string, pr: Row, u: Row, dflt: string | null): boolean {
   if (u.status !== "dispatched" || !dflt || pr.base !== dflt || pr.state !== "OPEN" || pr.gone_at || pr.mergeable !== "MERGEABLE") return false;
-  const reasons = pr.reasons ? String(JSON.parse(String(pr.reasons))).split(",").filter(Boolean) : [];
+  const reasons = reasonsOf(pr).filter((r) => r !== "checks-running");
   if (reasons.length !== 1 || reasons[0] !== "behind" || autoMerge(store, project) === "off") return false;
   const ref = String(pr.ref), head = headOf(pr);
   const failed = store.get("episodes", { project, subject: ref, kind: UPDATE_FAILED });
@@ -578,12 +593,13 @@ export function run(ctx: TickCtx): Action[] {
           const last = Math.max(Number(ep.observed_at ?? 0), toldOf(store.get("episodes", nk), pr.since)?.at ?? 0, p ? p.since : Number(w.last_output_at ?? 0));
           return t - last >= staleRepoke * 60 ? { prompt: !!p } : null;
         };
+        const green = draftGreen(store, project, pr) ? DRAFT_GREEN : "";   // told() counts it as sent, so each text below says it
         let q: { prompt: boolean } | null = null;
         const told = () => tell(store, project, topic, slug, pr, prNews(store, project, pr, u, u.status === "dispatched", sf, dflt)?.key ?? null, t);
         if (n === 0 || (same && row!.state === "armed" && n < 2)) {
           const text = n === 0 && round > 0
-            ? `dev-studio loop: PR #${pr.pr} for your unit ${slug} has a new blocker (${newText}) after the loop's earlier pokes; it is not merge-ready (${reasons}).${threadList(pr)}${pullFirst(store, project, pr)} ${fix}`
-            : `dev-studio loop: PR #${pr.pr} for your unit ${slug} is not merge-ready (${reasons}).${threadList(pr)}${pullFirst(store, project, pr)} ${fix}`;
+            ? `dev-studio loop: PR #${pr.pr} for your unit ${slug} has a new blocker (${newText}) after the loop's earlier pokes; it is not merge-ready (${reasons}).${green}${threadList(pr)}${pullFirst(store, project, pr)} ${fix}`
+            : `dev-studio loop: PR #${pr.pr} for your unit ${slug} is not merge-ready (${reasons}).${green}${threadList(pr)}${pullFirst(store, project, pr)} ${fix}`;
           const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}${rs}#${n + 1}`, { allowWorking: claude(m) });
           out.push(...w.actions);
           if (w.status === "sent") store.upsert("episodes", sk, { squad: topic, episode_key: key, count: n + 1, state: "poked", source: "loop", started_at: same ? row!.started_at : t, observed_at: t,
@@ -592,7 +608,7 @@ export function run(ctx: TickCtx): Action[] {
         } else if (same && row!.state === "poked" && n === 1 && (q = quiet(row!))) {
           // U275: the Builder went quiet after the first poke without pushing: the second comes after
           // stale_repoke_min, so the Lead and card timers (which run from it) follow.
-          const text = `dev-studio loop: PR #${pr.pr} for your unit ${slug} is still not merge-ready (${reasons}) and nothing has changed for ${staleRepoke} min.${threadList(pr)} ${fix}`;
+          const text = `dev-studio loop: PR #${pr.pr} for your unit ${slug} is still not merge-ready (${reasons}) and nothing has changed for ${staleRepoke} min.${green}${threadList(pr)} ${fix}`;
           const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}${rs}#2`, { allowWorking: q.prompt });
           out.push(...w.actions);
           if (w.status === "sent") { store.upsert("episodes", sk, { squad: topic, episode_key: key, count: 2, state: "poked", source: "loop", observed_at: t, next_at: t }); told(); }
@@ -601,7 +617,7 @@ export function run(ctx: TickCtx): Action[] {
           // one more pr-stale poke per session, once it is idle; it does not count toward the two.
           const last = toldOf(store.get("episodes", nk), pr.since), session = Math.max(Number(m.placed_at ?? 0), Number(m.cleared_at ?? 0));
           if (session > (last?.at ?? Number(row!.observed_at ?? 0))) {
-            const text = `dev-studio loop: PR #${pr.pr} for your unit ${slug} is still not merge-ready (${reasons}); an earlier session of yours was told, this one was not.${threadList(pr)} ${fix}`;
+            const text = `dev-studio loop: PR #${pr.pr} for your unit ${slug} is still not merge-ready (${reasons}); an earlier session of yours was told, this one was not.${green}${threadList(pr)} ${fix}`;
             const w = wake(ctx, bwt, text, "pr-stale", `${pr.problem ?? ""}|${pr.since ?? ""}${rs}#s${session}`);
             out.push(...w.actions);
             if (w.status === "sent") told();

@@ -302,7 +302,7 @@ export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null
     // U2: the runs on the branch the checks do not list (read only for a PR otherwise ready, readRuns).
     runs = runReasons(pr);
     failing = judged.some(isFailed) || runs.some((r) => r.startsWith("run-failed:"));
-    running = judged.some((c) => c?.__typename === "CheckRun" ? (c.status ?? "") !== "COMPLETED" : ["EXPECTED", "PENDING"].includes(c?.state ?? ""));
+    running = judged.some(isRunning);
     missing = missingRequired(pr, ctx, expected);
     noResult = expectedMissing(ctx, expected).length > 0 || runs.some(runWaits);
   } else {
@@ -342,6 +342,7 @@ const judgedChecks = (ctx: any[], expected: string[], base: string[]): any[] => 
 const isFailed = (c: any): boolean => c?.__typename === "CheckRun"
   ? c.status === "COMPLETED" && FAILED_RUN.includes(c.conclusion ?? "")
   : ["FAILURE", "ERROR"].includes(c?.state ?? "");
+const isRunning = (c: any): boolean => c?.__typename === "CheckRun" ? (c.status ?? "") !== "COMPLETED" : ["EXPECTED", "PENDING"].includes(c?.state ?? "");
 // The checks prHealth judged failed on a full node, for the unit PR news poke: name, the check run's
 // id (a job id: `gh run view --job <id> --log-failed`) when it is a CheckRun, and `run` (U214), what
 // tells one failed run of a check from the next: the CheckRun's databaseId, a StatusContext's createdAt.
@@ -361,6 +362,11 @@ export function failedLanes(node: any, expected: string[] = []): Failed[] {
   if (!live.some((c) => c?.isRequired === true)) return runs;
   const judged = judgedChecks(ctx, expected, []);
   return [...live.filter((c) => !judged.includes(c) && isFailed(c)).map(asFailed), ...runs];
+}
+// feedback-notes-cleanup: the checks outside the judged ones that still run, by name (the merge-ready text names them).
+export function runningLanes(node: any, expected: string[] = []): string[] {
+  const ctx = nodeCtx(node), judged = judgedChecks(ctx, expected, []);
+  return [...new Set(latestRuns(ctx).filter((c) => !judged.includes(c) && isRunning(c)).map((c) => String(c.name ?? c.context ?? "?")))];
 }
 // How to read why each failed: a check run by its job, a workflow run by its id.
 export const failedLogs = (fs: Failed[]): string[] => fs.flatMap((c) => c.id !== null ? [`gh run view --job ${c.id} --log-failed`] : c.runId ? [`gh run view ${c.runId} --log-failed`] : []);
