@@ -24,7 +24,7 @@ export async function run(args: string[]): Promise<number> {
     // The row is recorded as from the operator, so a squad role must not write one. The Studio and the operator's shell may.
     const who = senderAt(s, toplevel());
     if (who.squad && who.role !== "studio") {
-      const hint = who.role === "lead" ? "Ping the operator with ~/.dev-studio/bin/role/ask-operator.sh" : `Ask your Lead with ~/.dev-studio/bin/role/orch.sh ask <squad-run> "<question>"`;
+      const hint = who.role === "lead" ? "Ping the operator with ~/.dev-studio/bin/role/ask-operator.sh" : `Ask your Lead with ~/.dev-studio/bin/role/orch.sh ask ${s.get("squads", { project: who.project!, topic: who.squad })?.run_id || who.squad} "<question>"`;
       console.error(`ds ask: you are ${who.project}/${who.squad}/${roleName(who.role, who.suffix)} — ds ask is the operator's command and records the question as theirs. ${hint}, or message a member with ds msg send.`);
       return 2;
     }

@@ -73,6 +73,12 @@ const OPERATOR_ONLY: Record<string, string> = {
   "account-reset-use": "uses a free reset grant — only the loop does that, for an operator's Use press on the board or before a grant expires",
 };
 
+/** The arguments the message ops need; the backend's own "no 'send' off Orca" hid a missing one. */
+const MESSAGE_ARGS: Record<string, string[]> = {
+  send: ["<run>", "<subject>", "<body>"], "send-worker": ["<wt>", "<subject>", "<body>"],
+  reply: ["<msg_id>", "<run>", "<body>"], ask: ["<run>", "<question>"],
+};
+
 /** The squad state file (`<state>/<label>/squads/<topic>.json`) whose run_id is `run`, first in glob order. */
 function squadFileOfRun(run: string): string {
   const state = stateRoot();
@@ -111,6 +117,12 @@ export async function run(argv: string[]): Promise<number> {
     writeErr(`orch.sh: '${op}' ${OPERATOR_ONLY[op]}; it is refused here.\n`);
     return 2;
   }
+  const needs = MESSAGE_ARGS[op];
+  if (needs && argv.length - 1 < needs.length) {
+    writeErr(`orch.sh: ${op}: missing ${needs.slice(argv.length - 1).join(" ")}\n`);
+    writeErr(`usage: orch.sh ${op} ${needs.join(" ")}\n`);
+    return 2;
+  }
   if (dsLoopOn() && ROW_OPS.has(op)) {
     const rc = await viaRows(op, argv.slice(1));
     if (rc != null) return rc;
@@ -130,7 +142,7 @@ export async function run(argv: string[]): Promise<number> {
   const got = await runCmd([BACKEND, ...argv]);
   writeOut(got.out); writeErr(got.err);
   const rc = got.rc;
-  if (rc === 0 || argv.length < 3) return rc;
+  if (rc === 0) return rc;
   if (!/dispatch_inactive|requires an active (supervised )?dispatch|no active (supervised )?dispatch|dispatch (is )?(closed|not found|missing)/i.test(got.out + "\n" + got.err)) return rc;
   const runId = argv[1], question = argv[2];
   if (!/^[A-Za-z0-9_-]+$/.test(runId)) return rc;
@@ -156,7 +168,6 @@ const printed = (o: unknown) => writeOut(JSON.stringify(o) + "\n");
 
 /** The loop-root form of a message op (U276); null when the rows can't carry it and the backend should. */
 async function viaRows(op: string, a: string[]): Promise<number | null> {
-  if (a.length < (op === "ask" ? 2 : 3)) return null;
   const s = open();
   try {
     const me = senderAt(s, toplevel());
