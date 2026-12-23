@@ -120,10 +120,8 @@ test("an unchanged transcript is not read again", () => {
 
 const squadLine = (c: Case): string | undefined => (buildBoard("p", "", setup(c).root) as any).squads[0].why;
 const NO_PR = "u1's Builder is idle with no PR. The Lead has to act.";
-test("squad line: none while the Builder waits for its own job, with no PR or a red one", () => {
-  expect(squadLine({ lines: job() }) ?? "").toBe("");
-  expect(squadLine({ lines: job(), red: true }) ?? "").toBe("");
-});
+test("squad line: none while the Builder waits for its own job with no PR", () => expect(squadLine({ lines: job() }) ?? "").toBe(""));
+test("squad line: none while the Builder waits for its own job on a red PR", () => expect(squadLine({ lines: job(), red: true }) ?? "").toBe(""));
 test("squad line: a Builder with nothing open, or blocked on input, still gives it", () => {
   expect(squadLine({ lines: [ended] })).toBe(NO_PR);
   expect(squadLine({ lines: [ended], red: true })).toContain("Its Builder is idle: the Lead has to act.");
