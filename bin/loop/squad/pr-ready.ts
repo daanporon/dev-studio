@@ -22,6 +22,7 @@
 import { basename, dirname } from "node:path";
 import { limit, limitInt } from "../settings/limits.ts";
 import { openReadOnly, type Row, type Store } from "../core/store.ts";
+import { baseRequired, isFailed, isPending, judgedChecks, nodeCtx } from "./checks-judge.ts";
 
 // The project's expected checks, as the GitHub observer reads them: unset (or `-`) is none.
 export function expectedChecks(store: Store, project: string): string[] {
@@ -82,30 +83,12 @@ export function rowNotReady(r: Row, strict = true, extra: string[] = []): string
 }
 
 type Check = { name: string; failed: boolean; pending: boolean; required: boolean; kind: "run" | "status" };
-// The checks on a full PR node (its observed doc), judged as the GitHub observer judges them.
+// The checks on a full PR node (its observed doc), judged by the GitHub observer's own code (squad/checks-judge.ts).
 export function checksOf(r: Row, expected: string[] = []): Check[] {
   let doc: Row = {};
   try { doc = JSON.parse(String(r.doc ?? "{}")) as Row; } catch { return []; }
-  const commits = doc.commits as Row | undefined;
-  const nodes = (commits?.nodes ?? []) as Row[];
-  const commit = nodes[0]?.commit as Row | undefined;
-  const rollup = commit?.statusCheckRollup as Row | undefined;
-  const contexts = rollup?.contexts as Row | undefined;
-  let ctx: unknown[] = (contexts?.nodes ?? []) as unknown[];
-  // A head keeps every run of a check (a retarget may cancel the older): only the newest
-  // non-skipped run of an expected check is judged, as the observer judges them.
-  const runs = ctx.filter((c) => { const x = c as Row; return x.__typename === "CheckRun" && x.databaseId != null && expected.includes(String(x.name ?? "")) && !["SKIPPED", "NEUTRAL"].includes(String(x.conclusion ?? "")); });
-  ctx = ctx.filter((c) => !runs.some((r) => (r as Row).name === (c as Row)?.name && Number((r as Row).databaseId) > Number((c as Row)?.databaseId ?? 0)));
-  // Judged as the observer judges them: the required checks plus the expected ones, when any
-  // check is required; otherwise all of them.
-  const anyRequired = ctx.some((c) => (c as Row).isRequired === true);
-  const judged = anyRequired ? ctx.filter((c) => (c as Row).isRequired === true || expected.includes(String((c as Row).name ?? (c as Row).context ?? ""))) : ctx;
-  return (Array.isArray(judged) ? judged : []).map((c) => {
-    const x = c as Row, name = String(x.name ?? x.context ?? "");
-    const failed = x.__typename === "CheckRun"
-      ? x.status === "COMPLETED" && ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"].includes(String(x.conclusion ?? ""))
-      : ["FAILURE", "ERROR"].includes(String(x.state ?? ""));
-    const pending = x.__typename === "CheckRun" ? String(x.status ?? "") !== "COMPLETED" : ["EXPECTED", "PENDING"].includes(String(x.state ?? ""));
+  return judgedChecks(nodeCtx(doc), expected, baseRequired(doc)).map((c) => {
+    const x = c as Row, name = String(x.name ?? x.context ?? ""), failed = isFailed(c), pending = isPending(c);
     return { name, failed, pending, required: x.isRequired === true, kind: x.__typename === "CheckRun" ? "run" as const : "status" as const };
   }).filter((c) => c.name);
 }

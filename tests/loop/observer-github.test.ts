@@ -18,6 +18,7 @@ import { fakeGithub, fromFixture, loadPrs, type FakeGithub } from "../../bin/loo
 import { buildQuery, carrySince, expectedChecks, failedChecks, FULL_PER_POST, githubObserver, prHealth, problemKey, MAX_INTERVAL_S, MERGE_BACKFILL_S, poll, type Gh, storedDoc } from "../../bin/loop/observers/github.ts";
 import { prHealthLine } from "../../bin/lib/lib.ts";
 import { emptyPoll, failedLanes, failedLogs, parseRuns, readRuns, RUNS_UNREAD, type BranchRun } from "../../bin/loop/observers/github.ts";
+import { askState } from "../../bin/loop/squad/pr-ready.ts";
 import type { RestLimit } from "../../bin/loop/io/github-budget.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -1318,5 +1319,70 @@ describe("runs on the branch the checks do not list", () => {
     runs = [{ ...runs[0], status: "completed", conclusion: "success" }];
     await o.run(ctx(s, T + 30));
     expect(pr(s, "acme/app#93")).toMatchObject({ verdict: "ready", ci: "green" });
+  });
+});
+
+// feedback-notes-cleanup-fixes: a check of an older run of a workflow is not judged while a newer run of that
+// workflow on the head is unfinished: the PR waits on the newer run, and is never ready on what it replaces.
+describe("a run replaced by a newer run of its workflow", () => {
+  const TESTS = 1, LINT = 2;
+  const run = (id: number, status: string, workflow = TESTS) => ({ status, workflowRun: { databaseId: id, workflow: { databaseId: workflow } } });
+  const check = (name: string, id: number, conclusion: string | null, checkSuite: object, isRequired = true) =>
+    ({ __typename: "CheckRun", name, databaseId: id, status: conclusion ? "COMPLETED" : "IN_PROGRESS", conclusion, isRequired, checkSuite });
+  const node = (checks: object[]): any => ({ state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", reviewDecision: null,
+    reviewThreads: { nodes: [] }, baseRef: null, commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: checks } } } }] } });
+  const read = (checks: object[], exp: string[] = []) => { const h = prHealth(node(checks), exp)!; return `${h.verdict}\t${h.reasons.join(",")}\t${h.ci}`; };
+  const names = (checks: object[]) => failedChecks(node(checks)).map((c) => c.name);
+  const asked = (checks: object[]) => askState({ state: "OPEN", reasons: JSON.stringify(prHealth(node(checks))!.reasons.join(",")), doc: JSON.stringify(node(checks)) })!.blockers;
+  const old = check("tests", 11, "FAILURE", run(100, "COMPLETED"));
+  const RUNNING = "waiting\tchecks-running\tpending", FAILING = "blocked\tchecks-failing\tred";
+
+  test("an old failure with a newer unfinished run on the head is running, and names no failed check", () => {
+    // the newer run has not created `tests` yet, only a job that goes before it
+    const checks = [old, check("setup", 12, null, run(101, "IN_PROGRESS"))];
+    expect(read(checks)).toBe(RUNNING);
+    expect(read(checks, ["tests"])).toBe(RUNNING);
+    expect(names(checks)).toEqual([]);
+    expect(asked(checks)).toEqual(["checks-running"]);
+    // between two jobs every listed check is done, but the run is not
+    for (const s of ["QUEUED", "IN_PROGRESS", "WAITING", "PENDING", "REQUESTED"]) expect(read([old, check("setup", 12, "SUCCESS", run(101, s))])).toBe(RUNNING);
+    // a cancelled check, and a skipped one in the newer run, are no different
+    expect(read([check("tests", 11, "CANCELLED", run(100, "COMPLETED")), check("setup", 12, null, run(101, "IN_PROGRESS"))])).toBe(RUNNING);
+    expect(read([old, check("tests", 12, "SKIPPED", run(101, "IN_PROGRESS"))])).toBe(RUNNING);
+  });
+
+  test("the old failure counts again when the newer run ended with that job skipped or missing", () => {
+    for (const newer of [check("tests", 12, "SKIPPED", run(101, "COMPLETED")), check("setup", 12, "SUCCESS", run(101, "COMPLETED"))]) {
+      expect(read([old, newer])).toBe(FAILING);
+      expect(names([old, newer])).toEqual(["tests"]);
+      expect(asked([old, newer])).toEqual(["checks-failing"]);
+    }
+    // a failure in the unfinished newer run itself is news at once
+    expect(read([old, check("tests", 12, "FAILURE", run(101, "IN_PROGRESS"))])).toBe(FAILING);
+  });
+
+  test("a newer run that shows only a job that is not required is running, never ready, whatever the older run said", () => {
+    const lane = check("setup", 12, "SUCCESS", run(101, "IN_PROGRESS"), false), other = check("title", 9, "SUCCESS", run(90, "COMPLETED", LINT));
+    for (const conclusion of ["FAILURE", "SUCCESS"]) expect(read([check("tests", 11, conclusion, run(100, "COMPLETED")), lane, other])).toBe(RUNNING);
+  });
+
+  test("a newer run of one workflow leaves another workflow's failure standing", () => {
+    const lint = check("lint", 10, "FAILURE", run(99, "COMPLETED", LINT)), going = check("setup", 12, null, run(101, "IN_PROGRESS"));
+    expect(read([lint, going])).toBe("blocked\tchecks-failing,checks-running\tred");
+    expect(names([old, lint, going])).toEqual(["lint"]);
+    // a check that names no workflow is never replaced this way
+    expect(read([check("tests", 11, "FAILURE", { workflowRun: { databaseId: 100 } }), check("setup", 12, "SUCCESS", run(101, "IN_PROGRESS"))])).toBe(FAILING);
+  });
+
+  test("the observer's query and finish-unit's read ask for the run's workflow and whether it ended", async () => {
+    const want = /checkSuite ?\{ ?status workflowRun ?\{ ?databaseId workflow ?\{ ?databaseId ?\} ?\} ?\}/;
+    expect(buildQuery([{ nwo: "acme/app", tracked: [7] }])).toMatch(want);
+    const dir = tmp(), stub = join(dir, "gh"), keep = { DS_GH: process.env.DS_GH, GH: process.env.GH };
+    writeFileSync(stub, `#!/usr/bin/env bash\nprintf '%s\\n' "$@" > "${dir}/args"\necho '{}'\n`, { mode: 0o755 });
+    try {
+      delete process.env.GH; process.env.DS_GH = stub;
+      await prHealthLine("acme/app", "7");
+    } finally { for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
+    expect(readFileSync(join(dir, "args"), "utf8")).toMatch(want);
   });
 });
