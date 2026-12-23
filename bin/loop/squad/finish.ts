@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { now, type Row, type Store } from "../core/store.ts";
 import { redact } from "../core/redact.ts";
+import { onSide } from "./backend.ts";
 import { leadAndThinkers, roleName, sendMessage, splitRole } from "../messages/messages.ts";
 
 export const OUTCOMES = ["ok", "failed", "no-pr", "verdict"] as const;
@@ -46,11 +47,18 @@ export function staleGen(s: Store, f: Pick<Finish, "member" | "gen">): string | 
 export const replacedError = (f: Pick<Finish, "member" | "gen">): string =>
   `you were replaced (generation ${f.gen} is not ${memberName(f.member)}'s current one)`;
 
-/** A verdict on a squad with no Orca Run reaches no one by itself (a squad on a Run gets it as `worker_done` mail):
+/** Whether the member's newest row puts it on a side host, where it is on no Orca Run whatever its squad is. */
+export function onSideHost(s: Store, m: Member): boolean {
+  const row = s.db.query("SELECT host FROM members WHERE project = ? AND squad = ? AND role = ? AND COALESCE(suffix, '') = ? ORDER BY id DESC")
+    .get(m.project, m.squad, m.role, m.suffix) as Row | null;
+  return onSide(row?.host);
+}
+
+/** A verdict from a worker with no Orca Run reaches no one by itself (one on a Run sends it as `worker_done` mail):
  *  a message row each to the Lead and every Thinker the squad still has. */
 function tellVerdict(s: Store, f: Finish, key: string, at: number): void {
   const { project, squad, role, suffix } = f.member;
-  if (s.get("squads", { project, topic: squad })?.run_id) return;
+  if (s.get("squads", { project, topic: squad })?.run_id && !onSideHost(s, f.member)) return;
   const from = { project, squad, role, suffix, member: f.wt ?? null };
   const subject = `verdict from ${roleName(role, suffix)}${f.unit ? ` on ${f.unit}` : ""}`;
   for (const to of leadAndThinkers(s, project, squad))

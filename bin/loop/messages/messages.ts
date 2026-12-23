@@ -85,8 +85,6 @@ const wtDir = (wt: string) => (wt.includes("::") ? wt.slice(wt.indexOf("::") + 2
 export const fromCaller = (c: Caller): Sender =>
   ({ project: c.project, squad: c.squad, role: c.role, suffix: c.suffix, member: c.owner_wt || null });
 
-// The default idempotency key: the same sender, receiver and text inside one 5-minute window is the
-// same message (a retried send-role, as the old request key was).
 /** The squad's Lead and each Thinker it still has (a Thinker's newest member row decides). */
 export function leadAndThinkers(s: Store, project: string, squad: string): { role: string; suffix: string }[] {
   const thinkers = s.db.query(`SELECT DISTINCT COALESCE(m.suffix, '') AS suffix FROM members m WHERE m.project = ? AND m.squad = ? AND m.role = 'thinker'
@@ -96,6 +94,8 @@ export function leadAndThinkers(s: Store, project: string, squad: string): { rol
   return [{ role: "lead", suffix: "" }, ...thinkers.map((t) => ({ role: "thinker", suffix: t.suffix }))];
 }
 
+// The default idempotency key: the same sender, receiver and text inside one 5-minute window is the
+// same message (a retried send-role, as the old request key was).
 function keyOf(to: Addr, from: Sender, subject: string, body: string, at: number): string {
   const h = createHash("sha1");
   for (const p of [from.member ?? from.role, subject, body, String(Math.floor(at / 300))]) h.update(p + "\0");

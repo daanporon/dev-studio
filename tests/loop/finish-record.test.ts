@@ -102,6 +102,14 @@ describe("recordFinish", () => {
     expect(told(s)).toHaveLength(0);
   });
 
+  test("a member on a side host is on no Run, so its verdict is sent in an Orca Run squad too", () => {
+    const s = store(temp("zzfin-"));
+    squad(s, "run-1"); seat(s, 1, "tester");
+    s.upsert("members", { id: 1 }, { host: "zzside" });
+    recordFinish(s, verdict);
+    expect(told(s).map((m) => m.to_role)).toEqual(["lead"]);
+  });
+
   test("a verdict in a squad with no Thinker, or a gone one, still informs the Lead", () => {
     const s = store(temp("zzfin-"));
     squad(s, null);
