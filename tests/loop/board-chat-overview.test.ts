@@ -85,3 +85,44 @@ test("with no question and no member in trouble the first box says nothing needs
     expect(t.$(".chat-ov .detail > .box").textContent).toContain("nothing needs you");
   } finally { t.close(); }
 });
+
+const sentence = { text: "Reading the made-up board file now.", at: now - 300, unit: "Carry the made-up thing" };
+const crewAtWork = () => squad({
+  units: [{ slug: "u1-carry", plan_unit: "U1", title: "Carry the made-up thing", state: "building", builder_wt: "wt-ab" }],
+  members: [member("lead", "wt-al", { state: "working" }), member("thinker", "wt-at"),
+    member("builder", "wt-ab", { label: "builder-u1-carry", state: "working", doing: sentence })] });
+
+test("Working now sits after Needs you with one row per working member, and a row opens its tab", async () => {
+  const t = await open(crewAtWork());
+  try {
+    await t.overview();
+    expect(t.boxes().join(" | ")).toMatch(/^✓ nothing needs you \| Working now \| Flow/);
+    const rows = t.all(".chat-ov .working-now .wn-row");
+    expect(rows.map((r) => r.getAttribute("title"))).toEqual(["lead", "builder-u1-carry"]);
+    expect(rows[0].querySelector(".wn-who").textContent).toBe("lead");
+    expect(rows[0].textContent).toContain("working");
+    expect(rows[0].textContent).not.toContain("ago");
+    expect(rows[1].querySelector(".wn-who").textContent).toBe("U1");
+    expect(rows[1].querySelectorAll(".robot").length).toBe(1);
+    expect(rows[1].textContent).toContain("Carry the made-up thing");
+    expect(rows[1].textContent).toContain("Reading the made-up board file now.");
+    expect(rows[1].textContent).toContain("5m ago");
+    await t.click(rows[1]);
+    expect(t.shownTab()).toBe("builder-u1-carry");
+    await t.until(() => t.$(".chat-panel .chat-member"), "the member box");
+    const doing = t.all(".chat-panel .chat-member .activity.doing");
+    expect(doing.length).toBe(1);
+    expect(doing[0].textContent).toContain("Reading the made-up board file now.");
+  } finally { t.close(); }
+});
+
+test("with nobody working there is no Working now box, and an idle member's box has no sentence", async () => {
+  const t = await open(squad());
+  try {
+    await t.overview();
+    expect(t.all(".chat-ov .working-now").length).toBe(0);
+    await t.click(t.tabs()[1]);
+    await t.until(() => t.$(".chat-panel .chat-member"), "the member box");
+    expect(t.all(".chat-panel .chat-member .activity.doing").length).toBe(0);
+  } finally { t.close(); }
+});

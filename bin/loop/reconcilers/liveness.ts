@@ -22,7 +22,7 @@ import { stopping } from "../squad/cancel.ts";
 // and the operator (a project alert) for the Studio, or for anything whose one above is broken
 // too. RECHECK_MIN after a request with the member still broken: one alert; a new break within
 // REBREAK_MIN of a request: one alert and no request. A working member silent for quiet_nudge_min
-// (but not yet hung) is asked once per output episode whether it is stuck.
+// (but not yet hung), with nothing typed to it in that time, is asked once per output episode whether it is stuck.
 //
 // The episodes rows reuse the sweep's marker keys (import-markers.ts), so the loop never repeats
 // what the sweep already sent: subject <topic>.<who> (the Studio's is _studio), kinds `poke`
@@ -113,6 +113,7 @@ import { lastStart, stopCalledSince } from "../squad/member-state.ts";
 import { onContract, wtHost } from "../squad/backend.ts";
 import { hostUnreachable } from "../squad/host-reach.ts";
 import { finishOf } from "../squad/finish-read.ts";
+import { lastTyped } from "../pause/typed.ts";
 import { UNREAD, WAITING } from "../messages/messages.ts";
 import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { runningHold } from "../squad/running-hold.ts";
@@ -817,8 +818,11 @@ class Pass {
     if (!b) {
       if (w?.state === "working") {
         const out = Number(w.last_output_at ?? 0);
+        // Any text the loop typed restarts this clock, a wake that left no `deliveries` row too (typed.ts); the
+        // hung clock (broken()) does not count those. The episode stays the output's: one poke per silence.
+        const spoken = Math.max(quietSince(this.store, this.project, wt, w), lastTyped(this.store, this.project, wt));
         // A Builder at its prompt gets the idle ladder's nudges instead (idleBuilder).
-        if (out > 0 && this.now - out >= this.k.quiet * 60 && !this.longStep(wt, out) && !this.promptOpen(key)) {
+        if (out > 0 && this.now - spoken >= this.k.quiet * 60 && !this.longStep(wt, out) && !this.promptOpen(key)) {
           this.poke(squad, `${key}.quiet`, wt, "quiet", `quiet|${wt}|${out}`, this.k.quiet, 1, QUIET_POKE_TEXT, true);
         }
       }

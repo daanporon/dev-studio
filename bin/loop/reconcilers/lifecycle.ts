@@ -80,7 +80,9 @@
 //           idle Lead quiet for DS_SWEEP_DONE_IDLE_MIN, episode `done|<topic>|<slug#pr,…>`. ds-feedback-triage-plan U4:
 //           the all-done, retest-due and parked pokes wait while the squad has an open blocking question, and a
 //           retest the Lead or Thinker answered with `ds retest none|defer` (retest.ts) is poked no more. A done squad
-//           reopened on an operator chat (squad/chat-reopen.ts) gets none of the three and is set done again once quiet
+//           reopened on an operator chat (squad/chat-reopen.ts) gets none of the three and is set done again once quiet.
+//           The all-done nudge also waits for a requested or unfinished Tester or Researcher, and is not repeated
+//           for the same units once the Lead took a turn after it (squad/wrap-up.ts)
 // worktree.remove is sent again every DS_LOOP_LIFECYCLE_RETRY_S (600) while it still
 // applies (the episode carries the period), as the sweep re-tried it every run.
 // Facts are one setIf plus one event in one transaction, so the same tick's export and U7 see them.
@@ -115,6 +117,7 @@ import { allDone as allDoneIn, retestDue, settleIn } from "../squad/retest.ts";
 import { chatReopened } from "../squad/chat-reopen.ts";
 import { IDLE_SEAT, idleSeats, idleSeatText } from "../squad/idle-seat.ts";
 import { answered, AT_REST, restKey, restText, restUnits } from "../squad/at-rest.ts";
+import { testOrResearchOpen, wrapUpAnswered } from "../squad/wrap-up.ts";
 import { paused } from "../pause/pause.ts";
 import { onContract } from "../squad/backend.ts";
 import { finishOf } from "../squad/finish-read.ts";
@@ -1089,8 +1092,10 @@ export function run(ctx: TickCtx): Action[] {
       out.push(...wake(ctx, lead, ptext, "parked", pep).actions);
       continue;
     }
+    if (testOrResearchOpen(store, project, topic)) continue;
     const ep = `done|${topic}|${done.map((u) => `${u.slug}#${u.pr}`).sort().join(",")}`;
     const text = `dev-studio loop: every unit of your squad is done (PR merged) or cancelled, and none is held. Do the testability handoff to your Thinker (skip it for docs-only or one-unit squads), check the Try it page is current, then set-status done and tell the operator to press Close squad on the board (or run /ds-close-squad ${topic} in the Studio). ${debriefOn(store, project) ? "Write no debrief now: the loop asks for it when the operator archives." : "Debriefs are off for this project: write none."} The loop never closes a squad.`;
+    if (wrapUpAnswered(store, project, topic, lead, ep, t)) continue;
     out.push(...wake(ctx, lead, text, "all-done", ep).actions);
   }
   out.push(...updateQueue(store, project, t, updates, onTrack));

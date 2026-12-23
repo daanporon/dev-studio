@@ -13,6 +13,7 @@ import { Loop } from "../../bin/loop/core/tick.ts";
 import liveness, { QUIET_POKE_TEXT, builderHead, foregroundOpen, leadVerdict, linesEnded, longStepOpen, openCalls, operatorWait, stepOpen, turnEnded } from "../../bin/loop/reconcilers/liveness.ts";
 import ready from "../../bin/loop/reconcilers/ready.ts";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
+import { noteTyped } from "../../bin/loop/pause/typed.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const DIALOG = readFileSync(join(import.meta.dir, "..", "fixtures", "screens", "claude-auto-mode-dialog.txt"), "utf8");
@@ -593,6 +594,40 @@ describe("step 2: hung, quiet, exited", () => {
     t.world.set(STUDIO, { state: "working", out: T - 13 * MIN });
     await t.tick(T);
     expect(t.pokes().map((a) => a.member)).toEqual([LEAD]);
+  });
+
+  test("quiet: text typed 5 min ago holds the quiet poke for the full quiet time; silent past it: poked once", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "working", out: T - 20 * MIN });
+    noteTyped(t.s, "fx", "demo", LEAD, T - 5 * MIN);
+    await t.tick(T);
+    await t.tick(T + 6 * MIN);
+    expect(t.pokes()).toEqual([]);
+    await t.tick(T + 7 * MIN);
+    expect(t.pokes().map((a) => [a.member, (a.payload as Row).text])).toEqual([[LEAD, QUIET_POKE_TEXT]]);
+    await t.tick(T + 8 * MIN);
+    expect(t.pokes()).toHaveLength(1);
+  });
+
+  test("quiet: a delivery row or a turn that began 5 min ago holds the quiet poke too", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "working", out: T - 20 * MIN });
+    t.s.db.run("INSERT INTO deliveries (project, squad, member, kind, text, tries, state, at) VALUES ('fx', 'demo', ?, 'chat', 'hi', 1, 'verified', ?)", [LEAD, T - 5 * MIN]);
+    await t.tick(T);
+    expect(t.pokes()).toEqual([]);
+    const u = setup();
+    u.world.set(LEAD, { state: "working", out: T - 20 * MIN, since: T - 5 * MIN });
+    await u.tick(T);
+    expect(u.pokes()).toEqual([]);
+  });
+
+  test("quiet: a wake just typed does not move the hung clock", async () => {
+    const t = setup();
+    t.world.set(LEAD, { state: "working", out: T - 31 * MIN });
+    for (const min of [20, 10, 1]) noteTyped(t.s, "fx", "demo", LEAD, T - min * MIN);
+    await t.tick(T);
+    expect(t.pokes()).toEqual([]);
+    expect(leadVerdict(t.s, "fx", LEAD, T)).toEqual({ verdict: "hung", since: T - 31 * MIN });
   });
 
   test("quiet: an obsolete capacity wait cannot suppress the normal quiet poke", async () => {

@@ -27,6 +27,7 @@ import phases from "../../bin/loop/reconcilers/phases.ts";
 import decider from "../../bin/loop/core/decide.ts";
 import { alertGone, dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
 import { wake } from "../../bin/loop/pause/wake.ts";
+import { lastTyped } from "../../bin/loop/pause/typed.ts";
 import { markStopping, resetStopping } from "../../bin/loop/core/stopping.ts";
 import { seed, T, type Seed } from "./contract-seed.ts";
 import { tempRoot } from "./temp-roots.ts";
@@ -417,6 +418,30 @@ describe("pokes", () => {
     expect(typed(s).map((c) => [c.id, c.text])).toEqual([[termOf(s, "lead"), "ping"]]);
     expect(req(s, id).done_at).toBe(T + 5);
     expect(JSON.parse(String(req(s, id).result))).toEqual({ ok: true, delivered: "started", delivery: null });
+  });
+
+  test("a typed wake is noted for the quiet poke, leaves no delivery row and is never typed again", async () => {
+    const s = imported({ turn_confirm: undefined });
+    s.upsert("observed_workers", { project: "fx", wt: LEAD }, { state: "idle", observed_at: T });
+    let sent = false;
+    const waker: Reconciler = { name: "zz-wake", run: (ctx) => { if (sent) return []; sent = true; return wake(ctx, LEAD, "news", "pr-news", "e1").actions; } };
+    const { tick } = rig(s, { extra: [waker] });
+    expect(lastTyped(s, "fx", LEAD)).toBe(0);
+    await tick(T);
+    await tick(T + 5);
+    expect(typed(s).map((c) => c.text)).toEqual(["news"]);
+    expect(lastTyped(s, "fx", LEAD)).toBeGreaterThanOrEqual(T);
+    expect(s.db.query("SELECT COUNT(*) AS n FROM deliveries").get()).toEqual({ n: 0 });
+    await tick(T + 3600);
+    expect(typed(s)).toHaveLength(1);
+  });
+
+  test("a send that failed is not noted as typed", async () => {
+    const s = imported();
+    seedOf(s).fail("terminal.send", "boom");
+    pokeReq(s, "ping");
+    await rig(s).tick(T);
+    expect(lastTyped(s, "fx", LEAD)).toBe(0);
   });
 
   test("a second request with the same key is a no-op", async () => {
