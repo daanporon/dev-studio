@@ -368,6 +368,8 @@ function openCallsRead(store: Store, wt: string): OpenCalls | null {
     if (!line.includes("tool_") && !line.includes("task-notification") && !line.includes("run_in_background")) continue;
     let j: Row;
     try { j = JSON.parse(line); } catch { continue; } // the cut first line, a half-written last one
+    // Claude Code repeats earlier tool_use and tool_result entries in these, with no timestamp.
+    if (j?.type === "api-request-blob") continue;
     const c = j?.message?.content;
     const done = (text: string) => { if (text.includes("<task-notification>")) for (const [bid] of bgIds) if (text.includes(bid) && /<status>(completed|failed|killed|stopped)/.test(text)) bgIds.delete(bid); };
     done(line); // queue-operation and attachment records carry the notice outside message.content
