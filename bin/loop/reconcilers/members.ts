@@ -278,17 +278,21 @@ function retireOneShots(ctx: TickCtx): void {
   for (const m of rows) {
     const squad = String(m.squad);
     if (stopping(store, project, String(m.wt)) || paused(store, m as { project: string }) || starting(m, ctx.now, store)) continue;
-    const v = view(store, m), agent = reality(store, m, ctx.now);
+    const v = view(store, m);
+    if (v !== "stopped" && !(m.role === "reviewer" && v === "running" && idleS > 0)) continue;
+    const agent = reality(store, m, ctx.now);
     let why: string;
-    if (v === "stopped" && agent === "none") {
+    if (v === "stopped") {
+      if (agent !== "none") continue;
       if (m.role === "researcher") {
         if (!keeps.has(squad)) keeps.set(squad, squadDoc(store, project, squad)?.keep_researchers === true);
         if (keeps.get(squad)) continue;
       }
       why = `${m.role} pass finished`;
-    } else if (m.role === "reviewer" && v === "running" && (agent === "none" || agent === "running") && idleS > 0 && quietReviewer(store, m, agent, ctx.now, idleS)) {
+    } else {
+      if ((agent !== "none" && agent !== "running") || !quietReviewer(store, m, agent, ctx.now, idleS)) continue;
       why = "reviewer quiet";
-    } else continue;
+    }
     store.want("member", String(m.id), "gone", { by: "loop", why });
   }
 }

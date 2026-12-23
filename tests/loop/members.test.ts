@@ -215,6 +215,25 @@ describe("a Reviewer that reported and went quiet is closed", () => {
     expect(want(r).want).toBe("gone");
   });
 
+  test("a chat request still waiting keeps it", async () => {
+    const r = rig(); reviewer(r);
+    mail(r, "from", T);
+    r.s.db.run("INSERT INTO requests (project, squad, member, kind, key, created_at) VALUES ('fx', 'demo', ?, 'chat', 'c1', ?)", [REV, T + 60]);
+    await r.check(T + 24 * H);
+    expect(want(r).want).toBe("running");
+  });
+
+  test("its answer to the operator starts the quiet time again", async () => {
+    const r = rig(); reviewer(r);
+    mail(r, "from", T);
+    r.s.db.run("INSERT INTO observed_chat (project, wt, turns) VALUES ('fx', ?, ?)", [REV, JSON.stringify([
+      { role: "user", from: "operator", text: "hi", at: T + 60 }, { role: "assistant", text: "done", at: T + 11 * H }])]);
+    await r.check(T + 13 * H);
+    expect(want(r).want).toBe("running");
+    await r.check(T + 23 * H);
+    expect(want(r).want).toBe("gone");
+  });
+
   test("an operator chat, sent or typed, starts the quiet time again", async () => {
     for (const c of ["chat request", "typed turn"]) {
       const r = rig(); reviewer(r);
