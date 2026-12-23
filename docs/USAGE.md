@@ -939,7 +939,8 @@ without pictures has no such row, and nothing waits for them before a merge. The
 
 ### Why a squad stands still
 
-A running squad with open units, no agent of a unit working and nothing under **Needs you** shows one
+A running squad with open units, no agent of a unit working (or waiting for its own job or its PR's
+checks) and nothing under **Needs you** shows one
 line on its row, its page and in the text board: what it waits for, since when (when that is known), and
 whether it goes on by itself or who has to act. For example:
 
@@ -1521,7 +1522,7 @@ A member whose turn has ended but that still waits is not shown as asleep. Its r
 reduced motion), and the board says what it waits for: **waiting for its own job: <the job's description> · 12 min** (a
 command it started in the background), or, for a Builder, **waiting for the checks on PR #<n>**. The words show on a line under
 its Crew row, in the robot's tooltip, in the unit's detail and beside the chat's robot; a state cell says `waiting`. A member
-that Orca reads as waiting for your answer gets the amber mark **waiting for your input**. Every other mark (stopped, limit,
+that Orca reads as waiting for your answer gets the amber mark **waiting for your input**. The Roles list of an opened account marks it the same way. Every other mark (stopped, limit,
 stuck, paused, held) comes first. Only Claude members show a job, and a background watch or your own review page is not one.
 The same robot starts each row of an opened squad's Crew list and the member's box in the full-screen chat's right panel;
 a role with no robot keeps the state dot.
