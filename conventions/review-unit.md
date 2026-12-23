@@ -14,6 +14,10 @@ itself and never ends.
 
 ## Which review runs
 
+Run it in your unit's worktree. From the dev-studio host checkout (`~/.dev-studio`) or on the default
+branch (what `origin/HEAD` names, else `main` or `master`) it exits 2 before any engine starts,
+names the folder and writes no review record.
+
 The script leaves a receipt for HEAD, so commit first. `finish-unit.sh` checks the receipt.
 
 | Kind | When |

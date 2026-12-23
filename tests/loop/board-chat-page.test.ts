@@ -1,7 +1,7 @@
 // crew-terminal-access U3: the board's chat panel (web/board.html ChatPanel) and its entry on a question card,
 // rendered with stub hooks in the board-pause-page.test.ts style: htm's tagged template becomes {strings, values}.
 import markdownit from "markdown-it";
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -21,6 +21,13 @@ const attrAfter = (root: any, marker: string, attr: string) => {
   for (let i = 0; i < n.values.length; i++) { seen ||= seg[i].includes(marker); if (seen && seg[i].trimEnd().endsWith(attr + "=")) return n.values[i]; }
   throw new Error(`no ${attr} after ${marker}`);
 };
+
+// The card ignores choice clicks for 600 ms after it shows a question: later() moves the page's clock past that.
+const realNow = Date.now;
+let skew = 0;
+const later = (ms = 600) => { skew += ms; };
+beforeEach(() => { skew = 0; Date.now = () => realNow() + skew; });
+afterEach(() => { Date.now = realNow; });
 
 // A tiny hook runtime: useState by call order, effects kept to run (and clean up) by hand.
 function hooks() {
@@ -443,7 +450,7 @@ const cardOf = (root: any) => nodes(root).find((n) => n.strings.startsWith("<div
 const dockOf = (root: any): string | null => cardOf(root) ? String(cardOf(root).values[0]).slice("chat-dock ".length) : null;
 const lineBtn = (root: any) => nodes(root).find((n) => n.strings.includes("chat-dline"));
 // The card starts folded: the operator's click on the folded line opens it.
-const openCard = (p: any) => { fnIn(lineBtn(p.render()))(); return p.render(); };
+const openCard = (p: any) => { fnIn(lineBtn(p.render()))(); p.render(); later(); return p.render(); };
 const questionView = (root: any) => nodes(root).find((n) => n.strings.includes("data-chat-question"));
 const dockBtn = (root: any, cls: string) => nodes(root).find((n) => n.strings.includes(cls) && n.strings.startsWith("<div class=\"chat-dhd\""));
 const hasKeyRow = (root: any) => nodes(root).some((n) => n.strings.includes('class="chat-keys"'));
@@ -965,6 +972,7 @@ test("chat-view-switcher U1: ⤢ fills the panel and ⤡ returns; ⤢ holds over
   p.setData({ ...idle, questions: [bq("q1", { since: "2026-11-25T11:00:00Z" })] });
   root = p.render();
   expect(dockOf(root)).toBe("full");   // the operator's pick holds over a new blocking asking
+  later();   // a new asking starts the choice pause again
   const choices = nodes(qoptions(p, questionView(root))).filter((n) => n.strings.startsWith("<button key="));
   await fnIn(choices[0])();
   expect(cardOf(p.render())).toBeUndefined();   // the only question is answered: no card
@@ -1014,6 +1022,7 @@ test("U2: two open questions page '1 of 2', the screen menu first; a choice post
   // Next: the board question; its choice answers it.
   navFns(root)[1]();
   root = p.render();
+  later();
   expect(flat(cardOf(root))).toContain("2 of 2");
   expect(flat(questionView(root))).toContain("Title q1");
   const choices = nodes(qoptions(p, questionView(root))).filter((n) => n.strings.startsWith("<button key="));
@@ -1177,6 +1186,58 @@ describe("U5: a safety-check prompt the board can't press doesn't look pressable
   });
 });
 
+test("a choice click right after the card opens or pages to another question sends nothing", async () => {
+  Date.now = () => 1_000_000 + skew;   // a still clock: the pause is exact
+  const p = panel();
+  p.render();
+  p.setData({ ...idle, questions: [bq("q1"), bq("q2")] });
+  fnIn(lineBtn(p.render()))();
+  p.render();   // the page draws right after a click, which starts the pause
+  const choose = () => fnIn(nodes(qoptions(p, questionView(p.render()))).find((n) => n.strings.startsWith("<button key=")))();
+  await choose();
+  later(599);
+  await choose();
+  expect(p.answers.length).toBe(0);
+  navFns(p.render()).at(-1)();   // ›: the next question starts the pause again
+  p.render();
+  later(599);
+  await choose();
+  expect(p.answers.length).toBe(0);
+  later(1);
+  await choose();
+  expect(p.answers.map((x: any) => x[2])).toEqual(["q2"]);
+});
+
+test("⤢ and ⤡ start the choice pause again", async () => {
+  Date.now = () => 1_000_000 + skew;
+  const p = panel();
+  p.render();
+  p.setData({ ...idle, questions: [bq("q1")] });
+  openCard(p);
+  const choose = () => fnIn(nodes(qoptions(p, questionView(p.render()))).find((n) => n.strings.startsWith("<button key=")))();
+  for (const size of ["full", "open"]) {
+    pressFull(p);
+    expect(dockOf(p.render())).toBe(size);
+    later(599);
+    await choose();
+    expect(p.answers.length).toBe(0);
+  }
+  later(1);
+  await choose();
+  expect(p.answers.map((x: any) => x[2])).toEqual(["q1"]);
+});
+
+test("a screen menu press right after the card opens sends no key", async () => {
+  const p = panel();
+  p.render();
+  p.setData({ ...idle, screen: { tail: menuTail, menu: 3, prompt: ["Proceed?"], options: ["Yes", "No", "Other"], at: T, age_s: 1 } });
+  fnIn(lineBtn(p.render()))();
+  const view = questionView(p.render());
+  await fnIn(nodes(view).find((n) => n.strings.startsWith("<button key=") && n.strings.includes("chat-qopt")))();
+  await fnIn(btnWith(view, "Esc · leave the menu"))();
+  expect(p.posts.length).toBe(0);
+});
+
 test("U2: a screen menu with no board question has one button per option that posts api/keys with its digit, and Esc leaves the menu", async () => {
   const p = panel();
   p.render();
@@ -1189,6 +1250,7 @@ test("U2: a screen menu with no board question has one button per option that po
   expect(p.posts).toEqual([["api/keys", { project: "p", topic: "one", wt: "/w/b 1", keys: ["2"] }]]);
   // After the press the card folds.
   expect(dockOf(p.render())).toBe("folded");
+  later();
   await fnIn(btnWith(questionView(root), "Esc · leave the menu"))();
   expect(p.posts.at(-1)).toEqual(["api/keys", { project: "p", topic: "one", wt: "/w/b 1", keys: ["Escape"] }]);
 });
