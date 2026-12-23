@@ -62,7 +62,7 @@ import { feedbackRepo } from "../feedback/post.ts";
 import { budgetBackAt, budgetOf, budgetShare, hasBudget, isRateLimit, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
 import { parseExtRef } from "../squad/ext-ref.ts";
 import { runningHold } from "../squad/running-hold.ts";
-import { replacedAsPending } from "../squad/replaced-runs.ts";
+import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx, notSkipped } from "../squad/checks-judge.ts";
 
 export type GhResult = { code: number; stdout: string; stderr: string };
 export type Gh = (query: string) => Promise<GhResult>;
@@ -91,7 +91,6 @@ export function ghCli(timeoutMs = 60_000): Gh {
 // --- pr_health, ported -----------------------------------------------------------------------
 
 export type Health = { verdict: "ready" | "waiting" | "blocked" | "merged" | "closed"; reasons: string[]; ci: "green" | "red" | "pending" | "none" };
-const FAILED_RUN = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"];
 const truthy = (v: unknown) => v !== false && v !== null && v !== undefined; // jq's truthiness
 const openThreads = (t: any): any[] => (Array.isArray(t?.nodes) ? t.nodes : []).filter((x: any) => x?.isResolved !== true);
 const unresolved = (t: any) => openThreads(t).length;
@@ -255,27 +254,9 @@ export async function readRuns(p: Poll, runs: Runs): Promise<number> {
 // and ready, and that can last forever (the sweep's required_only).
 export const requiredOnly = (reasons: string[]) => reasons.length > 0 && reasons.every((r) => r.startsWith("required:"));
 
-const notSkipped = (c: any) => !["SKIPPED", "NEUTRAL"].includes(c?.conclusion ?? "");
 function expectedMissing(ctx: any[], expected: string[]): string[] {
   const landed = new Set(ctx.filter(notSkipped).map((c) => c?.name ?? c?.context));
   return expected.filter((c) => !landed.has(c));
-}
-// A head keeps every run of a check (a rerun or a retarget adds one, and a workflow's concurrency group
-// cancels the older), so per check name only the newest run that did not skip is judged, and a CANCELLED
-// run with any newer run of its name (a skipped one too) is superseded and not judged at all (U3).
-// GitHub matches a required check by its name alone, so the name is the key here too. What is left of an older
-// run while a newer run of its workflow is unfinished reads as pending (squad/replaced-runs.ts).
-function latestRuns(ctx: any[]): any[] {
-  const runs = ctx.filter((c) => c?.__typename === "CheckRun" && c.databaseId != null);
-  const newer = (c: any, which: (r: any) => boolean) => runs.some((r) => r.name === c?.name && r.databaseId > (c?.databaseId ?? 0) && which(r));
-  return replacedAsPending(ctx.filter((c) => !newer(c, notSkipped) && !(isCancelled(c) && newer(c, () => true))), ctx);
-}
-const isCancelled = (c: any) => c?.__typename === "CheckRun" && c.status === "COMPLETED" && c.conclusion === "CANCELLED";
-// The contexts the base branch requires: rulesets plus classic protection's refUpdateRule.
-function baseRequired(pr: any): string[] {
-  const rules = (pr.baseRef?.rules?.nodes ?? []).filter((r: any) => r?.type === "REQUIRED_STATUS_CHECKS")
-    .flatMap((r: any) => (r.parameters?.requiredStatusChecks ?? []).map((c: any) => c?.context));
-  return [...rules, ...(pr.baseRef?.refUpdateRule?.requiredStatusCheckContexts ?? [])].filter((c): c is string => typeof c === "string" && c !== "");
 }
 // A status check the base branch requires that the head's rollup does not carry at all:
 // required:<context>, one per name, sorted, a comma as ";".
@@ -298,13 +279,13 @@ export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null
   const done = answered(pr.reviewThreads, viewer), threads = unresolved(pr.reviewThreads) - done;
   let failing: boolean, running: boolean, noResult = false, none: boolean, missing: string[] = [], runs: string[] = [];
   if (pr.commits !== undefined) {
-    const ctx: any[] = (pr.commits?.nodes ?? [])[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
+    const ctx = nodeCtx(pr);
     const judged = judgedChecks(ctx, expected, baseRequired(pr));
     none = ctx.length === 0;
     // U2: the runs on the branch the checks do not list (read only for a PR otherwise ready, readRuns).
     runs = runReasons(pr);
     failing = judged.some(isFailed) || runs.some((r) => r.startsWith("run-failed:"));
-    running = judged.some((c) => c?.__typename === "CheckRun" ? (c.status ?? "") !== "COMPLETED" : ["EXPECTED", "PENDING"].includes(c?.state ?? ""));
+    running = judged.some(isPending);
     missing = missingRequired(pr, ctx, expected);
     noResult = expectedMissing(ctx, expected).length > 0 || runs.some(runWaits);
   } else {
@@ -330,25 +311,10 @@ export function prHealth(pr: any, expected: string[] = [], viewer: Viewer = null
   return { verdict: blocked ? "blocked" : reasons.length ? "waiting" : "ready", reasons, ci: failing ? "red" : running || noResult ? "pending" : none ? "none" : "green" };
 }
 
-// While no posted check reads isRequired, every check is judged; when the base requires contexts (or
-// the project expects some) that have not posted yet, a check outside them whose newest run was
-// CANCELLED reads as not finished, not failed (U3): GitHub cancels a run whose replacement waits in the
-// workflow's concurrency group, and that replacement is not in the rollup until it starts.
-const judgedChecks = (ctx: any[], expected: string[], base: string[]): any[] => {
-  const live = latestRuns(ctx);
-  if (live.some((c) => c?.isRequired === true)) return live.filter((c) => c?.isRequired === true || expected.includes(c?.name ?? c?.context ?? ""));
-  const required = [...base, ...expected], landed = new Set(ctx.filter(notSkipped).map((c) => c?.name ?? c?.context));
-  if (required.every((n) => landed.has(n))) return live;
-  return live.map((c) => (isCancelled(c) && !required.includes(c.name ?? "") ? { ...c, status: "PENDING", conclusion: null } : c));
-};
-const isFailed = (c: any): boolean => c?.__typename === "CheckRun"
-  ? c.status === "COMPLETED" && FAILED_RUN.includes(c.conclusion ?? "")
-  : ["FAILURE", "ERROR"].includes(c?.state ?? "");
 // The checks prHealth judged failed on a full node, for the unit PR news poke: name, the check run's
 // id (a job id: `gh run view --job <id> --log-failed`) when it is a CheckRun, and `run` (U214), what
 // tells one failed run of a check from the next: the CheckRun's databaseId, a StatusContext's createdAt.
 const runOf = (c: any): string => String(c?.databaseId ?? c?.createdAt ?? "");
-const nodeCtx = (node: any): any[] => (node?.commits?.nodes ?? [])[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
 const asFailed = (c: any) => ({ name: String(c.name ?? c.context ?? "?"), id: c.databaseId ?? null, run: runOf(c) });
 // `runId` (U2): a workflow run on the branch the checks do not list, read with `gh run view <runId> --log-failed`.
 export type Failed = { name: string; id: number | null; run: string; runId?: number };
@@ -410,7 +376,7 @@ const threadsSel = (first: number, node = THREAD_NODE) => `reviewThreads(first: 
 // approval never counts), and its head commit's parents and signature (U1: a release carries across the loop's base
 // update only to GitHub's merge of the base into the approved head, squad/approval.ts baseMergeOn). feedback-fixes-plan U2:
 // each check run names its workflow run, so a run on the branch the checks list is not read as one started by hand;
-// the run's workflow and its suite's status tell a check a newer run is replacing (squad/replaced-runs.ts).
+// the run's workflow and its suite's status tell a check a newer run is replacing (squad/checks-judge.ts).
 const full = (n: number) => `${LIGHT} author { login } files(first: 100) { nodes { path } } headRefOid mergeable mergeStateStatus autoMergeRequest { enabledAt } ${threadsSel(100)} `
   + `baseRef { rules(first: 50) { nodes { type parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } refUpdateRule { requiredStatusCheckContexts } } `
   + `commits(last: 1) { nodes { commit { oid parents(first: 2) { nodes { oid } } signature { wasSignedByGitHub } statusCheckRollup { contexts(first: 100) { nodes { __typename `
