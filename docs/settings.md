@@ -300,7 +300,8 @@ A red unit PR is one stretch from the read that blocks it until it is ready, mer
 closed or waits on a `required:<context>` alone; GitHub reshuffling its reasons on one
 head does not start a new one (U178). In a stretch the Builder gets two pr-stale pokes (the second after a push, or after `stale_repoke_min` of quiet),
 plus one per new session (placed or cleared after its last poke about the PR); pr-news
-only for a new head or a blocking reason the stretch has not sent yet; the Lead one
+only for a new head, a blocking reason the stretch has not sent yet, or a draft whose CI
+turned green (once per head: "mark it ready if the reviews cover this head"); the Lead one
 request `stale_lead_min` after the second poke (or after its due time when the loop could not
 send it: a limited, paused or busy Builder, a draft in its prompt); and the Studio one alert
 `stale_alert_min` after that. Once that ladder is spent (the Lead's request went out, or the
