@@ -589,6 +589,14 @@ goes when the squad closes). To keep a squad's finished Researchers, run
 Lead); `off`, the default, retires them again from the next tick. Closing or suspending the squad
 still removes them.
 
+**Quiet Reviewers close too.** A Reviewer that sent its report and then had no mail or operator chat,
+in or out, for [`reviewer_idle_h`](settings.md) hours (12; `0` = off) is closed the same way: notes
+copied out, worktree removed, unsaved work kept as a leftover. Only mail and chat since that Reviewer was
+asked for count, so a restart does not reset the clock. A Reviewer that is working or paused, has unread
+mail or an open question, sits on an unreachable host, never sent a report or that you stopped stays.
+One that recorded `ds finish` is closed once its agent stops. A follow-up after the close needs a new
+Reviewer, which reads the change again.
+
 `--stop "<cmd>"` registers how to stop what the entry hosts (one line, at most 500 characters; write
 it so it works from any folder, e.g. `docker compose -p <name> down`). When the entry ends with its
 squad or its owner (not when it is only down, and never on `ds unexpose`), the loop runs the command

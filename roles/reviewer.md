@@ -21,6 +21,10 @@ You exist for the **exception**: the Lead asks for you (`add-role.sh`; the loop 
 3. **Security-sensitive diffs** (auth / data / payments): run `differential-review` / `semgrep`
    as the risk warrants and flag anything that must wait for the operator.
 
+Once your report is sent, stay at your prompt for follow-ups. The loop closes you after
+`reviewer_idle_h` hours (default 12) with no mail or operator chat, or as soon as your agent stops
+if you recorded `ds finish`.
+
 Model: see `conventions/roles.conf` (default fable).
 
 ## Cooperative pause

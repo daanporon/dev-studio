@@ -175,6 +175,104 @@ describe("a finished Researcher is retired", () => {
   });
 });
 
+describe("a Reviewer that reported and went quiet is closed", () => {
+  const REV = "local::/home/user/orca/workspaces/demo/ds-dev-studio-reviewer-demo";
+  const H = 3600, iso = (at: number) => new Date(at * 1000).toISOString();
+  // A Reviewer the Lead asked for at T - 100, up in its own terminal; its report goes out at T.
+  const reviewer = (r: Seed) => {
+    r.s.db.run(`INSERT INTO members (project, squad, wt, role, suffix, status, want, want_by, want_at, want_result, since, updated_at, observed_at)
+      VALUES ('fx', 'demo', ?, 'reviewer', 'u5', 'running', 'running', 'lead', ?, 'done', ?, ?, ?)`, [REV, T - 600, iso(T - 100), T, T]);
+    return r.up("reviewer", "g-rev");
+  };
+  let sent = 0;
+  const mail = (r: Seed, dir: "from" | "to", at: number, o: { read?: boolean; needsReply?: boolean } = {}) => {
+    const [to, toS, from, fromS] = dir === "from" ? ["lead", "", "reviewer", "u5"] : ["reviewer", "u5", "lead", ""];
+    r.s.db.run(`INSERT INTO messages (key, project, squad, to_role, to_suffix, from_project, from_squad, from_role, from_suffix, subject, body, needs_reply, sent_at, delivered_at, read_at)
+      VALUES (?, 'fx', 'demo', ?, ?, 'fx', 'demo', ?, ?, 's', 'b', ?, ?, ?, ?)`,
+    [`rev-${++sent}`, to, toS, from, fromS, o.needsReply ? 1 : 0, at, at, o.read === false ? null : at]);
+  };
+  const want = (r: Seed) => r.s.db.query("SELECT want FROM members WHERE wt = ?").get(REV) as Row;
+  const quietWhy = (r: Seed) => r.events("want").filter((e) => e.new === "gone").map((e) => [e.by, e.why]);
+
+  test("after 12 hours of quiet, not before", async () => {
+    const r = rig(); reviewer(r);
+    mail(r, "from", T);
+    await r.check(T + 11 * H);
+    expect(want(r).want).toBe("running");
+    await r.check(T + 12 * H);
+    expect(want(r).want).toBe("gone");
+    expect(quietWhy(r)).toEqual([["loop", "reviewer quiet"]]);
+    expect(r.refused).toEqual([]);
+  });
+
+  test("a follow-up at hour 11 starts the quiet time again", async () => {
+    const r = rig(); reviewer(r);
+    mail(r, "from", T);
+    mail(r, "to", T + 11 * H);
+    await r.check(T + 13 * H);
+    expect(want(r).want).toBe("running");
+    await r.check(T + 23 * H);
+    expect(want(r).want).toBe("gone");
+  });
+
+  test("an operator chat, sent or typed, starts the quiet time again", async () => {
+    for (const c of ["chat request", "typed turn"]) {
+      const r = rig(); reviewer(r);
+      mail(r, "from", T);
+      if (c === "chat request") r.s.db.run("INSERT INTO requests (project, squad, member, kind, key, created_at, done_at) VALUES ('fx', 'demo', ?, 'chat', 'c1', ?, ?)", [REV, T + 11 * H, T + 11 * H]);
+      else r.s.db.run("INSERT INTO observed_chat (project, wt, turns) VALUES ('fx', ?, ?)", [REV, JSON.stringify([{ role: "user", from: "operator", text: "hi", at: T + 11 * H }])]);
+      await r.check(T + 13 * H);
+      expect([c, want(r).want]).toEqual([c, "running"]);
+    }
+  });
+
+  test("kept: no report, unread mail, an open question, working, stopped by the operator, unreachable, limit 0", async () => {
+    const cases = ["no report", "unread", "question", "working", "stopped", "unreachable", "off"];
+    for (const c of cases) {
+      const r = rig(), t = reviewer(r);
+      if (c !== "no report") mail(r, "from", T, { needsReply: c === "question" });
+      else mail(r, "to", T);
+      if (c === "unread") mail(r, "to", T + 1, { read: false });
+      if (c === "working") r.fake.terms.get(t)!.state = "working";
+      if (c === "stopped") r.s.db.run("UPDATE members SET want = 'stopped', want_by = 'operator' WHERE wt = ?", [REV]);
+      if (c === "unreachable") r.s.db.run("UPDATE members SET host = 'side-a' WHERE wt = ?", [REV]);
+      if (c === "off") r.s.db.run("INSERT INTO config (project, file, key, value, observed_at) VALUES ('fx', 'limits.conf', 'reviewer_idle_h', '0', ?)", [T]);
+      await r.check(T + 24 * H);
+      expect([c, want(r).want]).toEqual([c, c === "stopped" ? "stopped" : "running"]);
+    }
+  });
+
+  test("a new Reviewer under an old name does not inherit the old report", async () => {
+    const r = rig(); reviewer(r);
+    mail(r, "from", T - 1000);
+    await r.check(T + 24 * H);
+    expect(want(r).want).toBe("running");
+  });
+
+  test("restarted after its report, or its agent dead: still closed", async () => {
+    for (const c of ["restarted", "dead"]) {
+      const r = rig(), t = reviewer(r);
+      mail(r, "from", T);
+      if (c === "restarted") r.s.db.run("UPDATE members SET placed_at = ? WHERE wt = ?", [T + 2 * H, REV]);
+      else r.stop(t);
+      await r.check(T + 12 * H);
+      expect([c, want(r).want]).toEqual([c, "gone"]);
+    }
+  });
+
+  test("one that recorded ds finish is closed once its agent stops", async () => {
+    const r = rig(), t = reviewer(r);
+    r.s.db.run(`INSERT INTO finishes (key, project, squad, member, wt, unit, gen, outcome, body, at)
+      VALUES ('k-rev', 'fx', 'demo', 'fx/demo/reviewer-u5', ?, 'u5', 'g-rev', 'verdict', 'reviewed', ?)`, [REV.replace("local::", ""), T]);
+    await r.check(T + 5);
+    expect(want(r).want).toBe("running");
+    r.stop(t);
+    await r.check(T + 10);
+    expect(want(r).want).toBe("gone");
+    expect(quietWhy(r)).toEqual([["loop", "reviewer pass finished"]]);
+  });
+});
+
 describe("a stray shell in a member's folder", () => {
   test("an idle shell in the Builder's folder is closed once, with stray_terminal_closed", async () => {
     const r = rig();
