@@ -2762,7 +2762,8 @@ function sayWhy(squads: any[], flow: ReturnType<typeof flowOf>): void {
     }
     // A question under Needs you comes first, then a spend pause (the squad's explain line).
     if (s.status !== "running" || ["archiving", "suspending", "resuming"].includes(s.display_status) || s.questions.length || s.spend_paused?.length) continue;
-    if (s.units.some((u: any) => u.busy) || s.members.some((m: any) => ["builder", "tester", "reviewer"].includes(m.role) && m.state === "working")) continue;
+    // `waiting` is a turn over with its own job or its PR's checks still running: it goes on by itself.
+    if (s.units.some((u: any) => u.busy) || s.members.some((m: any) => ["builder", "tester", "reviewer"].includes(m.role) && (m.state === "working" || m.waiting))) continue;
     s.why = standingLine(flowUnitsOf.get(s) ?? [], cards, new Map(s.units.map((u: any) => [u.slug, u.dependents.length])), NOW());
   }
 }

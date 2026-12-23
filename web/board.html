@@ -3592,6 +3592,8 @@ function groupUsers(users, project) {
 // account-free-resets U3: the Free resets cell. Dates are the grant's use-by (expiry), not a reset date.
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayMonthOf = (epoch) => { const d = new Date(epoch * 1000); return d.getDate() + " " + MONTHS[d.getMonth()]; };
+// The mark of one user row: a role blocked on input reads `waiting` from Orca and gets crewDot's amber one.
+const userDot = (it) => it.needs_input ? { cls: "warnd", why: "waiting for your input" } : { cls: ({ working: "working spin", waiting: "waiting", gone: "gone", done: "done" }[it.state] || ""), why: "" };
 const REFILLS = { session: "5-hour", weekly: "7-day", weekly_model: "7-day model" };
 const refillsOf = (g) => (g.refills || []).map((x) => REFILLS[x] || x).join(", ") || "?";
 // U4: a grant usable now gets a Use button. Pressing it asks first (it cannot be undone), then files one
@@ -3668,7 +3670,7 @@ function AccountDetail({ a, all, project, toast, isDefault }) {
     ${g.roles > 0 && html`<div class="box"><h3>Roles<span>${g.roles} role${g.roles > 1 ? "s" : ""} · ${g.squads} squad${g.squads > 1 ? "s" : ""}</span></h3>
       <div class="m head"><span></span><span>Squad</span><span>Role</span><span>Phase</span><span class="num">Context</span><span>State</span><span>Model · Effort</span></div>
       ${g.groups.map((q) => q.items.map((it, i) => html`<div key=${q.squad + "/" + it.role} class=${"m" + (i === 0 ? " grp" : "")}>
-        <span class=${"dot " + ({ working: "working spin", waiting: "waiting", gone: "gone", done: "done" }[it.state] || "")}></span>
+        <span class=${"dot " + userDot(it).cls} title=${userDot(it).why}></span>
         <span class="sq" title=${q.squad}>${i === 0 ? q.squad : ""}</span><span class="role" title=${it.role}>${it.role}</span>
         <span class="st" title="the loop's phase for this Builder">${it.phase}</span>
         <span class=${"num tok ctx " + it.ctx_level} title=${it.tokens ? tokTip(it.tokens, true) : ""}>${it.tokens ? (it.tokens.ctx == null ? "?" : fmtTok(it.tokens.ctx)) : ""}</span>

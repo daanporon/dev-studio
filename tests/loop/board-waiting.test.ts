@@ -25,7 +25,7 @@ const started = JSON.stringify({ type: "user", message: { content: [{ type: "too
 const ended = JSON.stringify({ type: "assistant", message: { stop_reason: "end_turn", content: [{ type: "text", text: "done for now" }] } });
 const job = (input: Record<string, unknown> = { command: "bun test", description: "the full test run" }) => [bash(input), started, ended];
 
-type Case = { state?: string; lines?: string[]; checks?: boolean; gone?: boolean; unknown?: boolean; role?: string; dispatch?: string; startedAgo?: number; atPrompt?: boolean };
+type Case = { state?: string; lines?: string[]; checks?: boolean; gone?: boolean; unknown?: boolean; role?: string; dispatch?: string; startedAgo?: number; atPrompt?: boolean; red?: boolean };
 function setup(c: Case) {
   for (const k of Object.keys(process.env)) if (/^(DS_|ORCA_)/.test(k)) delete process.env[k];
   const root = mkdtempSync(join(tmpdir(), "waiting-")); roots.push(root);
@@ -35,12 +35,12 @@ function setup(c: Case) {
   const s = open(root);
   importConfig(s, root, conv);
   s.upsert("projects", { label: "p" }, { observed_at: NOW });
-  const unit = { slug: "u1", status: "dispatched", builder_wt: WT, title: "t", ...(c.checks ? { pr: "7" } : {}) };
+  const unit = { slug: "u1", status: "dispatched", builder_wt: WT, title: "t", ...(c.checks || c.red ? { pr: "7" } : {}) };
   const role = c.role ?? "builder";
   const doc = { topic: "one", members: [{ role, suffix: "u1", wt: WT }], units: [unit], waiting_on_you: [] };
   s.upsert("squads", { project: "p", topic: "one" }, { status: "running", doc, observed_at: NOW, updated_at: NOW });
   s.upsert("members", { id: 1 }, { project: "p", squad: "one", role, suffix: "u1", wt: WT, want: "running", doc: { role, suffix: "u1" }, status: "running", observed_at: NOW, updated_at: NOW });
-  s.upsert("units", { project: "p", squad: "one", slug: "u1" }, { status: "dispatched", hold: 0, builder_wt: WT, doc: unit, tier: "standard", ord: 1, ...(c.checks ? { pr: "7" } : {}), observed_at: NOW, updated_at: NOW });
+  s.upsert("units", { project: "p", squad: "one", slug: "u1" }, { status: "dispatched", hold: 0, builder_wt: WT, doc: unit, tier: "standard", ord: 1, ...(c.checks || c.red ? { pr: "7" } : {}), observed_at: NOW, updated_at: NOW });
   if (!c.unknown) s.upsert("observed_workers", { project: "p", wt: WT }, { observed_at: NOW, state: c.state ?? "idle", ...(c.startedAgo === undefined ? {} : { started_at: NOW - c.startedAgo }), ...(c.gone ? { gone_at: NOW - 30 } : {}), ...(c.dispatch ? { dispatch: c.dispatch, dispatch_seen_at: NOW } : {}) });
   const path = join(root, "t.jsonl");
   if (c.lines) {
@@ -49,6 +49,7 @@ function setup(c: Case) {
     utimesSync(path, NOW - 600, NOW - 600);
   }
   if (c.checks) s.upsert("observed_prs", { project: "p", ref: "one/u1" }, { unit: "one/u1", pr: 7, state: "OPEN", reasons: JSON.stringify("checks-running"), doc: { file_at: NOW }, observed_at: NOW });
+  if (c.red) s.upsert("observed_prs", { project: "p", ref: "one/u1" }, { unit: "one/u1", pr: 7, state: "OPEN", verdict: "blocked", reasons: JSON.stringify("checks-failed"), doc: { file_at: NOW }, observed_at: NOW });
   if (c.atPrompt) s.upsert("episodes", { project: "p", subject: "prompt:u1", kind: "at-prompt" }, { squad: "one", episode_key: `prompt|u1|${WT}`, started_at: NOW - 60, source: "loop", observed_at: NOW });
   return { root, s, path };
 }
@@ -117,13 +118,24 @@ test("an unchanged transcript is not read again", () => {
   expect(read(t.root).waiting.what).toBe("the full test run");
 });
 
+const squadLine = (c: Case): string | undefined => (buildBoard("p", "", setup(c).root) as any).squads[0].why;
+const NO_PR = "u1's Builder is idle with no PR. The Lead has to act.";
+test("squad line: none while the Builder waits for its own job with no PR", () => expect(squadLine({ lines: job() }) ?? "").toBe(""));
+test("squad line: none while the Builder waits for its own job on a red PR", () => expect(squadLine({ lines: job(), red: true }) ?? "").toBe(""));
+test("squad line: a Builder with nothing open, or blocked on input, still gives it", () => {
+  expect(squadLine({ lines: [ended] })).toBe(NO_PR);
+  expect(squadLine({ lines: [ended], red: true })).toContain("Its Builder is idle: the Lead has to act.");
+  expect(squadLine({ state: "waiting", lines: job() })).toBe(NO_PR);
+});
+
 // What the page does with it: the face, the words and the mark.
 const page = readFileSync(join(REPO, "web", "board.html"), "utf8");
 const cut = (a: string, b: string) => page.slice(page.indexOf(a), page.indexOf(b, page.indexOf(a)));
 const ui = new Function("STOP_WHY", "pauseLabel", "html", `${cut("function crewDot(", "\n}\n")}\n}\n
+${cut("const userDot =", "\n")}
 ${cut("const chatRobotFace =", "function ChatRobot(")}
 ${cut("const ROBOT = (() => {", "function CrewState(")}
-return { ROBOT, crewDot, turnRuns, chatRobotFace, robotState, robotSay, waitLine, stateWord };`)({}, (x: string) => x, () => "");
+return { ROBOT, userDot, crewDot, turnRuns, chatRobotFace, robotState, robotSay, waitLine, stateWord };`)({}, (x: string) => x, () => "");
 const lead = { lead: { verdict: null } };
 const waits = { role: "builder", state: "idle", waiting: { kind: "job", what: "the full test run", since: Math.floor(Date.now() / 1000) - 720, pr: null } };
 
@@ -145,4 +157,9 @@ test("page: a mark comes before the wait, and Orca's own waiting is an amber mar
 test("page: a Builder at its prompt that waits is not shown as working", () => {
   expect(ui.turnRuns(true, { ...waits, at_prompt: { since: 1 } })).toBe(false);
   expect(ui.turnRuns(true, { at_prompt: { since: 1 } })).toBe(true);
+});
+test("page: an account's user blocked on input has the amber mark, not the waiting one", () => {
+  expect(ui.userDot({ state: "waiting", needs_input: true })).toEqual({ cls: "warnd", why: "waiting for your input" });
+  expect(ui.userDot({ state: "waiting" }).cls).toBe("waiting");
+  expect(ui.userDot({ state: "working" }).cls).toBe("working spin");
 });
