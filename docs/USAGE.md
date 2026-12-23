@@ -1514,6 +1514,8 @@ a role with no robot keeps the state dot.
 While a member is working, its Crew row also shows a "doing now" line: the first sentence of its newest plain message (at
 most 120 characters; tool calls are skipped) and how long ago it wrote it. A Builder's line starts with its unit's title.
 An idle or paused member shows none, and neither does one whose chat the board reads only from its screen.
+The full-screen chat shows the same line in two more places: under **Working now** on the Overview tab, and in the
+right column's box for the member whose chat is open.
 At the bottom of the chat, above the divider over the message box, the member's robot stays in place while the messages
 scroll (the text fades out above it). It stands
 for its state (a bit smaller on a phone): working with **Working…** beside it, awake with **Reading your message…** from the
@@ -1622,12 +1624,14 @@ have no bar.
 squad with one member, in place of the chat, the right panel and its **◨** button. From the top it shows:
 **Needs you** (the open questions, one line per member that is limited, paused, over its context limit, running
 twice or failed to move, and the squad's pause and flags; a click on a member line shows that member's tab),
+**Working now** (one row per working member: its robot, short name (a Builder's unit number), unit title, "doing now"
+sentence and age; a member with no sentence yet says working; a click shows that member's tab; absent when nobody works),
 the squad's own **Flow** (only the stages that have a card; merged ones under Merged), the pipeline graph
 (folded until you open it), Questions you asked and past answers, the documents, and, when there are any,
 leftovers, proposed squads, other pull requests and shared pages. The Crew table and Work units box stay on the
 board's squad page. A Flow card opens the unit over the chat, and a question opens its answer window on top.
 A member tab brings the chat back, and with the right panel open its first box shows that member: state,
-context, model and account, machine use, 7-day spend and any pin. Opening a chat or switching squads lands on a
+context, model and account, machine use, 7-day spend, any pin and, while it works, its "doing now" line. Opening a chat or switching squads lands on a
 member, never on Overview. The boxed chat, the phone and the Studio have no Overview.
 
 **Attach files in the Chat panel.** The paperclip button (or a paste into the box, or a drop anywhere on the
