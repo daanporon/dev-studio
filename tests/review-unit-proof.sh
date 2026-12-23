@@ -20,6 +20,15 @@ for good in empty-no-list empty-selected-empty empty-no-count empty-skill-shape 
   PROOF_CASE="$good" proof_run trunk; rc=$?
   check "$good proof succeeds" "0" "$rc"
 done
+for good in suffix-returns suffix-roster suffix-report; do
+  rm -f "$PF"
+  PROOF_CASE="$good" proof_run trunk; rc=$?
+  check "$good: <x> and <x>-reviewer are one name" "0" "$rc"
+done
+rm -f "$PF"
+PROOF_CASE=suffix-missing proof_run trunk; rc=$?
+check "a missing reviewer still fails" "4" "$rc"
+has "the missing reviewer is named" "$(cat "$TMP/err")" "selected reviewer lacks a completed return: security-reviewer"
 # A printed report that escapes < > & still gets its receipt, and the findings
 # read review.json (the file), not the retyped text.
 rm -f "$PF"

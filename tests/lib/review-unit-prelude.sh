@@ -438,6 +438,15 @@ if case in ("folded-adversarial-bare", "folded-adversarial-alias", "folded-adver
     if case in ("folded-peer-outside", "folded-peer-lens-invalid-artifact"):
         peer_path.parent.mkdir(parents=True, exist_ok=True)
         peer_path.write_text(json.dumps(dict(reviewer="adversarial-codex", findings=[])))
+# <x> and <x>-reviewer are one name, whichever file uses which.
+if case.startswith("suffix-"):
+    both = ["correctness", "security"]; long = [n + "-reviewer" for n in both]
+    roster, got, said = (long, both, both) if case == "suffix-roster" else (both, both, long) if case == "suffix-report" else (both, long, long)
+    if case == "suffix-missing": roster, got, said = ["correctness", "security-reviewer"], ["correctness-reviewer"], ["correctness", "security"]
+    finish["roster"]["selected"] = [dict(reviewer=n) for n in roster]
+    returns = [dict(reviewer=n, findings=[]) for n in got]
+    report["reviewers"] = said
+    next(e for e in events if e["stage"] == "select" and e["phase"] == "end")["reviewers"] = len(roster)
 if case == "selected-blank": finish["roster"]["selected"].append(dict(reviewer=""))
 if case == "selected-empty": finish["roster"]["selected"] = []
 if case == "missing-failed-list": finish["collection"].pop("failed_reviewers")
@@ -625,6 +634,7 @@ export HOME="$FH" FAKE_ACCOUNTS='[{"agent":"codex","account":"cx1","state":"enab
 git init -q -b main "$TMP/repo"
 git -C "$TMP/repo" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 git -C "$TMP/repo" update-ref refs/remotes/origin/main HEAD
+git -C "$TMP/repo" checkout -q -b unit   # review-unit refuses the default branch
 RFILE="$TMP/repo/.git/ds-review"
 # U171: each helper clears ds-review-last-run so sequential same-HEAD cases stay
 # isolated (a saved proof-failure run is only reused by the U171 cases below, which
