@@ -36,7 +36,7 @@ import { githubView, githubLine, budgetCard, dropLeadMergeCopies } from "./githu
 import { squadDoc } from "../loop/db/export-json.ts";
 import { mangle } from "../loop/observers/orca.ts";
 import { spentOf } from "../loop/reconcilers/tokens.ts";
-import { leadVerdict, shownVerdict } from "../loop/reconcilers/liveness.ts";
+import { OPERATOR_WAIT, leadVerdict, oldSession, openCalls, shownVerdict, type OpenCalls } from "../loop/reconcilers/liveness.ts";
 import { planPlain, planRevisions, approvedCopyPath } from "../lib/plan-plain.ts";
 import { planChanges } from "./plan-changes.ts";
 import { compareSquads } from "./squad-order.ts";
@@ -1056,6 +1056,39 @@ function memberState(db: Db, label: string, topic: string, m: any, base: string)
   if (v === "settled") return "⚠ settled";
   if (v === "open" || v === "rebound") return "waiting";
   return base;
+}
+
+// What a member whose turn ended still waits for: its own background job, else (a Builder) the checks on its open PR.
+type Waiting = { kind: "job" | "checks"; what: string; since: number | null; pr: number | null };
+// The states that read `idle`: the agent's own, and the word memberState gives an idle standing role.
+const IDLE_STATES = ["done", "idle", "waiting"];
+/** The one word a table says for a member's state. */
+function stateWord(m: { state: string; waiting?: unknown; needs_input?: unknown }): string {
+  return m.waiting || m.needs_input ? "waiting" : IDLE_STATES.includes(m.state) ? "idle" : m.state;
+}
+// Parsing a transcript takes some ms and the board asks for every member on every refresh: keep each result
+// until that file's time or size changes.
+const parsed = new Map<string, { stamp: string; calls: OpenCalls | null }>();
+function callsOf(db: Db, wt: string): OpenCalls | null {
+  try {
+    if (oldSession(db.s, wt)) return null;
+    const path = db.one("SELECT path FROM observed_transcripts WHERE wt = ? ORDER BY mtime DESC", wt)?.path;
+    if (!path) return null;
+    const st = statSync(String(path)), stamp = `${st.mtimeMs}:${st.size}`;
+    const hit = parsed.get(String(path));
+    if (hit?.stamp === stamp) return hit.calls;
+    const calls = openCalls(db.s, wt);
+    parsed.set(String(path), { stamp, calls });
+    return calls;
+  } catch { return null; } // no transcript table (an older loop.db) or the file is gone: nothing known
+}
+/** The newest open background job of `wt` that is not a wait for the operator (a lavish poll). */
+function jobOf(db: Db, wt: string): Waiting | null {
+  const c = callsOf(db, wt);
+  if (!c || c.foreground) return null;
+  const job = c.background.filter((b) => !OPERATOR_WAIT.test(b.command)).at(-1);
+  if (!job) return null;
+  return { kind: "job", what: redact(job.description).replace(/\s+/g, " ").trim().slice(0, 80), since: job.since, pr: null };
 }
 
 // The one rule for "this agent is broken" (the robot with X eyes in the chat tabs and the squad list): the loop wants
@@ -2229,7 +2262,8 @@ function accountUsers(db: Db, accts: any[], label: string, squads: any[]) {
     const row = (extra: object) => ({ project: String(m.project), squad: String(m.squad), role: String(m.role), label: String(m.role) + (m.suffix ? "-" + m.suffix : ""),
       phase: f.phase, effort: f.effort, effort_real: f.effort_real, effort_label: f.effort_label, effort_mismatch: f.effort_mismatch,
       model_label: f.model_label, mismatch: f.model_mismatch || f.account_mismatch, model: f.model, account: cfg, sub: false,
-      state: c?.state ?? "unknown", tokens: c?.tokens ?? null, ctx_level: c?.ctx_level ?? null, ...extra });
+      state: c?.state ?? "unknown", tokens: c?.tokens ?? null, ctx_level: c?.ctx_level ?? null,
+      ...(c?.waiting ? { waiting: c.waiting } : {}), ...(c?.needs_input ? { needs_input: true } : {}), ...extra });
     if (away) { other.set(card, (other.get(card) ?? 0) + 1); }
     else users.get(card)!.push(row({}));
     // The same worker under each account it runs on: one row per live sub-agent, marked sub (U90).
@@ -2381,6 +2415,14 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   const prref = (n: string) => prmap[n] ?? { num: n, status: null, url: slug ? `https://github.com/${slug}/pull/${n}` : null };
   const obByNum = new Map((slug ? db.all("SELECT * FROM observed_prs WHERE project = ? AND repo = ? AND pr IS NOT NULL", label, slug) : []).map((p) => [String(p.pr), p]));
   const qpr = (v: unknown) => qprOf(obByNum, slug, v);
+  // A Builder's wait for CI: its unit's PR is open and its checks run (the reason activeAt reads).
+  const checksOf = (x: any): Waiting | null => {
+    if (!x || !["planned", "dispatched"].includes(String(x.status ?? "planned")) || (x.pr ?? "") === "") return null;
+    const num = prref(prNumber(x.pr)).num, reasons = health[`${topic}/${x.slug}`]?.reasons;
+    const row = obByNum.get(num) ?? db.one("SELECT * FROM observed_prs WHERE project = ? AND ref = ? AND pr = ?", label, `${topic}/${x.slug}`, Number(num));
+    if (typeof reasons !== "string" || !reasons.split(",").includes("checks-running") || (row?.state != null && String(row.state).toUpperCase() !== "OPEN")) return null;
+    return { kind: "checks", what: "", since: null, pr: Number(num) };
+  };
   const ukey = (s: string) => { const m = s.match(/u([0-9]+)/); return m ? Number(m[1]) : 1000000; };
   const ready = u.some((x) => (x?.status ?? "planned") === "planned" && !(x?.hold ?? x?.held) && depList(x).every((d: string) => satisfied(d, String(x?.slug ?? ""))));
   const retest = retestDue(db.s.db, label, topic, NOW());
@@ -2478,7 +2520,14 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       const broken = agentBroken(db, expected, state);
       const down = downOf(db, expected, broken);
       // Only a member at work: a pause's last step counts (its `state` says pausing).
-      const doing = state === "working" || (state === "pausing" && wst(m.wt) === "working") ? doingNow(db, label, String(m.wt)) : null;
+      const atPrompt = m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null;
+      const raw = inactive || !m.wt ? "" : wst(m.wt);
+      // Turn over and no other mark on it (a limit, a pause, settled, gone, unknown, stuck, restart pending, duplicates).
+      const turnOver = (raw === "done" || raw === "idle") && IDLE_STATES.includes(state) || !!atPrompt && state === "working";
+      const unmarked = !lim && !broken && !m.stop_checkpoint && !(terms[m.wt] > 1) && !(m.role === "lead" && leadCheck && (unreachable || lv != null));
+      const waiting = turnOver && unmarked ? jobOf(db, String(m.wt)) ?? checksOf(unit) : null;
+      // Only a member at work: a pause's last step counts (its `state` says pausing).
+      const doing = !waiting && (state === "working" || (state === "pausing" && wst(m.wt) === "working")) ? doingNow(db, label, String(m.wt)) : null;
       return {
       role: m.role ?? null, suffix: m.suffix ?? "", label: (m.role ?? "") + (m.suffix ? "-" + m.suffix : ""), wt: m.wt ?? null,
       pause: inactive ? { state: "active", sources: [] } : m.pause ?? { state: "active", sources: [] },
@@ -2502,7 +2551,10 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       ...(down ? { down } : {}),
       ...(doing ? { doing: { ...doing, unit: unit?.title ? String(unit.title) : null } } : {}),
       terminals: terms[m.wt] ?? 0,
-      at_prompt: m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null,
+      at_prompt: atPrompt,
+      ...(waiting ? { waiting } : {}),
+      // Orca itself reads it as blocked on input: memberState's `waiting` (an idle standing role) is not that.
+      ...(raw === "waiting" ? { needs_input: true } : {}),
       // The worker's 7-day cache_write (the money column), joined by mangled worktree path.
       tokens: toks.get(wtKey(m.wt)) ?? null,
       ctx_level: ctxLevel(db, toks.get(wtKey(m.wt))?.ctx ?? null, label),
@@ -3513,7 +3565,7 @@ export function renderText(b: Board): string {
       const subchips = ((m.subs ?? []) as SubView[])
         .map((s) => `+ sub: ${s.model_label ?? s.agent}${s.effort ? " · " + s.effort : ""} @${s.account_label}${pl(s.account_plan)}`).join(" ");
       const mail = (m as any).unread > 0 || (m as any).reply_due > 0 ? ` ✉ ${(m as any).unread} unread · ${(m as any).reply_due} waiting for a reply` : "";
-      o.push(`      • ${m.label.padEnd(20)} ${ctx.padStart(13)} ${(t && lv && lv !== "ok" ? `(${lv})` : "").padEnd(7)} ${m.state.padEnd(8)} ${acct}${subchips ? ` ${subchips}` : ""}${(m as any).terminals > 1 ? ` ⚠ ${(m as any).terminals} sessions` : ""}${m.for ? ` for:${m.for}` : ""}${m.owns ? `  owns: ${m.owns}` : ""}${mail}${(m as any).at_prompt ? ` ⚠ ${atPromptText((m as any).at_prompt.since)}` : ""}`.trimEnd());
+      o.push(`      • ${m.label.padEnd(20)} ${ctx.padStart(13)} ${(t && lv && lv !== "ok" ? `(${lv})` : "").padEnd(7)} ${stateWord(m as any).padEnd(8)} ${acct}${subchips ? ` ${subchips}` : ""}${(m as any).terminals > 1 ? ` ⚠ ${(m as any).terminals} sessions` : ""}${m.for ? ` for:${m.for}` : ""}${m.owns ? `  owns: ${m.owns}` : ""}${mail}${(m as any).at_prompt ? ` ⚠ ${atPromptText((m as any).at_prompt.since)}` : ""}`.trimEnd());
     }
     if ((s as any).role_tokens && Object.values((s as any).role_tokens).some((v) => v)) o.push(`      ${roleLine((s as any).role_tokens)}`);
     const sw = Math.max(4, ...s.units.map((u) => u.slug.length)), tw = Math.max(4, ...s.units.map((u) => (u.tier ?? "").length));
