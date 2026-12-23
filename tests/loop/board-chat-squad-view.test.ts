@@ -703,7 +703,7 @@ test("+ Start squad opens the Start squad dialog over the chat, from the squad c
 });
 
 test("Ask opens Questions for the shown squad over the chat with the shown member picked; a sent question reloads the list", async () => {
-  const t = await open({}, { "chat:full": true });
+  const t = await open({}, { "chat:full": true }, { projects: [{ label: "fixture" }] });
   try {
     await t.squadChat("alpha");
     const sent: any[] = [], asked: string[] = [], real = t.w.fetch;
@@ -738,7 +738,22 @@ test("Ask opens Questions for the shown squad over the chat with the shown membe
     await t.key("Escape");
     await t.toColumn("Studio");
     await t.shows("studio says hi");
-    expect(t.$(".chat-askbtn")).toBeNull();
+    expect(t.all(".chat-modal .chat-askbtn").length).toBe(1);
+    expect(t.$(".chat-askbtn").getAttribute("title")).toBe("Ask the Studio a question, and read the answers");
+    await t.click(t.$(".chat-askbtn"));
+    const studio = await t.until(() => t.$("#questions"), "the Questions page on the Studio");
+    expect(studio.className).toContain("lifted");
+    expect(t.$("#questions .ask-fixed").textContent).toBe("Studio");
+    expect(t.$(".qf-squad").value).toBe("_studio");
+    const q2 = t.$("#questions .ask-in");
+    Object.getOwnPropertyDescriptor(t.w.HTMLTextAreaElement.prototype, "value")!.set!.call(q2, "all well?");
+    q2.dispatchEvent(new t.w.Event("input", { bubbles: true }));
+    await t.wait();
+    await t.click(t.$("#questions .ask-send"));
+    expect(sent.at(-1)).toEqual({ project: "fixture", squad: "_studio", role: "studio", text: "all well?" });
+    await t.key("Escape");
+    expect(t.all("#questions").length).toBe(0);
+    expect(t.all(".chat-modal").length).toBe(1);
   } finally { await t.close(); }
 });
 
@@ -788,6 +803,22 @@ test("Ask badges the shown squad's unseen answers until they are seen; the panel
       expect(!!t.$(".chat-panel")).toBe(shown);
       await t.click(fold());
     }
+  } finally { await t.close(); }
+});
+
+test("Ask badges the Studio's unseen answers until they are seen", async () => {
+  const t = await open({}, { "chat:full": true });
+  try {
+    const real = t.w.fetch;
+    let unseen = [{ id: 1 }, { id: 2 }];
+    t.w.fetch = async (u: string, o: any) => String(u).startsWith("api/asked?") && String(u).includes("squad=_studio")
+      ? { ok: true, status: 200, json: async () => ({ asked: unseen }) } : real(u, o);
+    await t.squadChat("alpha");
+    await t.toColumn("Studio");
+    await t.until(() => t.$(".chat-askbtn .msg-badge")?.textContent === "2", "the Studio's badge");
+    unseen = [];
+    t.w.__streams[0].onmessage({ data: '{"kind":"asked_cleared","project":"fixture"}' });
+    await t.until(() => !t.$(".chat-askbtn .msg-badge"), "the badge gone");
   } finally { await t.close(); }
 });
 
