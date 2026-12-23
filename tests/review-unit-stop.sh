@@ -240,7 +240,7 @@ g171() { git -C "$RU171" -c user.email=t@t -c user.name=t "$@"; }
 # these cases need the saved run to survive between the two calls.
 run171() { (cd "$RU171" && "$RU" "$@") >"$TMP/u171-out" 2>"$TMP/u171-err"; }
 git init -q -b main "$RU171"; echo base > "$RU171/base.txt"; echo unit > "$RU171/unit.txt"
-g171 add -A; g171 commit -q -m base
+g171 add -A; g171 commit -q -m base; g171 checkout -q -b unit
 
 # A proof failure on a clean tree saves its run folder; the reviewer ran once.
 : > "$CLAUDE_LOG"; rm -f "$RF171"
@@ -351,7 +351,7 @@ run_stop() { (cd "$TMP/repo" && rm -f "$(git rev-parse --git-dir)/ds-review-last
 RS175="$TMP/repo/.git/ds-review-stop"
 printf 'builder-review claude opus elevate\n' | sed '/^builder-review /{p;s//builder-review-standard /;}' > "$SD/roles.conf"
 rm -f "$RFILE" "$RS175"
-"$ROOT/bin/lib/alerts.sh" "$SD/alerts.json" resolve "review-stopped:main"
+"$ROOT/bin/lib/alerts.sh" "$SD/alerts.json" resolve "review-stopped:unit"
 : > "$CLAUDE_LOG"
 
 # Two proof failures in a row: each runs the reviewer and says what is left.
@@ -390,7 +390,7 @@ check "U175: a second proof failure exits 4" "4" "$rc"
 check "U175: ...runs the reviewer again" "1" "$(grep -c '^args:' "$CLAUDE_LOG")"
 has   "U175: ...saying reviews stop now" "$(cat "$TMP/stop-err")" "reviews stop now"
 check "U175: ...records two failures" "2" "$(cut -f1 "$RS175")"
-has   "U175: ...writing the stopped alert" "$("$ROOT/bin/lib/alerts.sh" "$SD/alerts.json" list)" "review-stopped:main"
+has   "U175: ...writing the stopped alert" "$("$ROOT/bin/lib/alerts.sh" "$SD/alerts.json" list)" "review-stopped:unit"
 
 # The third call runs nothing and exits 6.
 : > "$CLAUDE_LOG"
@@ -418,7 +418,7 @@ has   "U250: ...the card text carries the facts" "$("$ROOT/bin/lib/alerts.sh" "$
 
 # U199: the card names the unit. No squad file yet: it names the branch and says so.
 stop199="$("$ROOT/bin/lib/alerts.sh" "$SD/alerts.json" list)"
-has "U199: no unit found names the branch" "$stop199" "branch main (no squad unit found)"
+has "U199: no unit found names the branch" "$stop199" "branch unit (no squad unit found)"
 has "U199: ...kind review_stopped" "$(jq -r '.alerts[0].kind' "$SD/alerts.json")" "review_stopped"
 # A squad unit whose builder_wt is this worktree: title, text, fields and the cd option name it.
 WT199="$(git -C "$TMP/repo" rev-parse --show-toplevel)"
@@ -427,7 +427,7 @@ printf '{"units":[{"slug":"u9-thing","plan_unit":"U9","status":"dispatched","bui
 run_stop "$LBL" >/dev/null 2>&1
 a199="$SD/alerts.json"
 check "U199: the title names squad and unit" "Reviews stopped: zz199 U9" "$(jq -r '.alerts[0].title' "$a199")"
-check "U199: the fields carry squad, unit, slug, branch, wt" "zz199 U9 u9-thing main $WT199" \
+check "U199: the fields carry squad, unit, slug, branch, wt" "zz199 U9 u9-thing unit $WT199" \
   "$(jq -r '.alerts[0] | "\(.squad) \(.unit) \(.slug) \(.branch) \(.wt)"' "$a199")"
 has "U199: the option cds into the worktree" "$(jq -r '.alerts[0].options[0] // .alerts[0].option // .alerts[0].suggestion' "$a199")" "cd $WT199 && review-unit.sh"
 has "U199: the text starts with the unit" "$(jq -r '.alerts[0].question' "$a199")" "zz199 U9"

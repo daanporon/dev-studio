@@ -67,7 +67,7 @@ rmdir "$MK"
 
 # A carried run (a rebase moved only the base) reviews nothing and writes no marker.
 gc checkout -q --detach refs/remotes/origin/main; commit base b.txt; gc update-ref refs/remotes/origin/main HEAD
-gc checkout -q main; gc rebase -q origin/main; : > "$ML"
+gc checkout -q unit; gc rebase -q origin/main; : > "$ML"
 run_ru "$LBL" origin/main >/dev/null 2>"$TMP/err"; rc=$?
 check "U4: a carried run exits 0" "0" "$rc"
 has   "U4: ...as carried" "$(cat "$TMP/err")" "carried"

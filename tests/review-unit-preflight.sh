@@ -265,6 +265,26 @@ STUB_EXIT=1 run4 "$LBL" main >/dev/null || true
 o="$(run4 "$LBL" main)"
 has   "carried base: a delta from the carried sha" "$o" "since ${carried:0:12}, from ds-review-base"
 
+# The host checkout and the default branch are refused before any engine starts, with no review record.
+R5="$TMP/repo5"; g5() { git -C "$R5" -c user.email=t@t -c user.name=t "$@"; }
+run5() { (cd "$R5" && "$RU" "$@") 2>&1; }
+records() { (cd "$R5/.git" && ls -d ds-review* 2>/dev/null) || true; }
+refused() {  # <case> <what the message says>
+  : > "$CLAUDE_LOG"; o="$(run5 "$LBL" origin/main)"; rc=$?
+  check "$1: exits non-zero" "2" "$rc"
+  has   "$1: names the folder" "$o" "$R5 is $2"
+  has   "$1: says where to run it" "$o" "Run it from your unit's worktree"
+  check "$1: no engine ran" "" "$(cat "$CLAUDE_LOG")"
+  check "$1: no review record" "" "$(records)"
+}
+git init -q -b main "$R5"; g5 commit -q --allow-empty -m base
+refused "default branch, origin/HEAD unset" "on the default branch 'main'"
+g5 checkout -q -b develop; g5 update-ref refs/remotes/origin/develop HEAD
+g5 symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/develop
+refused "the branch origin/HEAD names" "on the default branch 'develop'"
+g5 checkout -q -b feat; mkdir "$TMP/hosthome"; ln -s "$R5" "$TMP/hosthome/.dev-studio"
+HOME="$TMP/hosthome" refused "host checkout on a branch" "the dev-studio host checkout"
+
 # Proof is project agnostic: no dev-studio or ACME files, with a different base branch.
 echo "review-unit-preflight: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
