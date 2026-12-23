@@ -2519,7 +2519,6 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       const expected = expectedRow(db, label, topic, String(status), m, unit, lim);
       const broken = agentBroken(db, expected, state);
       const down = downOf(db, expected, broken);
-      // Only a member at work: a pause's last step counts (its `state` says pausing).
       const atPrompt = m.role === "builder" && !inactive && promptOf(db, label, topic).byWt.has(String(m.wt)) ? { since: promptOf(db, label, topic).byWt.get(String(m.wt)) } : null;
       const raw = inactive || !m.wt ? "" : wst(m.wt);
       // Turn over and no other mark on it (a limit, a pause, settled, gone, unknown, stuck, restart pending, duplicates).
