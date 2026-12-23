@@ -370,10 +370,12 @@ const updateEp = (ref: string, head: string) => `update-branch:${ref}|${head}`;
 const updateClaim = (store: Store, project: string, ref: string) => store.get("episodes", { project, subject: ref, kind: "action:update-branch" });
 // U2: the loop merges the base into this PR itself: auto_merge on, a dispatched unit's open PR into the
 // default branch, mergeable, `behind` its only reason, and no update of this head failed. Checks that still run on
-// a behind head do not hold the update (feedback-notes-cleanup): that head cannot merge, whatever they say.
+// a behind head do not hold the update (feedback-notes-cleanup): that head cannot merge, whatever they say. Nor does a
+// required check not posted yet while others run (CI is starting, or it posts last); a human gate does.
 function loopUpdates(store: Store, project: string, pr: Row, u: Row, dflt: string | null): boolean {
   if (u.status !== "dispatched" || !dflt || pr.base !== dflt || pr.state !== "OPEN" || pr.gone_at || pr.mergeable !== "MERGEABLE") return false;
-  const reasons = reasonsOf(pr).filter((r) => r !== "checks-running");
+  const all = reasonsOf(pr), running = all.includes("checks-running"), gates = humanCheckNames(store, project);
+  const reasons = all.filter((r) => r !== "checks-running" && !(running && r.startsWith("required:") && !isHumanGate(r.slice(9), gates)));
   if (reasons.length !== 1 || reasons[0] !== "behind" || autoMerge(store, project) === "off") return false;
   const ref = String(pr.ref), head = headOf(pr);
   const failed = store.get("episodes", { project, subject: ref, kind: UPDATE_FAILED });

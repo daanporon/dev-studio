@@ -1122,6 +1122,16 @@ describe("a draft whose CI turns green, and a behind PR the loop updates", () =>
     expect(pokes(got)).toEqual([]);
   });
 
+  test("a required check not posted yet does not hold the update while checks run; a human gate, or no running check, does", async () => {
+    for (const [reasons, n] of [["behind,checks-running,required:tests", 1], ["behind,checks-running,required:signoff", 0], ["behind,required:tests", 0]] as [string, number][]) {
+      const { s } = squad([{ slug: "u1", pr: "7" }]), l = loop(s); updating(s);
+      set(s, "aaa", reasons);
+      const got = await go(l, T);
+      expect([reasons, got.filter((a) => a.kind === "update-branch").length]).toEqual([reasons, n]);
+      if (n) expect(pokes(got)).toEqual([]);
+    }
+  });
+
   test("a conflicting PR, and a behind one the loop will not update, still tell the Builder to merge the base in", async () => {
     for (const [reasons, extra, method] of [["conflicting,checks-running", { mergeable: "CONFLICTING" }, "squash"], ["behind,checks-running", {}, "off"]] as [string, Row, string][]) {
       const { s } = squad([{ slug: "u1", pr: "7" }]), l = loop(s); updating(s, method); spent(s);
