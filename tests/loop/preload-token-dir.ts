@@ -4,6 +4,9 @@ import { setDefaultTimeout } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+// A role terminal carries DS_STATE_ROOT set to the live state, and a test run by hand from it would read and
+// write there: drop the inherited value. A test that needs a state root sets its own.
+delete process.env.DS_STATE_ROOT;
 // U233: every test gets 30 s unless it sets its own limit (an explicit one still wins). Set here because
 // bun 1.4.4 ignores `[test] timeout` in bunfig.toml, while it does apply `preload`.
 setDefaultTimeout(30_000);

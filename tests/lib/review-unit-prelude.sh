@@ -3,6 +3,9 @@
 # review-unit-prelude.sh — sourced by the tests/review-unit*.sh parts (U233): the stub claude/muse/jq on PATH, the
 # fixture HOME and repo, and the check helpers. The caller sets nothing: ROOT comes from the part's own path.
 
+# A Builder's or Lead's shell carries DS_STATE_ROOT set to the live state, and the wrapper below would take it
+# over the suite's own $RU_STATE: drop it here. A case that wants its own root sets it after sourcing.
+unset DS_STATE_ROOT
 RU="$ROOT/bin/review/review-unit.sh"
 # The parts run far more reviews in one repo than a unit's budget; tests/review-unit-budget.sh sets its own.
 export DS_LIMIT_REVIEW_UNIT_MAX=0

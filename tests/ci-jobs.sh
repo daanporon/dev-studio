@@ -86,6 +86,11 @@ rc=0; out="$(env -u CI_JOBS CI_SLOTS=0 XDG_RUNTIME_DIR="$TMP/rt" PATH="$TMP/path
   && ok "temp dirs: a test that leaves dirs fails the run and they are named" || bad "temp dirs: leak not caught (rc=$rc)" "$out"
 [ -z "$(ls "$TMP/rt")" ] && ok "temp dirs: the run's temp root is removed after a failing run" || bad "temp dirs: left in the run root: $(ls "$TMP/rt")" "$out"
 rm "$TMP/root/tests/e.sh"
+printf '#!/usr/bin/env bash\n[ -z "${DS_STATE_ROOT:-}" ] || { echo "inherited $DS_STATE_ROOT"; exit 1; }\n' > "$TMP/root/tests/f.sh"
+rc=0; out="$(env -u CI_JOBS CI_SLOTS=0 DS_STATE_ROOT="$TMP/live" PATH="$TMP/path:$PATH" bash "$TMP/root/tests/ci.sh" 2>&1)" || rc=$?
+{ [ "$rc" = 0 ] && grep -q '^ok    f ' <<< "$out"; } \
+  && ok "an inherited DS_STATE_ROOT does not reach a test" || bad "inherited DS_STATE_ROOT reached a test (rc=$rc)" "$out"
+rm "$TMP/root/tests/f.sh"
 rc=0; out="$(env -u CI_JOBS CI_SLOTS=0 XDG_RUNTIME_DIR="$TMP/rt" PATH="$TMP/path:$PATH" bash "$TMP/root/tests/ci.sh" 2>&1)" || rc=$?
 { [ "$rc" = 0 ] && grep -q '^ok    temp-dirs ' <<< "$out"; } \
   && ok "temp dirs: a clean run passes the guard" || bad "temp dirs: clean run (rc=$rc)" "$out"

@@ -237,7 +237,8 @@ describe("the session holder", () => {
     const { a, holder, home } = await attached();
     a.type("nohup sh -c 'echo $$ > n.pid; exec sleep 1000' >/dev/null 2>&1 & echo $((40+2))\r");
     await a.waitOut(/\b42\b/);
-    await until(() => existsSync(join(home, "n.pid")) && readFileSync(join(home, "n.pid"), "utf8").trim() !== "", 3000, "the job's pid");
+    // 42 says only that bash forked the job: on a loaded runner the job itself can write its pid much later.
+    await until(() => existsSync(join(home, "n.pid")) && readFileSync(join(home, "n.pid"), "utf8").trim() !== "", 15_000, "the job's pid");
     const pid = Number(readFileSync(join(home, "n.pid"), "utf8").trim());
     pids.push(pid);
     a.json({ t: "end" });

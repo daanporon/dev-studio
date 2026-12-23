@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # install-preflight.sh — preflight, --check, prune, --skills and the closing line.
 set -euo pipefail
+unset DS_STATE_ROOT   # a role terminal carries the live state root; this test builds its own world
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 # shellcheck source=tests/lib/install-setup.sh
