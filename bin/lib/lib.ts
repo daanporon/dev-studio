@@ -240,7 +240,7 @@ export async function repoSlug(repo: string): Promise<string> {
   return m[0].replace(/^github\.com[:/]/, "").replace(/\.git$/, "");
 }
 
-const PR_QUERY = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state isDraft mergeable mergeStateStatus reviewDecision reviewThreads(first:100){nodes{isResolved}}baseRef{rules(first:50){nodes{type parameters{... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}refUpdateRule{requiredStatusCheckContexts}}commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name databaseId status conclusion isRequired(pullRequestNumber:$number)} ... on StatusContext{context state isRequired(pullRequestNumber:$number)}}}}}}}}}}";
+const PR_QUERY = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state isDraft mergeable mergeStateStatus reviewDecision reviewThreads(first:100){nodes{isResolved}}baseRef{rules(first:50){nodes{type parameters{... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}refUpdateRule{requiredStatusCheckContexts}}commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename ... on CheckRun{name databaseId status conclusion isRequired(pullRequestNumber:$number) checkSuite{status workflowRun{databaseId workflow{databaseId}}}} ... on StatusContext{context state isRequired(pullRequestNumber:$number)}}}}}}}}}}";
 
 /** pr_health <slug> <pr> [label]: one `$GH api graphql` call judged by bin/loop/observers/github.ts
  *  prHealth (the shell's jq twin). `line` is "<verdict>\t<reasons>"; `ok` false means "unknown\t" (the
