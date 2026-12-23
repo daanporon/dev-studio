@@ -1443,6 +1443,7 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .chat-member .tok.amber{color:var(--amber)}
 .chat-member .tok.red{color:var(--red)}
 .chat-member .warn{color:var(--red);margin-right:6px}
+.chat-member .activity.doing{display:flex;flex-wrap:wrap;column-gap:8px;min-width:0;font:12px var(--sans);line-height:1.6;overflow-wrap:anywhere}
 .chat-macts{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px;white-space:nowrap}
 .chat-macts .pause-ctl{display:contents}
 .chat-macts .btn:disabled{opacity:.5;cursor:default}
@@ -1474,6 +1475,9 @@ textarea.pf-in.start-text{line-height:1.45;resize:none;overflow-y:auto;max-heigh
 .ny-member>b{flex:none}
 .ny-member>span{min-width:0;color:var(--amber);overflow-wrap:anywhere}
 .ny-flags{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.wn-row{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:center;width:100%;text-align:left;white-space:normal;font:12px var(--sans);line-height:1.6;border-color:transparent;background:transparent;padding:6px 4px}
+.wn-row>.wn-who{flex:none;font-family:var(--mono)}
+.wn-row>span,.wn-row>b{min-width:0;overflow-wrap:anywhere}
 .chat-ov .box.past>summary>h3{display:inline-flex;margin:0}
 .chat-ov .box.past[open]>summary{margin-bottom:10px}
 .chat-over .mbox.chat>.mhd{flex-wrap:wrap}
@@ -5798,11 +5802,15 @@ const chatDraftFiles = (project, topic, wt) => (Array.isArray(chatDraft(project,
   .filter((f) => f && typeof f.id === "string" && typeof f.url === "string").slice(0, CHAT_IMAGES);
 const chatNewReply = (project, m) => m.reply_at != null && lstore.get(chatSeenKey(project, m.wt), m.reply_at) < m.reply_at;
 const chatMailTip = (m) => m.unread + " unread · " + m.reply_due + " waiting for a reply";
+// A Builder's unit: by its label, else by its worktree.
+const builderUnit = (s, m) => {
+  const units = (s && s.units) || [];
+  return units.find((x) => m.label === "builder-" + x.slug) || units.find((x) => m.wt && x.builder_wt === m.wt);
+};
 // A tab's text: a Builder is named by its unit's number and the first words of the unit's title ("U1 carry on"); a Lead,
 // Thinker or Tester by its role, unless the squad has two of them; anyone else by its label.
 const chatTabLabel = (s, m, members) => {
-  const units = (s && s.units) || [];
-  const u = m.role === "builder" && (units.find((x) => m.label === "builder-" + x.slug) || units.find((x) => m.wt && x.builder_wt === m.wt));
+  const u = m.role === "builder" && builderUnit(s, m);
   if (u) {
     const num = unitNum(u);
     let t = unitTitle(u).replace(LEAD_TAGS, "");
@@ -5901,6 +5909,7 @@ function ChatMember({ s, m, prerequisites, toast }) {
     <div><${CrewMach} m=${m} /></div>
     ${m.tokens && m.tokens.spent ? html`<div>spent 7d <${CrewSpent} m=${m} /></div>` : null}
     ${m.override && html`<div><${CrewPin} m=${m} /></div>`}
+    <${CrewDoing} m=${m} />
     <${CrewActivity} m=${m} prerequisites=${prerequisites} />
     <div class="chat-macts"><${RestartMember} s=${s} m=${m} toast=${toast} /><${ReloadMember} s=${s} m=${m} toast=${toast} /><${MoveToMain} s=${s} m=${m} toast=${toast} />${!suspendedLike(s) && html`<${PauseControls} target=${{ scope: "member", project: s.label, topic: s.topic, ...(m.wt ? { wt: m.wt } : { role: m.role, suffix: m.suffix }) }} pause=${m.pause} label=${"role " + m.label + " in " + s.label + "/" + s.topic} toast=${toast} />`}</div>
   </div>`;
@@ -5968,8 +5977,21 @@ function NeedsYou({ s, setAsk, askKeys, prerequisites, onMember }) {
     ${flags.length > 0 && html`<div class="ny-flags">${flags.map((f, i) => html`<span key=${i}>${f}</span>`)}</div>`}
   </div>`;
 }
-// The full-screen squad view's Overview tab, in the operator's order: what needs them, this squad's Flow, the questions
-// they asked, the documents, then the rest the squad has. Crew and Work units stay on the board's squad page. A card
+// The Overview's second box: one row per working member with what it is doing; a click shows that member's tab. A member
+// whose chat gives no sentence (read from the screen, or nothing written yet) says only that it works.
+function WorkingNow({ s, onMember }) {
+  const busy = (s.members || []).filter((m) => m.doing || m.state === "working");
+  if (!busy.length) return null;
+  const who = (m) => {
+    const u = m.role === "builder" && builderUnit(s, m);
+    return (u && unitNum(u)) || m.label;
+  };
+  return html`<div class="box working-now"><h3>Working now</h3>
+    ${busy.map((m) => html`<button key=${m.wt || m.label} type="button" class="btn wn-row" disabled=${!m.wt} title=${m.label} onClick=${() => onMember(m)}>${robotView(s, m)}<b class="wn-who">${who(m)}</b>${m.doing ? html`<${DoingText} d=${m.doing} />` : html`<span class="mut">working</span>`}</button>`)}
+  </div>`;
+}
+// The full-screen squad view's Overview tab, in the operator's order: what needs them, who is working on what, this
+// squad's Flow, the questions they asked, the documents, then the rest the squad has. Crew and Work units stay on the board's squad page. A card
 // opens the unit view over the chat. What the page opens at the App is lifted over the chat (onLift: the Questions
 // page), or the chat closes for it (onLeave: Settings, the event log).
 function ChatOverview({ s, flow, projects, toast, onUnit, onMember, onLift, onLeave, detail }) {
@@ -5988,6 +6010,7 @@ function ChatOverview({ s, flow, projects, toast, onUnit, onMember, onLift, onLe
     ${msgs && html`<${MessagesPanel} project=${s.label} topic=${s.topic} wt=${null} label=${"squad " + s.topic} onClose=${() => setMsgs(false)} />`}
     <${SquadChips} s=${s} flags=${talkFlags(s, () => setMsgs(true))} projects=${projects} />
     <${NeedsYou} s=${s} setAsk=${setAsk} askKeys=${askKeys} prerequisites=${prerequisites} onMember=${onMember} />
+    <${WorkingNow} s=${s} onMember=${onMember} />
     ${flow && html`<${FlowSection} flow=${flow} lstore=${lstore} only=${s.label + "/" + s.topic} onOpen=${(c) => onUnit(c.slug, c)} now=${Date.now() / 1000} />`}
     ${s.mermaid && html`<${GraphBox} s=${s} folded=${true} />`}
     <${SquadQuestions} s=${s} />
@@ -8053,10 +8076,12 @@ function CrewPin({ m }) {
   return html`${m.override && html`<span class="badge pin" title=${(m.override.scope && m.override.scope !== "member" ? "pinned for " + ovWhat(m.override) + " until cleared" : "until done") + ", set by " + (m.override.set_by || "?")}>⚑ ${[[m.override.model, m.override.effort].filter(Boolean).join(" "), m.override.account ? "@" + acctEmail(m.override.account) : m.override.plan].filter(Boolean).join(" · ")}${m.override.scope && m.override.scope !== "member" ? " · from " + m.override.scope : ""}</span>`}`;
 }
 // The "doing now" line of a working member: its newest message's first sentence and age; a Builder's names its unit.
-function CrewDoing({ m }) {
-  const d = m.doing; if (!d) return null;
+function DoingText({ d }) {
   const min = d.at == null ? null : Math.floor((Date.now() / 1000 - d.at) / 60);
-  return html`<span class="activity doing">${d.unit && html`<b>${d.unit}</b>`}<span>${d.text}</span>${min != null && html`<span class="mut">${min < 1 ? "<1m" : fmtAge(min)} ago</span>`}</span>`;
+  return html`${d.unit && html`<b>${d.unit}</b>`}<span>${d.text}</span>${min != null && html`<span class="mut">${min < 1 ? "<1m" : fmtAge(min)} ago</span>`}`;
+}
+function CrewDoing({ m }) {
+  return m.doing ? html`<span class="activity doing"><${DoingText} d=${m.doing} /></span>` : null;
 }
 // What is going on with the member: its pause, a planned restart or a move to main.
 function CrewActivity({ m, prerequisites }) {
