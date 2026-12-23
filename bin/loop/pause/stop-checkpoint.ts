@@ -18,16 +18,25 @@
 //   3. the journal holds that line (pause.ts checkpointHash): `verified`, and the stop goes this tick
 //   4. CHECKPOINT_S after the ask (or after the row, if no poke could go out) with no line: the
 //      journal gets `checkpoint failed <generation>: …` and the row is `failed`; the stop goes this tick
-// A row still asking whose stop is no longer owed (wish cleared, pin removed, move no longer due) is
-// `dropped` once the agent is idle again (a fallback move is only seen on an idle member) or gone;
-// nothing is stopped and a written checkpoint stays an ordinary journal line. Each settled step logs
-// one `stop_checkpoint` event (member, why, generation, result).
+// A stop can come and go (a fallback move did, for 6 to 53 seconds at a time: note 154). sweep() runs
+// first each tick, on every row still asking whose stop is not owed now (wish cleared, pin removed,
+// move no longer due):
+//   its line is in the journal            `verified`; nothing is stopped
+//   no line, the member is gone           `dropped`
+//   no line, GRACE_S since the stop was last owed, or the agent last busy (a fallback move is only
+//   seen on an idle member)               `dropped`; until then the row waits and nobody is asked again
+// When the same stop is owed again, a settled row is reused and the stop goes without a new ask, unless
+// the stop was not owed for CHECKPOINT_S: by then the line may be behind, so a new row asks.
+// Each settled step logs one `stop_checkpoint` event (member, why, generation, result).
 import { randomUUID } from "node:crypto";
 import { CHECKPOINT_S, checkpointFailed, checkpointHash, journalPath, quote, type Target } from "./pause.ts";
 import type { Action, TickCtx } from "../core/plugins.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
 import type { Switch } from "../capacity/switches.ts";
 import { wake } from "./wake.ts";
+
+// How long an unanswered ask outlives its stop: 12 ticks of the default 5 seconds.
+export const GRACE_S = 60;
 
 export type Owed = { why: "restart" | "rss" | "fallback" | "pin" | "account" | "move"; key: string };
 type StopFacts = { stopDue?: "now" | "idle" | null; stopWhy?: string; switchStop?: Switch | null; move?: number | null };
@@ -53,15 +62,24 @@ export function latest(store: Store, memberId: number): Row | null {
   return store.db.query("SELECT * FROM stop_checkpoints WHERE member_id = ? ORDER BY id DESC LIMIT 1").get(memberId) as Row | null;
 }
 
+// Does this row's checkpoint still stand for the stop `key`, so it needs no new ask?
+function settledFor(row: Row | null, key: string, now: number): boolean {
+  return !!row && row.stop_key === key && (row.state === "verified" || row.state === "failed")
+    && now - Number(row.owed_at ?? row.settled_at) < CHECKPOINT_S;
+}
+
 // The why compare() must turn into `checkpoint`: the owed stop's, unless its row has settled.
-export function pendingWhy(store: Store, m: Row, f: StopFacts): string | null {
+export function pendingWhy(store: Store, m: Row, f: StopFacts, now: number): string | null {
   const o = owed(store, m, f);
-  if (!o) return null;
-  const row = latest(store, Number(m.id));
-  return row && row.stop_key === o.key && (row.state === "verified" || row.state === "failed") ? null : o.why;
+  return !o || settledFor(latest(store, Number(m.id)), o.key, now) ? null : o.why;
 }
 
 const target = (m: Row): Target => ({ scope: "member", project: String(m.project), squad: String(m.squad), role: String(m.role), suffix: String(m.suffix ?? "") });
+
+// The hash of the row's checkpoint line in the journal; null while it is not written.
+function written(store: Store, row: Row): string | null {
+  try { return checkpointHash(journalPath(store, target(row)), String(row.generation)); } catch { return null; }
+}
 
 function settle(store: Store, m: Row, row: Row, result: "verified" | "failed" | "dropped", at: number, set: Row = {}) {
   store.tx(() => {
@@ -99,17 +117,15 @@ export function ask(ctx: TickCtx, m: Row, o: Owed): { settled: boolean; actions:
   const wait = (actions: Action[] = []) => ({ settled: false, actions }), go = { settled: true, actions: [] };
   const { store, now } = ctx;
   let row = latest(store, Number(m.id));
-  if (!row || row.stop_key !== o.key || row.state === "dropped") {
+  if (settledFor(row, o.key, now)) return go;
+  if (!row || row.stop_key !== o.key || row.state !== "asking") {
     if (row?.state === "asking") settle(store, m, row, "dropped", now);
     const generation = `stop-${randomUUID()}`;
-    store.db.run(`INSERT INTO stop_checkpoints (member_id, project, squad, role, suffix, stop_key, why, generation, state, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'asking', ?)`, [Number(m.id), String(m.project), String(m.squad), String(m.role), String(m.suffix ?? ""), o.key, o.why, generation, now]);
+    store.db.run(`INSERT INTO stop_checkpoints (member_id, project, squad, role, suffix, stop_key, why, generation, state, created_at, owed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'asking', ?, ?)`, [Number(m.id), String(m.project), String(m.squad), String(m.role), String(m.suffix ?? ""), o.key, o.why, generation, now, now]);
     row = latest(store, Number(m.id))!;
   }
-  if (row.state !== "asking") return row.state === "verified" || row.state === "failed" ? go : wait();
-  const generation = String(row.generation);
-  let hash: string | null = null;
-  try { hash = checkpointHash(journalPath(store, target(m)), generation); } catch { /* not written yet */ }
+  const generation = String(row.generation), hash = written(store, row);
   if (hash) { settle(store, m, row, "verified", now, { checkpoint_hash: hash }); return go; }
   if (now >= Number(row.asked_at ?? row.created_at) + CHECKPOINT_S) {
     try { checkpointFailed(store, target(m), generation, now, "stop checkpoint instruction; the loop restarted the agent anyway"); }
@@ -123,16 +139,23 @@ export function ask(ctx: TickCtx, m: Row, o: Owed): { settled: boolean; actions:
   return wait(w.actions);
 }
 
-// Rows still asking whose stop is no longer owed: dropped once the agent is idle or gone. `seen` maps
-// a member id to its owed stop and whether it is idle (or has no agent); a member not in it drops.
+// Before the asks: marks the rows whose stop is owed now, and settles the asking ones whose stop is not (the
+// header says how). `seen` maps a member id to its owed stop and whether it is idle (or has no agent); a member not in it is gone.
 export function sweep(ctx: TickCtx, seen: Map<number, { m: Row; owed: Owed | null; idle: boolean }>): void {
   const { store, now } = ctx;
+  const mark = (row: Row) => store.upsert("stop_checkpoints", { id: row.id }, { owed_at: now });
+  for (const [id, s] of seen) {
+    const row = s.owed ? latest(store, id) : null;
+    if (row && settledFor(row, s.owed!.key, now)) mark(row);
+  }
   for (const row of store.db.query("SELECT * FROM stop_checkpoints WHERE state = 'asking' ORDER BY id").all() as Row[]) {
     const s = seen.get(Number(row.member_id));
-    if (s && s.owed?.key === row.stop_key) continue;
-    if (s && !s.idle) continue;
+    if (s && s.owed?.key === row.stop_key) { mark(row); continue; }
     const m = s?.m ?? store.get("members", { id: row.member_id }) ?? { id: row.member_id, project: row.project, squad: row.squad, wt: null };
-    settle(store, m, row, "dropped", now);
+    const hash = written(store, row);
+    if (hash) settle(store, m, row, "verified", now, { checkpoint_hash: hash });
+    else if (s && !s.idle) mark(row);
+    else if (!s || now - Number(row.owed_at ?? row.asked_at ?? row.created_at) >= GRACE_S) settle(store, m, row, "dropped", now);
   }
 }
 
