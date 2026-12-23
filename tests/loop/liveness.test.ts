@@ -831,6 +831,7 @@ describe("U69: an idle Builder with an open unit", () => {
     expect(nudges(t)).toEqual([]);
     await t.tick(T + 25 * MIN);
     expect(nudges(t).length).toBe(1);
+    expect(String((nudges(t)[0].payload as Row).text)).toContain('orch.sh ask demo "<question>"'); // no Run: the topic
     expect(t.reqs("demo")).toEqual([]);
     await t.tick(T + 26 * MIN);
     await t.tick(T + 46 * MIN);
@@ -921,6 +922,7 @@ describe("stall-checks U2: a question left in a terminal", () => {
     await t.tick(T + 4 * MIN);
     expect(nudges(t).length).toBe(1);
     expect(t.pokes().filter((a) => a.kind === "poke").length).toBe(1);
+    expect(String((nudges(t)[0].payload as Row).text)).toContain('orch.sh ask demo "<question>"');
     await t.tick(T + 5 * MIN); await t.tick(T + 10 * MIN);
     expect(nudges(t).length).toBe(1);
     expect(t.reqs("demo")).toEqual([]);
