@@ -69,9 +69,7 @@ export function studioContract(store: Store, project: string): { backend: string
 export const studioSeat = (squad: string | null, member: string | null, studioWt: string | null): boolean =>
   squad === STUDIO_SQUAD || (squad === null && member !== null && member === studioWt);
 
-// A project the Orca observer must read: its Studio is on Orca, or its squads still use it (SQUADS_ON_ORCA, the rule
-// the host commands share). Else it makes no Orca call, so a host without the `orca` CLI gets no `plugin_error` per
-// tick. A project with nothing at all and a Studio on Orca (the default) is read, as before.
+// False: the Orca observer makes no call, so a host without the `orca` CLI gets no `plugin_error` per tick.
 export function projectOnOrca(store: Store, project: string): boolean {
   return !studioContract(store, project) || !!store.db.query(SQUADS_ON_ORCA).get(project);
 }
@@ -81,16 +79,16 @@ export function projectOnOrca(store: Store, project: string): boolean {
 // (as the contract observer reads them, observers/contract.ts) and the Studio's are left alone, as are a side host's
 // uploaded rows. A second run finds nothing, so a steady state writes nothing.
 export function retireUnread(store: Store, project: string, now: number): void {
-  let held: Set<string> | undefined; // read once, and only when a row could be stale: the usual tick has none
+  let held: Set<string> | undefined;
   const holds = (wt: string) => (held ??= new Set([...(store.db.query(`SELECT m.wt FROM members m LEFT JOIN squads s ON s.project = m.project AND s.topic = m.squad
       WHERE m.project = ? AND m.wt IS NOT NULL AND (COALESCE(m.status, '') != 'gone' OR (m.want = 'running' AND COALESCE(s.status, '') NOT IN ('closed', 'gone')))`)
     .all(project) as { wt: string }[]).map((r) => r.wt), String(store.get("projects", { label: project })?.studio_wt ?? "")])).has(wt);
   const stale = (wt: string) => (!wt.startsWith("local::") || !existsSync(wt.slice(7))) && !holds(wt);
-  store.tx(() => {
-    for (const [table, key] of [["observed_worktrees", "wt"], ["observed_workers", "wt"], ["observed_terminals", "handle"]] as const) {
-      const rows = store.db.query(`SELECT ${key} AS k, wt FROM ${table} WHERE project = ? AND gone_at IS NULL AND wt IS NOT NULL AND COALESCE(host, 'local') = 'local'`)
-        .all(project) as { k: string; wt: string }[];
-      for (const r of rows) if (stale(r.wt)) store.db.run(`UPDATE ${table} SET gone_at = ? WHERE project = ? AND ${key} = ?`, [now, project, r.k]);
-    }
-  });
+  const gone: [string, string, string][] = [];
+  for (const [table, key] of [["observed_worktrees", "wt"], ["observed_workers", "wt"], ["observed_terminals", "handle"]]) {
+    const rows = store.db.query(`SELECT ${key} AS k, wt FROM ${table} WHERE project = ? AND gone_at IS NULL AND wt IS NOT NULL AND COALESCE(host, 'local') = 'local'`)
+      .all(project) as { k: string; wt: string }[];
+    for (const r of rows) if (stale(r.wt)) gone.push([table, key, r.k]);
+  }
+  if (gone.length) store.tx(() => { for (const [table, key, k] of gone) store.db.run(`UPDATE ${table} SET gone_at = ? WHERE project = ? AND ${key} = ?`, [now, project, k]); });
 }

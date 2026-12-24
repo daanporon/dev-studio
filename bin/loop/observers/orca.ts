@@ -371,7 +371,7 @@ export function orcaObserver(adapter: OrcaAdapter = shellAdapter()): Observer {
     name: "orca",
     async run(ctx: TickCtx) {
       const { store, project, now } = ctx;
-      if (!projectOnOrca(store, project)) return retireUnread(store, project, now); // nothing of it is on Orca: no call
+      if (!projectOnOrca(store, project)) return retireUnread(store, project, now);
       const h = host(store, ctx.tick, now);
       const [dir, ps, unread, procs, terminals] = await Promise.all([adapter.directory(project, store.root), h.ps, h.unread, h.accounts, h.terminals]);
       if (ctx.facts) {
