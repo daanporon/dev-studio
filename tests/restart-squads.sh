@@ -50,5 +50,15 @@ ck "squads --role lead: only the Lead" "$(sql "SELECT role FROM members WHERE re
 run bin/commands/restart-squads.sh fx --topic t1 --resume >/dev/null 2>&1 || ck "squads --resume: exits 0" "$?" "0"
 ck "squads --resume: same restart wishes, no backend" "$(sql "SELECT COUNT(*) FROM members WHERE squad = 't1' AND restart_at IS NOT NULL") $(cat "$FAKE_LOG")" "2 "
 
+# A wrong name is refused and named, and a wish that cannot be written fails the command.
+bad() { rc=0; err="$(run bin/commands/restart-squads.sh "$@" 2>&1 >/dev/null)" || rc=$?; }
+has() { ck "$1" "$(printf '%s' "$err" | grep -cF -- "$2" || true)" "1"; }
+bad nope; ck "unknown project: exits 1" "$rc" "1"; has "unknown project: named" "no project 'nope'"
+bad fx --topic t9; ck "unknown squad: exits 1" "$rc" "1"; has "unknown squad: named" "no squad 't9'"
+bad fx --role bulder; ck "unknown role: exits 1" "$rc" "1"; has "unknown role: named" "unknown role 'bulder'"
+"$bun" -e 'const { openDb } = require(process.env.OPEN_DB); openDb(process.argv[1]).exec("UPDATE members SET restart_at = NULL; CREATE TRIGGER refuse_wish BEFORE UPDATE ON members WHEN NEW.role = \x27builder\x27 BEGIN SELECT RAISE(ABORT, \x27write refused\x27); END")' "$S/loop.db"
+bad fx --topic t1
+ck "failed wish: exits 1" "$rc" "1"; has "failed wish: names the member" "1 restart wish(es) failed: t1/builder/u1"
+
 echo "restart-squads.sh: $pass passed, $fail failed"
 [ "$fail" = 0 ]
