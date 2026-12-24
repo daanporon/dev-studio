@@ -86,7 +86,10 @@ test("an open closed squad says Loading, keeps its text across a refresh and is 
   await p.shows("first-plan");
   p.click(p.d.querySelector('[title="the squad\'s debrief"]'));
   await p.shows("DEBRIEF-TEXT");
+  // A changed board, so the page redraws from new data.
+  f.cards.push({ squad: "_studio", label: "p", kind: "studio", id: "note-1", options: ["Mark read"], title: "A new card", text: "NEW-CARD", age_min: 1 });
   await p.refresh();
+  await p.shows("NEW-CARD");
   expect(p.text()).toContain("DEBRIEF-TEXT");
   expect(p.text()).toContain("first-plan");
   expect(p.text()).not.toContain("Loading…");
