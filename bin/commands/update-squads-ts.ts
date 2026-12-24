@@ -32,6 +32,17 @@ export function studioMember(root: string, label: string): string | null {
   } catch { return null; } finally { d?.close(); }
 }
 
+/** A paused project: the loop holds its requests until the resume, so nothing is there to wait for. */
+function projectPaused(root: string, label: string): boolean {
+  const db = join(root, "loop.db");
+  if (!existsSync(db)) return false;
+  let d: Database | null = null;
+  try {
+    d = new Database(db, { readonly: true });
+    return !!d.query("SELECT 1 FROM pause_intents WHERE scope = 'project' AND project = ? AND cleared_at IS NULL LIMIT 1").get(label);
+  } catch { return false; } finally { d?.close(); }
+}
+
 export async function run(argv: string[]): Promise<number> {
   const auto = argv.includes("--auto");
   const args = argv.filter((a) => a !== "--auto");
@@ -64,8 +75,10 @@ export async function run(argv: string[]): Promise<number> {
   }
 
   writeOut(`update-squads: [${label}] 1/2 — rewriting role briefs (CLAUDE.local.md) so every worktree is current…\n`);
+  const wait = projectPaused(stateRoot(), label) ? [] : ["--wait", "300"];
+  if (!wait.length) writeOut(`update-squads: [${label}] is paused — the role briefs are rewritten on resume\n`);
   const failed: string[] = [];
-  if ((await inherit([join(ROOT, "bin", "hooks", "reassert-roles.sh"), label, "--wait", "300"])) !== 0) { failed.push("the role briefs"); writeErr("update-squads: rewriting the role briefs FAILED (reassert-roles, see above)\n"); }
+  if ((await inherit([join(ROOT, "bin", "hooks", "reassert-roles.sh"), label, ...wait])) !== 0) { failed.push("the role briefs"); writeErr("update-squads: rewriting the role briefs FAILED (reassert-roles, see above)\n"); }
 
   let n = 0, studioWish = false;
   if (need !== "none") {

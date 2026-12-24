@@ -108,6 +108,16 @@ printf '#!/usr/bin/env bash\necho "reassert $*" >> "$CALLS"\n' > "$FX/bin/hooks/
 upd proj --auto
 check "briefs: rerun rc" 0 "$RC"
 
+echo "7b3. a paused project holds the brief request until resume: not waited for, not a failure"
+echo "{\"rev\":\"$OLD\"}" > "$MARK"
+pause_sql(){ bun -e "
+  const { open } = await import('$ROOT/bin/loop/core/store.ts');
+  const s = open(process.env.DS_STATE_ROOT); s.db.run(process.argv[1]); s.close();" "$1"; }
+pause_sql "INSERT INTO pause_intents (scope, project, source, generation, requested_at) VALUES ('project', 'proj', 'manual', 'g1', 1)"
+upd proj --auto
+check "paused rc" 0 "$RC"; check "paused: not waited for" "reassert proj" "$(grep '^reassert' "$CALLS")"; has "paused: said" "rewritten on resume" "$OUT"
+pause_sql "DELETE FROM pause_intents"
+
 echo "7c. a file moved out of skills/ still counts as a skills change"
 git -C "$FX" mv skills/x/SKILL.md docs-moved.md; git -C "$FX" commit -qm move
 echo "{\"rev\":\"$(git -C "$FX" rev-parse HEAD~1)\"}" > "$MARK"
