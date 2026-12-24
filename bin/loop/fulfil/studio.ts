@@ -37,6 +37,7 @@
 // The file is named by the request, so a crash between the write and the claim's settle writes it
 // again in place, never twice. Its requests row (the one the state observer would import, key
 // file:<label>/_studio/<name>) is written at once, so the board refuses a second click meanwhile.
+import { withReadNote } from "../../lib/read-note.ts";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { writeStartFraming } from "../squad/start-framing.ts";
@@ -197,7 +198,7 @@ async function move(a: Action, x: Exec): Promise<Result> {
     const reason = start ? (p.by === "board" ? `the operator started it from the board (it was not running), on ${to}` : `the operator started the project with \`ds up\`, on ${to}`) : restart ? (p.by && p.by !== "alert" ? `the operator restarted it from the board, on ${to}` : `the operator restarted it from the board (it was not responding), on ${to}`) : up ? `moved back up from ${p.from ?? "a fallback"} to ${to}` : `${p.from ?? "its account"} hit its limit, now on ${to}`;
     const prompt = studioPrompt(ROOT, P, String(proj?.home_repo ?? ""), join(store.root, P), reason);
     s = seat.contract ? await startOff(x, seat, v.wt, p, prompt)
-      : await seat.send("studio-start", [v.wt, p.account, p.model || "-", p.effort || "-", seat.window("studio") || "-", prompt],
+      : await seat.send("studio-start", [v.wt, p.account, p.model || "-", p.effort || "-", seat.window("studio") || "-", withReadNote("claude", prompt)],
         startIdentity(memberLabel({ project: P, squad: "_studio", role: "studio" }), gen));
     handle = s.code === 0 ? s.out.trim().split("\n").pop()!.trim() : "";
   }
@@ -289,7 +290,7 @@ async function moveBackend(a: Action, x: Exec): Promise<Result> {
       const proj = store.get("projects", { label: P });
       const prompt = studioPrompt(ROOT, P, String(proj?.home_repo ?? ""), join(store.root, P), `the operator moved the project from ${plan.from} to ${plan.to} with \`ds up\`, on ${to}`);
       s = seat.contract ? await startOff(x, seat, plan.wt, p, prompt)
-        : await seat.send("studio-start", [plan.wt, p.account, p.model || "-", p.effort || "-", seat.window?.("studio") || "-", prompt], startIdentity(ident, plan.gen));
+        : await seat.send("studio-start", [plan.wt, p.account, p.model || "-", p.effort || "-", seat.window?.("studio") || "-", withReadNote("claude", prompt)], startIdentity(ident, plan.gen));
       handle = s.code === 0 ? s.out.trim().split("\n").pop()!.trim() : "";
     }
     if (!handle) {

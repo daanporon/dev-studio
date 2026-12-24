@@ -52,7 +52,7 @@ A repo with no rules on a subject gets dev-studio's default for it, as the role 
 
 - The loop: units, plans, approval, dispatch, journals, and the finish sequence with its review
   receipt.
-- Roles never merge and never arm auto-merge.
+- Roles never arm auto-merge, and only the Lead ever merges, when automatic merging is off (`roles/lead.md`).
 - Questions go through the Lead to the board. A comment or @mention in a tracker may be owed by
   the repo's rules, but it never replaces the question.
 - One unit per Builder, one unit per PR.

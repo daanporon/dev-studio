@@ -29,8 +29,11 @@ done: the board shows `parked · N held` and the loop sends you one message, `on
    recommending **keep parked**.
 2. Do not mark the squad `done`, and do not ask again until the held set changes.
 3. Act on the answer:
-   - **Release** and **cancel** run the usual unit commands (`set-unit-hold <slug> off`,
-     `cancel-unit <slug> --why …`).
+   - **Release** depends on the hold: `set-unit-hold <slug> off` lifts a hold set with a reason. It refuses
+     a plan hold (drop HELD from the unit's line in the plan and run `register-plan` again after approval,
+     `approve-handoff.sh`) and a parked follow-up (promote it with `set-unit-status <slug> dispatched` or
+     `ds request builder --unit <slug>`).
+   - **Cancel** is `cancel-unit <slug> --why …`.
    - **Suspend** is the operator's `/ds-suspend`.
    - **Keep parked:** run `~/.dev-studio/bin/ds pause squad <project> <topic> --by parked`. Your agents
      stop and the worktrees stay (the board then reads `paused · N held`). A plain Resume brings the squad

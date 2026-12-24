@@ -106,14 +106,14 @@ describe("the contract driver starts a Codex and a Muse (tmux, herdr, orca-lite)
       expect(await driver.start(member("codex", "work"), "gpt-x", "work", "brief")).toEqual({ ok: true, wt: `local::${wtPath}` });
       expect(starts[0].meta).toMatchObject({ launch: "fresh", agent: "codex", model: "gpt-x", effort: "high", account: "work" });
       expect(starts[0].meta.line).toStartWith(`exec env CODEX_HOME=${join(root, "codex-work")} PATH=`);
-      expect(starts[0].meta.line).toEndWith("codex -c disable_paste_burst=true --dangerously-bypass-approvals-and-sandbox --model gpt-x -c model_reasoning_effort=high brief");
+      expect(starts[0].meta.line).toContain("codex -c disable_paste_burst=true --dangerously-bypass-approvals-and-sandbox --model gpt-x -c model_reasoning_effort=high brief\\ Read\\ ");
       expect(readFileSync(join(root, "codex-work", "config.toml"), "utf8")).toContain(`[projects."${wtPath}"]`);
       expect(await driver.start(member("codex", null), "gpt-x", null, "brief")).toMatchObject({ ok: true });
       expect(starts[1].meta.line).not.toContain("CODEX_HOME=");
       expect(readFileSync(join(home, ".codex", "config.toml"), "utf8")).toContain(`[projects."${wtPath}"]`);
       expect(await driver.start(member("muse", "default"), "muse-spark-1.3", "default", "brief")).toMatchObject({ ok: true });
       expect(starts[2].meta).toMatchObject({ agent: "muse", model: "muse-spark-1.3" });
-      expect(starts[2].meta.line).toMatch(/^exec env PATH=\S+ muse --trust-workspace --yolo --model muse-spark-1\.3 --reasoning-effort high brief$/);
+      expect(starts[2].meta.line).toMatch(/^exec env PATH=\S+ muse --trust-workspace --yolo --model muse-spark-1\.3 --reasoning-effort high brief\\ Read\\ /);
       expect(starts[2].req).not.toHaveProperty("env");
       if (backend === "herdr") expect(starts[2].req).toMatchObject({ group: "t" });
     });

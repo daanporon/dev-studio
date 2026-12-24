@@ -1,6 +1,7 @@
 // ds watch-ts — one coordination tick (U260): what bin/lib/watch.sh runs. Same arguments, backend
 // calls (the inbox read with its --ack), output blocks, instruction fingerprint, watch-seen snapshot,
 // beat file and exit codes as the shell body.
+import { readNote } from "../lib/read-note";
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { contractStates, squadContract } from "../lib/contract-roles.ts";
@@ -169,6 +170,7 @@ export function clearInstructionsSeen(SR = stateRoot(), dir?: string): void {
   const f = seenFile(SR, dir);   // a marker, not a removal: the next tick then says it was a compaction
   try { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, "compacted\n"); } catch { /* best effort */ }
 }
+const wtLike = (top: string): string => `%::${top.replace(/[\\%_]/g, "\\$&")}`;
 /** The loop's own `wake:compact` for this worktree is newer than the seen record at `mtime` (seconds): for an agent
  *  with no compaction hook. A `wake:clear` is another episode kind and does not count. No loop.db: false. */
 function compactedSince(SR: string, mtime: number): boolean {
@@ -177,11 +179,25 @@ function compactedSince(SR: string, mtime: number): boolean {
   let s: ReturnType<typeof openReadOnly> | null = null;
   try {
     s = openReadOnly(SR);
-    const like = `%::${top.replace(/[\\%_]/g, "\\$&")}`;
+    const like = wtLike(top);
     const r = s.db.query("SELECT MAX(started_at) AS t FROM episodes WHERE kind = 'wake:compact' AND COALESCE(state, '') != 'unsent' AND (subject = ? OR subject LIKE ? ESCAPE '\\')").get(top, like) as { t: number | null } | null;
     return (r?.t ?? 0) > mtime;
   } catch { return false; } finally { s?.close(); }
 }
+
+function agentHere(SR: string): string | null {
+  const top = toplevel(process.env.PWD || process.cwd());
+  if (!top || !dsLoopOn()) return null;
+  let s: ReturnType<typeof openReadOnly> | null = null;
+  try {
+    s = openReadOnly(SR);
+    const like = wtLike(top);
+    const r = s.db.query("SELECT agent FROM members WHERE wt = ? OR wt LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 1").get(top, like) as { agent: string | null } | null;
+    return r?.agent ?? null;
+  } catch { return null; } finally { s?.close(); }
+}
+
+export const compactedNote = (seen: string, SR: string): string => (seen === "compacted" ? `${readNote(agentHere(SR))}\n` : "");
 
 /** Whether this worktree's instruction files changed since it last read them, marking them read now. A
  *  compaction since the last read (`compacted`) counts as changed too. */
@@ -362,6 +378,7 @@ export async function run(argv: string[]): Promise<number> {
       const rules = side || seen === "unchanged" ? [] : myRules(SR); // a side host cannot read main's rules files
       writeOut(seen === "unchanged" ? "INSTRUCTIONS: unchanged since your last read — no need to re-read them\n"
         : `INSTRUCTIONS: changed${seen === "compacted" ? " (context compacted)" : " (or first tick here)"} — re-read ~/.dev-studio/AGENTS.md + your role file${rules.length ? ` + your project's rules (${rulesList(rules)})` : ""} now\n`);
+      if (!side) writeOut(compactedNote(seen, SR));
       const repo = facts ? facts.repo : await repoRefreshed(SR);
       if (repo) writeOut(`${repo}\n`);
       // afk-switch: a Lead and a Thinker hear on every tick that the operator is away; nothing when off.

@@ -15,6 +15,7 @@
 // role request (U12, payload `request`) starts on add-role.sh's prompt and keeps its unit's row:
 // dispatched to the new worktree once started. A pause resume starts on its resume prompt and sets
 // the member's pause row back to active. A wish a lifecycle script wrote (it carries the script's
+import { withReadNote } from "../../lib/read-note.ts";
 import { alert, memberOf, resolveAlert, type Exec, type Fulfiller, type Pick, type Result } from "../core/actuator.ts";
 import { handoff, type Why } from "../squad/handoff.ts";
 import { DUPLICATE_CARD_AFTER } from "../reconcilers/members.ts";
@@ -327,7 +328,8 @@ const member: Fulfiller = {
           // linear-tracker U4: a unit's ticket is assigned and started before its Builder spawns; a failed call
           // raises its card and the start goes on. A start whose call already went out has done it.
           if (!sent) await trackerStart(store, x.act.tracker(store, m.project), m, key, at);
-          const r = h.launch === "continue" ? await d.resume(moved) : await d.start(moved, h.model, h.account, h.context);
+          const brief = h.context && withReadNote(agent, h.context);
+          const r = h.launch === "continue" ? await d.resume(moved) : await d.start(moved, h.model, h.account, brief);
           if (!r.ok && actionBlock(store, a)) return { wait: "activity changed during start" };
           if (!r.ok) {
             // U97: the backend guard's `agent_busy` refusal waits and retries, never force-closes.
@@ -389,7 +391,7 @@ const member: Fulfiller = {
             }
             ensureTransition(store, { ...m, member: r.wt }, at);
             if (resuming(store, row) && !actionBlock(store, a)) store.upsert("pause_members", memberKey(row as Target), { state: "active", closed_at: null, reason: null });
-            if (h.context && !actionBlock(store, a)) deliver(store, { project: m.project, squad: m.squad, member: r.wt, kind: "brief", text: h.context }, at);
+            if (brief && !actionBlock(store, a)) deliver(store, { project: m.project, squad: m.squad, member: r.wt, kind: "brief", text: brief }, at);
           });
           return { done: true, result: { launch: h.launch, wt: r.wt, model: h.model, account: h.account } };
         } finally { release(); }

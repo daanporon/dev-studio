@@ -19,7 +19,7 @@ model's default). The accounts are dev-studio's own host-wide list (`bin/ds acco
 | Builder-review-standard | claude | sonnet (medium effort) | muse:muse-spark-1.3 | **Never a terminal** (`elevate`): every delta review, and every review of a unit that is not `hard` |
 | Review-leaf | claude | sonnet | claude:opus | **Never a terminal** (`elevate`): the model for a review's merge, report and validator steps; the reviewers stay on the review row's model |
 | Reviewer | claude | fable | claude:opus | Diff review (`ce-code-review`) |
-| Tester | claude | opus | — | Drives the devenv, files fix PRs |
+| Tester | claude | opus | — | Drives the devenv, reports issues; never fixes |
 | Researcher | claude | fable | — | Investigation, returns a report, no code |
 
 This table is the human-readable rationale. The **machine-read source** is

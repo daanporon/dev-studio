@@ -5,6 +5,7 @@
 // agent's launch line (Claude: claude-launch.ts; Codex, Muse: agent-launch.ts) is typed in it. A member on a side
 // host (side-loop-host U10) has the id `<host>::<path>`: its worktree and terminal are made there, over the link
 // (core/actuator.ts contractSeat). An agent whose driver does not resume (Codex, Muse) starts fresh on a restart.
+import { withReadNote } from "../../lib/read-note.ts";
 import { basename, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { ROOT, stateRoot } from "../core/store.ts";
@@ -122,7 +123,10 @@ export const contract: DriverModule = {
     };
     const drv: Driver = {
       // U52a: a Studio's pick may name no model or effort (`-`), as studio-start takes them on Orca: the line leaves the flag out.
-      start: (m, model, acct, prompt) => launch(m, acct, { launch: "fresh", prompt, agent: m.agent || "claude", model, effort: m.effort, account: acct }, prompt),
+      start: (m, model, acct, prompt) => {
+        const agent = m.agent || "claude", text = withReadNote(agent, prompt);
+        return launch(m, acct, { launch: "fresh", prompt: text, agent, model, effort: m.effort, account: acct }, text);
+      },
       resume: (m) => {
         const agent = m.agent || "claude";
         // U29: Codex and Muse start fresh on a restart (their drivers' `resumes`); only a replay asks for a resume.
