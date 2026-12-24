@@ -1684,3 +1684,23 @@ test("a squad start that failed stays on the page with its reason", async () => 
     expect(r.errors).toEqual([]);
   } finally { await r.window.happyDOM.close(); }
 });
+
+test("studio bubble: Discuss with typed text posts it to the Studio's chat once and opens the chat on _studio", async () => {
+  const r = await mountPage({ ...board, studio: [studio()] }, false, { "api/chat": { agent: "claude", source: "transcript", turns: [], sends: [] } });
+  try {
+    const posted: any[] = [], inner = r.window.fetch;
+    r.window.fetch = async (url: any, o?: any) => {
+      if (String(url) !== "api/chat" || !o) return inner(url, o);
+      posted.push(JSON.parse(o.body));
+      return { ok: true, status: 202, json: async () => ({ id: 8 }) } as any;
+    };
+    await openBubble(r);
+    const box = r.root.querySelector(".studio-bub .studio-in") as any;
+    box.value = "walk me through it"; box.dispatchEvent(new r.window.Event("input", { bubbles: true })); await wait();
+    (r.root.querySelector(".studio-bub .studio-chat") as any).click(); await wait();
+    expect(posted).toEqual([{ project: "fixture", topic: "_studio", wt: "/w/st", text: "walk me through it" }]);
+    expect(r.urls).toContain("api/chat?project=fixture&topic=_studio&wt=%2Fw%2Fst");
+    expect(r.root.querySelectorAll(".studio-bub").length).toBe(0);
+    expect(r.errors).toEqual([]);
+  } finally { await r.window.happyDOM.close(); }
+});
