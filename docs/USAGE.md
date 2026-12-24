@@ -1694,8 +1694,11 @@ after a line of yours; what it writes in a turn the loop started (such as after 
   project has at least one Studio question. A question reaches the Studio even when its terminal still shows unread
   mail: the loop types it in as soon as the Studio is idle.
 - **Open chat** opens the Chat panel on the project's Studio, titled `Chat · Studio ▾` (`Studio · <project>` on a
-  host-wide board), the squad switcher above. The loop types your line in once the Studio has been quiet for two
-  minutes. The button is marked when the Studio wrote a reply you have not seen in this browser.
+  host-wide board), the squad switcher above. While the box holds text the button reads **Discuss**: it sends that
+  text to the Studio's chat at once, empties the box and opens the chat, so you can go back and forth (**Ask** gets
+  you one answer later). A chat line holds 2,000 characters, a question 4,000: over 2,000, Discuss sends nothing.
+  The loop types your line in once the Studio has been quiet for 10 seconds (`chat_quiet_s`). The button is marked
+  when the Studio wrote a reply you have not seen in this browser.
 - **⋯** is the Studio menu (above).
 
 A host-wide board has one robot; a click lists the Studios by project first. Until the loop has adopted the Studio's

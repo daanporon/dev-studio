@@ -10,13 +10,15 @@ const entry = { label: "fixture", wt: "wt-s", handle: "term_s", adopted: true, s
 const answer = (id: number, text: string, body: string) => ({ id, project: "fixture", squad: "_studio", to: "studio", text, state: "new",
   answers: [{ id: id + 100, project: "fixture", body, answered_at: id, seen: false }], follow_ups: [] });
 
-async function page(asked: any[] = [], askStatus = 202, every: any[] = asked) {
+async function page(asked: any[] = [], askStatus = 202, every: any[] = asked, chatStatus = 202) {
   const posted: [string, any][] = [];
   const r = await mount({ ...empty, project: "fixture", studio: [entry] }, false, { "api/asked?squad=_studio&state=new&limit=50&project=fixture": { asked, older: null }, "api/asked?squad=_studio&limit=50&project=fixture": { asked: every, older: null } });
   const w = r.window, doc = w.document, inner = w.fetch;
   w.fetch = async (url: any, o?: any) => {
     const u = String(url);
     if (u === "api/ask") { posted.push([u, JSON.parse(o.body)]); return { ok: askStatus < 300, status: askStatus, json: async () => (askStatus < 300 ? { id: 7 } : { error: "the Studio is not running" }) }; }
+    if (u === "api/chat" && o) { posted.push([u, JSON.parse(o.body)]); return { ok: chatStatus < 300, status: chatStatus, json: async () => (chatStatus < 300 ? { id: 8 } : { error: "the Studio is not running" }) }; }
+    if (u.startsWith("api/chat?")) return { ok: true, status: 200, json: async () => ({ agent: "claude", source: "transcript", turns: [], sends: [] }) };
     if (u === "api/asked-seen") { posted.push([u, JSON.parse(o.body)]); return { ok: true, status: 200, json: async () => ({ seen: 1, new_answers: 0 }) }; }
     return inner(url);
   };
@@ -303,5 +305,146 @@ test("with reduced motion he is happy but nothing races or flashes", async () =>
     await t.click(".studio-bot");
     expect(t.n(".studio-bot.happy")).toBe(1);
     expect(t.n(".studio-bot.spin")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+const discussPost = (text: string) => ["api/chat", { project: "fixture", topic: "_studio", wt: "wt-s", text }];
+// Holds the chat send open until `release`.
+const holdChat = (t: Awaited<ReturnType<typeof page>>) => {
+  let release = () => {};
+  const gate = new Promise<void>((r) => { release = r; }), inner = t.w.fetch;
+  t.w.fetch = async (url: any, o?: any) => { const res = await inner(url, o); if (String(url) === "api/chat" && o) await gate; return res; };
+  return async () => { release(); await Bun.sleep(60); };
+};
+
+test("the left button reads Open chat on an empty or blank box and Discuss once it holds text", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    expect(t.$(".studio-chat").textContent).toBe("Open chat");
+    expect(t.$(".studio-chat").title).toBe("Open the Studio's chat");
+    await t.type("a thought");
+    expect(t.$(".studio-chat").textContent).toBe("Discuss");
+    expect(t.$(".studio-chat").title).toBe("Send this to the Studio's chat and talk it through");
+    await t.type("  \n ");
+    expect(t.$(".studio-chat").textContent).toBe("Open chat");
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("Open chat with an empty box opens the chat and sends nothing", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.click(".studio-chat");
+    expect(t.posted).toEqual([]);
+    expect(t.n(".studio-bub")).toBe(0);
+    expect(t.n(".chat")).toBe(1);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("Discuss sends the text once to the Studio's chat, empties the box and opens the chat", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.type("talk about the plan");
+    const release = holdChat(t);
+    await t.click(".studio-chat");
+    expect(t.$(".studio-chat").textContent).toBe("Sending…");
+    expect(t.$(".studio-ask").textContent).toBe("Ask");
+    expect([t.$(".studio-chat").disabled, t.$(".studio-ask").disabled, t.$(".studio-ok").disabled]).toEqual([true, true, true]);
+    await t.click(".studio-chat");
+    await release();
+    expect(t.posted).toEqual([discussPost("talk about the plan")]);
+    expect(t.n(".studio-bub")).toBe(0);
+    expect(t.$(".chat .mhd").textContent).toContain("Chat · Studio");
+    await t.click(".studio-bot");
+    expect(t.$(".studio-in").value).toBe("");
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("a pending Ask disables Discuss and only Ask changes its label", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.type("how far?");
+    let release = () => {};
+    const gate = new Promise<void>((r) => { release = r; }), inner = t.w.fetch;
+    t.w.fetch = async (url: any, o?: any) => { const res = await inner(url, o); if (String(url) === "api/ask") await gate; return res; };
+    await t.click(".studio-ask");
+    expect([t.$(".studio-chat").textContent, t.$(".studio-ask").textContent]).toEqual(["Discuss", "Asking…"]);
+    expect(t.$(".studio-chat").disabled).toBe(true);
+    release(); await Bun.sleep(40);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("a refused Discuss keeps the bubble, its text and the reason", async () => {
+  const t = await page([], 202, [], 409);
+  try {
+    await t.click(".studio-bot");
+    await t.type("still there?");
+    await t.click(".studio-chat");
+    expect(t.n(".studio-bub")).toBe(1);
+    expect(t.n(".chat")).toBe(0);
+    expect(t.$(".studio-in").value).toBe("still there?");
+    expect(t.$(".studio-err").textContent).toBe("not sent: the Studio is not running");
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("text over 2,000 characters is not discussed; Ask still takes it", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.type("x".repeat(2001));
+    await t.click(".studio-chat");
+    expect(t.posted).toEqual([]);
+    expect(t.$(".studio-err").textContent).toBe("not sent: too long to discuss (the limit is 2,000 characters); Ask takes up to 4,000");
+    await t.click(".studio-ask");
+    expect(t.posted.map((p) => p[0])).toEqual(["api/ask"]);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("a bubble closed while Discuss is pending: the chat stays shut and the sent text is cleared", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.type("never mind the window");
+    const release = holdChat(t);
+    await t.click(".studio-chat");
+    await t.click(".studio-x");
+    await release();
+    expect(t.n(".chat")).toBe(0);
+    await t.click(".studio-bot");
+    expect(t.$(".studio-in").value).toBe("");
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("a bubble closed while Discuss is pending: a refusal shows as a toast and the text stays", async () => {
+  const t = await page([], 202, [], 409);
+  try {
+    await t.click(".studio-bot");
+    await t.type("keep me");
+    const release = holdChat(t);
+    await t.click(".studio-chat");
+    await t.click(".studio-x");
+    await release();
+    expect(t.n(".chat")).toBe(0);
+    expect(t.doc.body.textContent).toContain("not sent: the Studio is not running");
+    await t.click(".studio-bot");
+    expect(t.$(".studio-in").value).toBe("keep me");
+    expect(t.n(".studio-err")).toBe(0);
+  } finally { await t.w.happyDOM.close(); }
+});
+
+test("text typed while Discuss is pending stays in the box", async () => {
+  const t = await page();
+  try {
+    await t.click(".studio-bot");
+    await t.type("first");
+    const release = holdChat(t);
+    await t.click(".studio-chat");
+    await t.type("first and more");
+    await release();
+    await t.click(".studio-bot");
+    expect(t.$(".studio-in").value).toBe("first and more");
   } finally { await t.w.happyDOM.close(); }
 });

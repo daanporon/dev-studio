@@ -769,6 +769,23 @@ const machineView = (kind: "main" | "side" | "stale"): Open => async (p) => {
     return cols.length === 4 && cols.every((b) => b.width > 0 && b.right <= innerWidth && Math.abs(b.top - cols[0].top) < 2) && document.documentElement.scrollWidth <= innerWidth + 1; });
 };
 
+// The robot's ask bubble, open on an adopted Studio with one question asked before.
+async function openStudioBubble(p: Parameters<Open>[0]) {
+  await p.route("**/board.json*", async (route) => {
+    const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
+    if (!data) return;
+    data.studio = [{ label: data.project || "fixture", wt: "wt-studio", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null, restart: null }];
+    await route.fulfill({ response: res!, json: data }).catch(() => {});
+  });
+  await p.route("**/api/asked?*squad=_studio*", (r: any) => {
+    const q = new URL(r.request().url()).searchParams, project = q.get("project") || "fixture";
+    const asked = q.get("state") === "new" ? [] : [{ id: 1, project, squad: "_studio", to: "studio", text: "How far are the squads?", state: "seen", answers: [], follow_ups: [] }];
+    return r.fulfill({ json: { asked, older: null } });
+  });
+  await reload(p);
+  if (!(await click(p, "button.studio-bot"))) throw new Error("no robot");
+}
+
 // The login popup over Settings → Accounts, on one login-ended account and one request in the given state. The press
 // files nothing: the post is answered here with that request's id.
 const loginPopup = (state: "waiting_login" | "done"): Open => async (p) => {
@@ -1557,19 +1574,7 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
   // asked before, so the "Your questions" link takes its room too. Runs only at SHORT's sizes. It throws on a miss rather than
   // being strict: the bubble's buttons are 36px by design, under the strict popup and page rules.
   { name: "studio-bubble-short", strict: false, open: async (p, base) => {
-    await p.route("**/board.json*", async (route) => {
-      const res = await route.fetch().catch(() => null), data = res && await res.json().catch(() => null);
-      if (!data) return;
-      data.studio = [{ label: data.project || "fixture", wt: "wt-studio", handle: "term_s", adopted: true, state: "running", others: [], unread: 0, reply_due: 0, working: false, reply_at: null, restart: null }];
-      await route.fulfill({ response: res!, json: data }).catch(() => {});
-    });
-    await p.route("**/api/asked?*squad=_studio*", (r: any) => {
-      const q = new URL(r.request().url()).searchParams, project = q.get("project") || "fixture";
-      const asked = q.get("state") === "new" ? [] : [{ id: 1, project, squad: "_studio", to: "studio", text: "How far are the squads?", state: "seen", answers: [], follow_ups: [] }];
-      return r.fulfill({ json: { asked, older: null } });
-    });
-    await reload(p);
-    if (!(await click(p, "button.studio-bot"))) throw new Error("no robot");
+    await openStudioBubble(p);
     await p.locator("[data-studio-history]").waitFor({ timeout: 5000 }).catch(() => {});
     const size = p.viewportSize()!;
     await p.screenshot({ path: join(OUT, `studio-bubble-short-${size.width}x${size.height}.png`) });
@@ -1586,6 +1591,28 @@ const VIEWS: { name: string; strict: boolean; kind?: string; field?: string; cha
         else if (!e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) out.push(sel + " is covered");
         if (sel !== ".studio-in" && b.height < 36) out.push(`${sel} is ${Math.round(b.height)}px high`);
       }
+      return out.join("; ");
+    });
+    if (why) throw new Error(why);
+    return true;
+  } },
+  // The same bubble with text in the box: Discuss and Ask side by side on one line, both whole, on top and 36px high.
+  { name: "studio-bubble-typed", strict: false, open: async (p) => {
+    await openStudioBubble(p);
+    await p.locator(".studio-bub .studio-in").fill("Can we talk about the plan for this week?");
+    await p.locator(".studio-bub button.studio-chat", { hasText: "Discuss" }).waitFor({ timeout: 5000 });
+    const size = p.viewportSize()!;
+    await p.screenshot({ path: join(OUT, `studio-bubble-typed-${size.width}x${size.height}.png`) });
+    const why = await p.evaluate(() => {
+      const out: string[] = [], bub = document.querySelector(".studio-bub")!, B = bub.getBoundingClientRect(), boxes: DOMRect[] = [];
+      for (const sel of [".studio-chat", ".studio-ask"]) {
+        const e = bub.querySelector(sel); if (!e) { out.push(sel + " is missing"); continue; }
+        const b = e.getBoundingClientRect(); boxes.push(b);
+        if (b.left < B.left - 0.5 || b.right > B.right + 0.5 || b.top < B.top - 0.5 || b.bottom > Math.min(innerHeight, B.bottom) + 0.5) out.push(sel + " leaves the bubble");
+        else if (!e.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2))) out.push(sel + " is covered");
+        if (b.height < 36) out.push(`${sel} is ${Math.round(b.height)}px high`);
+      }
+      if (boxes.length === 2 && Math.abs(boxes[0].top - boxes[1].top) > 1) out.push("Discuss and Ask are not on one line");
       return out.join("; ");
     });
     if (why) throw new Error(why);
@@ -1688,7 +1715,7 @@ const SHORT = [[375, 367], [390, 364], [390, 328]];
 const RUNS = [...SIZES.flatMap((size) => VIEWS.map((v) => ({ size, v }))), ...["long-name-chat", "long-name-menu", "chat-bot-working", "chat-bot-idle", "chat-bot-long", "chat-bot-keyboard", "chat-bot-gone", "chat-bot-gave-up", "studio-chat-menu", "studio-chat-ask"].map((n) => ({ size: { w: 390, h: 844, phone: true }, v: VIEWS.find((v) => v.name === n)! })),
   ...SHORT.map(([w, h]) => ({ size: { w, h, phone: true }, v: VIEWS.find((v) => v.name === "studio-bubble-short")! }))];
 for (const { size, v } of RUNS) {
-  if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu" || v.name === "studio-chat-ask") && !size.phone) continue;   // the desktop chat has tabs, no member menu
+  if ((v.kind === "keyboard" || v.name === "long-name-menu" || v.name === "studio-chat-menu" || v.name === "studio-chat-ask" || v.name === "studio-bubble-typed") && !size.phone) continue;   // the desktop chat has tabs, no member menu
   if (v.name === "chat-panel" && size.phone) continue;   // the side panel is part of the full-screen squad view
   if (v.name === "studio-bubble-short" && !SHORT.some(([w, h]) => w === size.w && h === size.h)) continue;
   const key = `${size.w}/${v.name}${v.name === "studio-bubble-short" ? "-" + size.h : ""}`;
