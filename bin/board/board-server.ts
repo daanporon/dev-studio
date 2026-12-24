@@ -14,7 +14,7 @@
 //   GET /                      the page file, its Home Screen app title filled with the project's name
 //   GET /manifest.webmanifest  the web-app manifest (Add to Home Screen), named after the board's project
 //   GET /icon-180.png, /icon-192.png, /icon-512.png   the app icons beside the page file, cached a day; no other file there
-//   GET /board.json            bin/board/board-data.ts's board, cached ~2s so several open tabs share one
+//   GET /board.json            bin/board/board-data.ts's board, reused ~2s after its build so several open tabs share one; it and / go out gzipped
 //                              render (`?fresh=1`: render now); a failed render is 500 with the error ("stale since ...")
 //   GET /api/events?before=<id>|after=<id>|until=<epoch>&limit=50[&project=<label>][&squad=<slug|_studio>[&member=<worktree>]|&nosquad=1]
 //                  [&cat=<category>|other][&noise=hide][&hide=<kind>,…][&sev=bad|wait|ok][&kind=<kind>][&lists=0][&q=<text>]
@@ -135,6 +135,7 @@ import { seatMemberIds } from "../loop/capacity/place.ts";
 import { setDrain } from "../link/host-keys.ts";
 import { addHostProblem, hostUnreachable } from "../loop/squad/host-reach.ts";
 import { createHash } from "node:crypto";
+import { compressed, reuse } from "./answer.ts";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { nameProblem as clientNameProblem, removeClient } from "../mcp/clients.ts";
@@ -1583,13 +1584,10 @@ function iconGet(size: string): Response {
   } catch { return text(404, "not found\n"); }
 }
 
-let cache = { at: 0, status: 0, body: "" };
-function render() {
-  if (Date.now() - cache.at < CACHE_MS) return cache;
-  try { cache = { at: Date.now(), status: 200, body: JSON.stringify(buildBoard(scope.project, scope.topic)) }; }
-  catch (e) { cache = { at: Date.now(), status: 500, body: JSON.stringify({ error: String(e).slice(-2000) }) }; }
-  return cache;
-}
+const { cache, render } = reuse(CACHE_MS, () => {
+  try { return { status: 200, body: JSON.stringify(buildBoard(scope.project, scope.topic)) }; }
+  catch (e) { return { status: 500, body: JSON.stringify({ error: String(e).slice(-2000) }) }; }
+});
 
 function limitsGet(url: URL) {
   const project = url.searchParams.get("project") ?? "";
@@ -2018,13 +2016,14 @@ async function get(req: Request, url: URL, server: Server<any>) {
   if (path === "/api/asked") return askedGet(url);
   if (path === "/") {
     // Read per request: a `git pull` that changes the page applies on the next reload.
-    try { return new Response(withAppTitle(withPageVersion(readPage())), { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } }); }
+    try { return compressed(req, "page", withAppTitle(withPageVersion(readPage())), 200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); }
     catch (e) { return text(500, `board page unreadable: ${e}\n`); }
   }
   if (path === "/manifest.webmanifest") return new Response(MANIFEST, { headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-store" } });
   const icon = /^\/icon-(\d+)\.png$/.exec(path)?.[1];
   if (icon && ICON_SIZES.map(String).includes(icon)) return iconGet(icon);
-  if (path === "/board.json") { if (url.searchParams.has("fresh")) cache.at = 0; const r = render(); return json(r.status, r.status === 200 ? withVersionField(r.body) : r.body); }
+  if (path === "/board.json") { if (url.searchParams.has("fresh")) cache.at = 0; const r = render();
+    return compressed(req, "board", r.status === 200 ? withVersionField(r.body) : r.body, r.status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); }
   // The loop's liveness ping (U16): cheap, no db read, so a slow render is never a dead board.
   if (path === "/healthz") return json(200, { ok: true, pid: process.pid, port });
   if (path.startsWith("/lavish/")) return lavish(path.slice(8));
