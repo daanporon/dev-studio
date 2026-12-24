@@ -174,8 +174,8 @@ Carries only the gaps Orca leaves:
   only `completed` ends the wait, for good. `cancelled`, `missing`, a host with no key for the service and three failed
   reads in a row raise the same card. A failed read keeps the last state.
 - `units[].status: cancelled` — the unit's work folded elsewhere or was dropped
-  (`cancel-unit`: a Lead always goes through `close-role.sh --cancel` and never calls
-  `cancel-unit` directly; the board's cancel has the loop run it). The loop never restarts, retires, or questions it; `ready-units`
+  (`cancel-unit`: a Lead retires a unit's Builder with `close-role.sh --cancel`, which writes it too;
+  any role may also call `cancel-unit` directly; the board's cancel has the loop run it). The loop never restarts, retires, or questions it; `ready-units`
   never lists it. `set-unit-status` refuses `done`/`dispatched` on it — back to `planned`
   to revive it, which clears the cancel fields.
 - `units[].superseded_by` — what a cancelled unit folded into: a unit slug or `PR#<n>`;

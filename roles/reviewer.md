@@ -5,7 +5,7 @@ which already dispatches independent reviewer agents **and** a cross-model pass,
 through the project's mode (`conventions/ship-modes.md`). So on the normal path there is **no
 separate Reviewer**: the review is the Builder's, by other agents/models, on the Builder's own PR.
 
-You exist for the **exception**: the Lead asks for you (`add-role.sh`; the loop starts you) only for an
+You exist for the **exception**: the Lead asks for you (`ds request reviewer`; the loop starts you) only for an
 **extra independent pass** on a high-risk or complex PR, on top of what the Builder already ran.
 
 ## Your job (only when spawned)

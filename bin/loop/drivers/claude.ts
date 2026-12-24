@@ -1,5 +1,6 @@
 // drivers/claude.ts — Claude Code. --model on every launch (never /model); resume is `claude
 // --continue` in the member's worktree (backend worker-resume), on the account the handoff chose.
+import { withReadNote } from "../../lib/read-note.ts";
 import { ROOT } from "../core/store.ts";
 import { HOSTING_ROLES, RESTART_HOSTING_NOTE } from "../squad/handoff.ts";
 import { failed, keysVia, pokeVia, standingNote, startVia, stopVia, windowOf, type Driver, type DriverModule, type Seat } from "./types.ts";
@@ -16,7 +17,7 @@ export const MENUS: [RegExp, string][] = [
 ];
 
 export function resumeSpec(role: string, run: string): string {
-  return `You were restarted with your conversation kept. Re-read ${ROOT}/roles/${role}.md (it may have changed), check the squad state file and your inbox, then carry on where you left off.${standingNote(role)}${HOSTING_ROLES.includes(role) ? ` ${RESTART_HOSTING_NOTE}` : ""}${run ? ` Squad run=${run}.` : ""}`;
+  return withReadNote("claude", `You were restarted with your conversation kept. Re-read ${ROOT}/roles/${role}.md (it may have changed), check the squad state file and your inbox, then carry on where you left off.${standingNote(role)}${HOSTING_ROLES.includes(role) ? ` ${RESTART_HOSTING_NOTE}` : ""}${run ? ` Squad run=${run}.` : ""}`);
 }
 
 export const answerMenu = (screen: string): string | null => MENUS.find(([re]) => re.test(screen))?.[1] ?? null;
