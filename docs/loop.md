@@ -54,7 +54,10 @@ A tick runs every `DS_LOOP_TICK_S` seconds (5 by default). The code is
     event, at most every 10 minutes, naming the slowest steps.
 
 A step that throws does not stop the tick. It leaves a `plugin_error` event and
-the next step runs. The health row is written even then.
+the next step runs. The health row is written even then. A step that keeps failing
+for 10 minutes gives a card with its name and the error, which goes once the step
+works again (`bin/loop/core/step-alarm.ts`). The tick writes that card itself, so it
+also comes when the alert step is the one that fails.
 
 ```mermaid
 flowchart TD

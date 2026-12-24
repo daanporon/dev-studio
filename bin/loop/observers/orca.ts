@@ -122,8 +122,11 @@ export function dispatchRuns(store: Store, project: string, now: number): { run:
     AND s.status != 'closed'
     AND EXISTS (SELECT 1 FROM members m WHERE m.project = s.project AND m.squad = s.topic AND m.wt IS NOT NULL AND COALESCE(m.status, '') != 'gone')`)
     .all(project) as Row[]);
-  const live = liveSquads(store, project);
-  for (const sq of [...live, ...closing.filter((c) => !live.some((l) => l.topic === c.topic))]) {
+  // A pause needs this tick's dispatch reading to finish, so a done, failed or on-hold squad is read too while a member of it pauses.
+  const pausing = store.db.query(`SELECT s.* FROM squads s WHERE s.project = ? AND s.run_id IS NOT NULL AND COALESCE(s.status, '') != 'closed'
+    AND EXISTS (SELECT 1 FROM pause_members p WHERE p.project = s.project AND p.squad = s.topic AND p.state = 'pausing')`).all(project) as Row[];
+  const squads = new Map([...liveSquads(store, project), ...closing, ...pausing].map((s) => [String(s.topic), s]));
+  for (const sq of squads.values()) {
     if (!sq.run_id) continue;
     const isClosing = closing.some((c) => c.topic === sq.topic);
     const ms = store.db.query(`SELECT m.id, m.wt, m.role, m.limited_until, COALESCE(m.started, m.since) AS since, w.dispatch_seen_at AS seen,

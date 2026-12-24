@@ -871,6 +871,16 @@ squad has no row on the board is under **Needs you** at once. On the row a card 
 **Needs you** it ends a day after it moved if nothing raised it again (cards that last until fixed, such as a
 stopped board or a settings file problem, stay).
 
+**Cards for work that stands still.** These block nothing and go by themselves once the trouble is over; until then they
+stay, however old:
+
+| Card | When | Goes when |
+|---|---|---|
+| **Start failed**, or an agent that keeps crashing | the loop gave up starting a member, or its agent crashed again | the agent runs (when the loop could not stop or switch an agent: a newer one runs), the member is closed, or it gets a newer start |
+| **Pause not finished** | a pause is still open after 30 minutes; the card gives the reason | the role is paused, or the pause is lifted |
+| **Waiting for an account** | a new agent has waited two hours for an account | it gets one, starts, or is closed |
+| **Loop step keeps failing** | one step of the loop has failed for 10 minutes; the card names the step and the error | the step works again |
+
 **WORK ITEMS (the plan on the board).** Under each squad the board lists the plan's
 units from the squad state's `units[]`, each with a live status: `✓ done`,
 `⟳ dispatched` (with the Builder's live state), `⚠ dispatched — builder GONE`

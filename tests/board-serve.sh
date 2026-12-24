@@ -116,6 +116,20 @@ eq "serve: question cards name the member to chat with" "$(jq -c '[.needs_you[] 
 PV="$(sed -n 's/.*<meta name="page-version" content="\([0-9a-f]*\)">.*/\1/p' "$TMP/page.html" | head -1)"
 eq "serve: the page carries a page-version" "$([[ "$PV" =~ ^[0-9a-f]{12}$ ]] && echo yes)" "yes"
 eq "serve: board.json page_version equals the page's" "$(jq -r .page_version "$TMP/served.json")" "$PV"
+# The page and board.json go out gzipped to a client that takes it, and unpack to the plain bytes. board.json
+# carries the build's time, so both reads are made within one reuse (retried when a rebuild falls between them).
+curl -s -D "$TMP/page.gzh" -o "$TMP/page.gz" -H 'Accept-Encoding: gzip' "http://127.0.0.1:$PORT/"
+curl -s -D "$TMP/page.h" -o "$TMP/page.plain" "http://127.0.0.1:$PORT/"
+eq "serve: page is gzipped on ask"  "$(grep -ci '^content-encoding: gzip' "$TMP/page.gzh")/$(grep -ci '^content-encoding' "$TMP/page.h")" "1/0"
+eq "serve: page unpacks to the plain page" "$(gzip -dc "$TMP/page.gz" | cmp - "$TMP/page.plain" && echo same)" "same"
+same=""
+for _ in 1 2 3; do
+  curl -s -D "$TMP/json.gzh" -o "$TMP/json.gz" -H 'Accept-Encoding: gzip' "http://127.0.0.1:$PORT/board.json"
+  curl -s -o "$TMP/json.plain" "http://127.0.0.1:$PORT/board.json"
+  if gzip -dc "$TMP/json.gz" | cmp -s - "$TMP/json.plain"; then same=same; break; fi
+done
+eq "serve: board.json is gzipped on ask" "$(grep -ci '^content-encoding: gzip' "$TMP/json.gzh")" "1"
+eq "serve: board.json unpacks to the plain answer" "$same" "same"
 # DNS rebinding: a page on evil.example resolving to this host must not read the board.
 eq "serve: foreign Host is 403"   "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "http://127.0.0.1:$PORT/board.json")" "403"
 eq "serve: localhost Host is ok"  "$(curl -s -o /dev/null -w '%{http_code}' -H "Host: localhost:$PORT" "http://127.0.0.1:$PORT/board.json")" "200"

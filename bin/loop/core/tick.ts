@@ -9,7 +9,7 @@
 //      every DS_LOOP_SLOW_EVERY_S (600 s): the slow ticks since the last one, their average and
 //      longest, and the step that cost the most (U57) and the top 5 steps, with the actuator's time per action kind (U239)
 // A plugin that throws is logged as a `plugin_error` event and the tick goes on; so is a squad
-// whose export fails, which is tried again next tick. Health is written even when a step throws,
+// whose export fails, which is tried again next tick; a step that fails for 10 minutes gets a card (step-alarm.ts). Health is written even when a step throws,
 // and completed steps refresh progress_at so a long batch does not look stalled to the watchdog.
 // A side host's loop (opts.role `side`) ticks the projects in its own `projects` rows, and leaves out what
 // is main's alone: retiring capacity facts and the squad JSON snapshots (5) (side-loop-host U3).
@@ -21,6 +21,7 @@ import { sideProjects } from "./side-plugins.ts";
 import { loopProjects } from "../settings/projects.ts";
 import { now, type Row, type Store } from "./store.ts";
 import { isReplay, retireCapacityFacts } from "../fulfil/pending.ts";
+import { StepAlarm } from "./step-alarm.ts";
 import { fire } from "./timers.ts";
 import { actionBlock, actionVersion } from "../pause/pause.ts";
 import { clearKept, harvest, seedKept, type Seeded, type Signals } from "../io/run-keep.ts";
@@ -81,7 +82,9 @@ export class Loop {
   private seeded: Seeded | null = null;        // this tick's Run reads: which were kept, which read again and why (U248)
 
   constructor(readonly store: Store, readonly plugins: Plugins, readonly actuator: Actuator,
-    readonly opts: { tickS?: number; projects?: () => string[]; signals?: () => Promise<Signals>; role?: Role } = {}) {}
+    readonly opts: { tickS?: number; projects?: () => string[]; signals?: () => Promise<Signals>; role?: Role } = {}) { this.alarm = new StepAlarm(store); }
+
+  private alarm: StepAlarm;
 
   private get side(): boolean { return this.opts.role === "side"; }
 
@@ -163,6 +166,7 @@ export class Loop {
       const { written, failed } = this.side ? { written: [], failed: false } : await this.exportChanged();
       report.exported = written;
       exportedAll = !failed;
+      if (!this.side) await this.guard("step-alarm", "", () => this.alarm.end(projects, at));   // a side host has no cards of its own
     } finally {
       this.orcaTickEnd(orcaTick, tick, at);
       const ms = report.ms = Math.round(performance.now() - start), tickS = this.opts.tickS ?? tickSeconds();
@@ -300,8 +304,10 @@ export class Loop {
   // Runs fn, timing it as step name[:project]; a throw is logged as `plugin_error` and reported as false.
   private async guard(name: string, project: string, fn: () => unknown): Promise<boolean> {
     const t = performance.now(), key = project ? `${name}:${project}` : name;
-    try { await fn(); return true; } catch (e) {
-      this.store.event("plugin_error", { project: project || null, payload: { plugin: name, error: (e as Error)?.message ?? String(e) } });
+    try { await fn(); this.alarm.note(name, project, null); return true; } catch (e) {
+      const error = (e as Error)?.message ?? String(e);
+      this.alarm.note(name, project, error);
+      this.store.event("plugin_error", { project: project || null, payload: { plugin: name, error } });
       return false;
     } finally {
       this.stepMs.set(key, (this.stepMs.get(key) ?? 0) + performance.now() - t);
