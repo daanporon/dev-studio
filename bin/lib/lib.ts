@@ -2,6 +2,7 @@
 // ask-operator, watch) reuse them. Each keeps the inputs, output and calls of the shell function it is named
 // after; the shell lib that held them is gone (U193).
 // Only bun/node built-ins; no package.
+import { readNote } from "./read-note";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -193,6 +194,7 @@ export function roleBrief(role: string, label = "", topic = "", run = ""): strin
   s += "This worktree sits inside a project repo, but your job is NOT to code this repo directly — it is to play your dev-studio role. The files below govern how you OPERATE and take priority over this repo for your role:\n\n";
   s += `1. Read \`${ROOT}/AGENTS.md\`\n`;
   s += `2. Read \`${ROOT}/${roleFile(role)}\`\n`;
+  s += `\n${readNote("claude")}\n`; // only Claude loads this file
   if (role === "lead" && run && loopMigrated()) {
     s += `\nYour Run is \`${run}\`. The loop coordinates it from its own pane and starts the workers you ask for: do not adopt it (a restarted Lead is refused with worker_cannot_coordinate_own_run, which is expected).\n`;
   } else if (role === "lead" && run) {

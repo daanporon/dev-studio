@@ -45,7 +45,7 @@ const DROP_WHY = "squad archived";
 const isoAt = (at: number) => new Date(at * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 // The Lead's task spec: the loop holds the Run seat, so the Lead never adopts (U159).
-function leadPrompt(store: Store, r: Row): string {
+export function leadPrompt(store: Store, r: Row): string {
   const project = String(r.project), topic = String(r.topic);
   const state = join(store.root, project, "squads", `${topic}.json`);
   const type = String(r.type ?? "feature");
