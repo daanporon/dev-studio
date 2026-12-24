@@ -16,6 +16,7 @@ import { handoff, withRoleNotes, NO_HEARTBEAT_NOTE, notesNote, PR_NOTE, TELL } f
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { DIRS, load, type Action, type Reconciler } from "../../bin/loop/core/plugins.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
+import { withReadNote } from "../../bin/lib/read-note.ts";
 import requestsReconciler, { roleSpec } from "../../bin/loop/reconcilers/requests.ts";
 import liveness from "../../bin/loop/reconcilers/liveness.ts";
 import { pick } from "../../bin/loop/capacity/pick.ts";
@@ -92,12 +93,12 @@ describe("member wishes", () => {
     await tick(T);
     expect(orca.calls.map((c) => c.op)).toEqual(["terminal-create", "adopt", "worker-start"]);
     const ws = orca.of("worker-start")[0];
-    expect(ws.args).toEqual(["run_fixture01", wt, withRoleNotes("builder", "build u5"), "claude", "opus", "-", "-", "acct-b", "-", "builder"]);
+    expect(ws.args).toEqual(["run_fixture01", wt, withReadNote("claude", withRoleNotes("builder", "build u5")), "claude", "opus", "-", "-", "acct-b", "-", "builder"]);
     expect(ws.via.from).toBe("term_1");
     expect(s.get("coordinators", { project: "fx", squad: "demo" })).toMatchObject({ handle: "term_1", run_id: "run_fixture01", wt: LEAD });
     expect(member(s, id)).toMatchObject({ status: "running", account: "acct-b", model: "opus", want_result: "fresh" });
     const d = s.db.query("SELECT * FROM deliveries").get() as Row;
-    expect(d).toMatchObject({ kind: "brief", state: "accepted", member: wt, text: withRoleNotes("builder", "build u5") });
+    expect(d).toMatchObject({ kind: "brief", state: "accepted", member: wt, text: withReadNote("claude", withRoleNotes("builder", "build u5")) });
     working(s, wt, T + 5);
     await tick(T + 5);
     expect((s.db.query("SELECT state FROM deliveries").get() as Row).state).toBe("verified");
@@ -243,14 +244,14 @@ describe("drivers", () => {
     expect(codex.resumes).toBe(false);
     expect(await d.start(worker, worker.model, worker.account, "think")).toEqual({ ok: true, wt: THINKER });
     expect(orca.of("worker-start")[0].args).toEqual([
-      "run_1", THINKER, "think", "codex", "gpt-6.1-sol", "-", "high", "default", "-", "thinker",
+      "run_1", THINKER, withReadNote("codex", "think"), "codex", "gpt-6.1-sol", "-", "high", "default", "-", "thinker",
     ]);
     expect(await d.poke(worker, "answer from operator")).toBe("started");
     expect(await d.resume(worker)).toEqual({ ok: false, error: "codex restarts start fresh from the squad state" });
     expect(orca.of("worker-resume")).toHaveLength(0);
     expect(d.answerMenu("What do you want to do?\n1. Stop and wait")).toBeNull();
     expect(await d.start({ ...worker, wt: null, role: "builder", suffix: "u1" }, worker.model, worker.account, "build")).toMatchObject({ ok: true });
-    expect(orca.of("role-start")[0].args.slice(3, 6)).toEqual(["build", "codex", "gpt-6.1-sol"]);
+    expect(orca.of("role-start")[0].args.slice(3, 6)).toEqual([withReadNote("codex", "build"), "codex", "gpt-6.1-sol"]);
     expect(orca.of("role-start")[0].args.at(-1)).toBe("builder");
   });
 });

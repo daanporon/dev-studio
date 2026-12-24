@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { instructionsSeen } from "../../bin/commands/watch-ts.ts";
 import { rereadLine } from "../../bin/commands/compact-reread-hook-ts.ts";
+import { compactedNote } from "../../bin/commands/watch-ts.ts";
+import { readNote } from "../../bin/lib/read-note.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
 
 const base = mkdtempSync(join(tmpdir(), "ds-compact-"));
@@ -49,6 +51,16 @@ describe("the compaction hook", () => {
     expect(out).toContain("re-read ~/.dev-studio/AGENTS.md, ~/.dev-studio/roles/thinker.md");
     expect(instructionsSeen(state)).toBe("compacted");
     expect(instructionsSeen(state)).toBe("unchanged");
+  });
+  test("a watch tick that reports a compaction says how to read; another tick does not", () => {
+    expect(compactedNote("compacted", state)).toContain(readNote("claude"));
+    expect(compactedNote("changed", state)).toBe("");
+  });
+  test("that line is the one for the worktree's own agent", () => {
+    at(sub);
+    store.db.query("INSERT INTO members (project, squad, role, suffix, wt, agent, observed_at, updated_at) VALUES ('fx', 'demo', 'builder', 'u1', ?, 'codex', 1, 1)").run(`repo::${wt}`);
+    expect(compactedNote("compacted", state)).toContain(readNote("codex"));
+    store.db.query("DELETE FROM members").run();
   });
   test("the line names the Studio's file and a journal for the roles that keep one", () => {
     expect(rereadLine("studio")).toContain("studio/studio.md");
