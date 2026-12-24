@@ -135,7 +135,7 @@ import { seatMemberIds } from "../loop/capacity/place.ts";
 import { setDrain } from "../link/host-keys.ts";
 import { addHostProblem, hostUnreachable } from "../loop/squad/host-reach.ts";
 import { createHash } from "node:crypto";
-import { compressed, reuse } from "./answer.ts";
+import { compressed, reuse } from "./http-reply.ts";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { nameProblem as clientNameProblem, removeClient } from "../mcp/clients.ts";

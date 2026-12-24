@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { compressed, reuse, takesGzip } from "../../bin/board/answer.ts";
+import { compressed, reuse, takesGzip } from "../../bin/board/http-reply.ts";
 
 test("a build slower than the reuse time is still reused, counted from its end", () => {
   let clock = 10_000, builds = 0;

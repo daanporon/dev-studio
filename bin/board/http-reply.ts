@@ -1,5 +1,5 @@
-// How board-server.ts hands out its two large answers, the page and /board.json: a build is reused
-// for a short while, and the bytes go out gzipped to a client that takes them.
+// http-reply.ts — reuse and gzip for the two large answers of board-server.ts: the page and /board.json.
+// A build is reused for a short while, and the bytes go out gzipped to a client that takes them.
 
 // One build shared for `ms`, counted from the end of the build: a build slower than `ms` is still
 // reused by the requests that queued behind it. `cache.at = 0` asks for a new one.
