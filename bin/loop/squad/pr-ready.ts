@@ -22,7 +22,7 @@
 import { basename, dirname } from "node:path";
 import { limit, limitInt } from "../settings/limits.ts";
 import { openReadOnly, type Row, type Store } from "../core/store.ts";
-import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx } from "./checks-judge.ts";
+import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx, reasonName } from "./checks-judge.ts";
 
 // The project's expected checks, as the GitHub observer reads them: unset (or `-`) is none.
 export function expectedChecks(store: Store, project: string): string[] {
@@ -100,10 +100,8 @@ export function namedChecksPassed(r: Row, gates: string[]): boolean {
   let doc: Row = {};
   try { doc = JSON.parse(String(r.doc ?? "{}")) as Row; } catch { return false; }
   const runs = latestRuns(nodeCtx(doc)) as Row[];
-  // A gate read from a `required:<context>` reason carries the name as the observer wrote it there: a comma as ";".
-  const norm = (n: unknown) => String(n ?? "").replace(/,/g, ";").replace(/[\t\n\r]/g, " ");
   return gates.filter((g) => !isAnsweredGate(g) && g !== APPROVAL_GATE).every((g) => {
-    const mine = runs.filter((c) => norm(c.name ?? c.context) === norm(g));
+    const mine = runs.filter((c) => reasonName(String(c.name ?? c.context ?? "")) === reasonName(g));
     return mine.length > 0 && !mine.some((c) => isFailed(c) || isPending(c));
   });
 }

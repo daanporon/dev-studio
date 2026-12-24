@@ -871,9 +871,10 @@ export function run(ctx: TickCtx): Action[] {
       // The open question has nothing left to ask, whoever cleared it: close it, or it blocks the finish poke and the
       // merge. Only a full read of the PR says so, a thread the loop still resolves holds it, and a check the question
       // named must be listed as passed. A gate that comes back later is asked again (the episode is `closed`).
+      const asked = loopQ ? gatesOf(loopQ).map(String) : [];
       if (loopQ && ask && !ask.blockers.length && !ask.gates.length && !ask.waits.length && !threads.settling.length
-        && pr.detail === "full" && namedChecksPassed(pr, gatesOf(loopQ).map(String))) {
-        const settled = gatesOf(loopQ).some((g) => isAnsweredGate(String(g))) && !!store.db.query("SELECT 1 FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? AND state = 'resolved' AND done_at >= ?")
+        && pr.detail === "full" && namedChecksPassed(pr, asked)) {
+        const settled = asked.some(isAnsweredGate) && !!store.db.query("SELECT 1 FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? AND state = 'resolved' AND done_at >= ?")
           .get(project, String(pr.repo ?? ""), Number(pr.pr), Number(loopQ.asked_at ?? t));
         const msg = `PR #${pr.pr}: ${settled ? "review threads settled by the Thinker" : "nothing it asked about is still open"}; question closed`;
         if (answer(store, project, topic, String(loopQ.id), msg, "reality")) {

@@ -70,3 +70,6 @@ export const isFailed = (c: any): boolean => c?.__typename === "CheckRun"
   : ["FAILURE", "ERROR"].includes(c?.state ?? "");
 // Not finished yet.
 export const isPending = (c: any): boolean => c?.__typename === "CheckRun" ? (c.status ?? "") !== "COMPLETED" : ["EXPECTED", "PENDING"].includes(c?.state ?? "");
+
+// A check or run name as a reason carries it: reasons are joined with commas.
+export const reasonName = (s: string): string => s.replace(/,/g, ";").replace(/[\t\n\r]/g, " ");

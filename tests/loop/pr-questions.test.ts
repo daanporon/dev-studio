@@ -337,6 +337,17 @@ describe("the loop's open question closes once its gates clear", () => {
     expect(merges(await l.tick(T + 10))).toBe(1);
   });
 
+  test("a named check outside the required ones closes it too, once a required check is posted", async () => {
+    const { s } = squad();
+    observe(s, [green, hold("FAILURE")]);
+    const l = loop(s);
+    await l.tick(T);
+    expect(openQs(s).length).toBe(1);
+    observe(s, [{ ...green, isRequired: true }, hold("SUCCESS")]);
+    await l.tick(T + 5);
+    expect(openQs(s).length).toBe(0);
+  });
+
   test("a gate that comes back on the same head after the close asks again", async () => {
     const { s } = squad();
     observe(s, [green, hold("FAILURE")]);
