@@ -1,7 +1,9 @@
 // squad/backend.ts — the backend a squad runs on (squads.backend, migration 0054; orca when unset).
 // U11 (orca-backend-alternatives): a squad not on `orca` runs through the contract (core/actuator.ts
 // contractSeat), and has no Run, task, dispatch, coordinator pane or relay.
+import { existsSync } from "node:fs";
 import type { Store } from "../core/store.ts";
+import { SQUADS_ON_ORCA } from "../../lib/contract-here.ts";
 import { backendOf, LOCAL_HOST } from "../../backend/registry.ts";
 import { limit } from "../settings/limits.ts";
 import { STUDIO_SQUAD, studioBackend } from "./studio.ts";
@@ -67,15 +69,28 @@ export function studioContract(store: Store, project: string): { backend: string
 export const studioSeat = (squad: string | null, member: string | null, studioWt: string | null): boolean =>
   squad === STUDIO_SQUAD || (squad === null && member !== null && member === studioWt);
 
-// A project the Orca observer must read: its Studio is on Orca, or a squad, a member or a live observed worker of it is.
-// False only when everything it has is off Orca (herdr, tmux, orca-lite, a side host): the observer then makes no Orca
-// call for it, so a host without the `orca` CLI gets no `plugin_error` per tick. A project with nothing at all and a
-// Studio on Orca (the default) is read, as before.
+// A project the Orca observer must read: its Studio is on Orca, or its squads still use it (SQUADS_ON_ORCA, the rule
+// the host commands share). Else it makes no Orca call, so a host without the `orca` CLI gets no `plugin_error` per
+// tick. A project with nothing at all and a Studio on Orca (the default) is read, as before.
 export function projectOnOrca(store: Store, project: string): boolean {
-  if (!studioContract(store, project)) return true;
-  if (store.db.query("SELECT 1 FROM squads WHERE project = ? AND COALESCE(backend, 'orca') = 'orca' LIMIT 1").get(project)) return true;
-  const off = offOrca(store, project).wts;
-  const rows = store.db.query(`SELECT wt FROM members WHERE project = ? AND wt IS NOT NULL
-      UNION SELECT wt FROM observed_workers WHERE project = ? AND gone_at IS NULL`).all(project, project) as { wt: string }[];
-  return rows.some((r) => !off.has(r.wt) && !r.wt.startsWith("local::") && wtHost(store, r.wt) === "local");
+  return !studioContract(store, project) || !!store.db.query(SQUADS_ON_ORCA).get(project);
+}
+
+// The rows of a project the Orca observer no longer reads that nothing else would ever mark gone: Orca's own
+// (a worktree id of this host's Orca), and a `local::` one whose folder was removed. A worktree a member still holds
+// (as the contract observer reads them, observers/contract.ts) and the Studio's are left alone, as are a side host's
+// uploaded rows. A second run finds nothing, so a steady state writes nothing.
+export function retireUnread(store: Store, project: string, now: number): void {
+  const held = new Set((store.db.query(`SELECT m.wt FROM members m LEFT JOIN squads s ON s.project = m.project AND s.topic = m.squad
+      WHERE m.project = ? AND m.wt IS NOT NULL AND (COALESCE(m.status, '') != 'gone' OR (m.want = 'running' AND COALESCE(s.status, '') NOT IN ('closed', 'gone')))`)
+    .all(project) as { wt: string }[]).map((r) => r.wt));
+  held.add(String(store.get("projects", { label: project })?.studio_wt ?? ""));
+  const stale = (wt: string) => !held.has(wt) && (!wt.startsWith("local::") || !existsSync(wt.slice(7)));
+  store.tx(() => {
+    for (const [table, key] of [["observed_worktrees", "wt"], ["observed_workers", "wt"], ["observed_terminals", "handle"]] as const) {
+      const rows = store.db.query(`SELECT ${key} AS k, wt FROM ${table} WHERE project = ? AND gone_at IS NULL AND wt IS NOT NULL AND COALESCE(host, 'local') = 'local'`)
+        .all(project) as { k: string; wt: string }[];
+      for (const r of rows) if (stale(r.wt)) store.db.run(`UPDATE ${table} SET gone_at = ? WHERE project = ? AND ${key} = ?`, [now, project, r.k]);
+    }
+  });
 }
