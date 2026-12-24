@@ -103,6 +103,7 @@ rm -f "$DS_STATE_ROOT/zzup/dispatcher.json"
 out="$(DS_UP_LOOP='exit 1' up "$src" --label zzup)"; rc=$?
 check "orca, loop down: exit 0" "0" "$rc"
 check "orca, loop down: studio-start directly" "1" "$(grep -c '^studio-start wt_zzup ' "$ulog")"
+has "orca, loop down: the start text says how to read" "with the Read tool" "$(cat "$ulog")"
 has "orca, loop down: the note" "the loop is not running, so the Studio is started directly" "$out"
 check "orca, loop down: studio_handle recorded" "term_direct" "$(jq -r .studio_handle "$DS_STATE_ROOT/zzup/dispatcher.json")"
 

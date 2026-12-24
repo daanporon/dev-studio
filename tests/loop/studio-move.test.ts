@@ -15,6 +15,7 @@ import type { Action, Actuator } from "../../bin/loop/core/plugins.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { LoopActuator } from "../../bin/loop/core/actuator.ts";
 import { FakeBackend } from "../../bin/loop/fakes/orca.ts";
+import { readNote } from "../../bin/lib/read-note.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { makeLimits, type Pick, type PickArgs } from "../../bin/loop/reconcilers/limits.ts";
 import { importConfig } from "../../bin/loop/db/import-config.ts";
@@ -281,6 +282,7 @@ describe("moving the Studio (fulfil/studio.ts)", () => {
     expect(start).toHaveLength(1);
     expect(start[0]!.args.slice(0, 4)).toEqual([STUDIO, "acct-b", "sonnet", "-"]);
     expect(start[0]!.args[5]).toContain("journal.sh fx studio studio briefing");
+    expect(start[0]!.args[5]).toContain(readNote("claude"));
     const handle = String(studioMember(s).handle);
     expect(handle).toMatch(/^term_\d+$/);
     expect(studioMember(s)).toMatchObject({ account: "acct-b", agent: "claude", model: "sonnet", limited_until: null });
