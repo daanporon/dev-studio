@@ -42,7 +42,9 @@
 //           PR whose only Builder-side reason was answered threads gets no pr-stale poke, Lead request or alert.
 //   review-thread-gate-routing U3: answered bot threads go to the squad Thinker first (threadGatesFor, squad/thread-route.ts;
 //           thinker_threads, thinker_rule_min): the gate counts only the operator's threads, and the question waits
-//           while any is pending, routed or returned (not settling); it closes once the Thinker settled every one.
+//           while any is pending, routed or returned (not settling).
+//   feedback-notes-159-163 U1: the open question closes once a full read of the PR shows no gate, blocker or wait left,
+//           no thread settling and every check it named passed, whoever cleared them; a gate that comes back asks again.
 //   KTD17   a dispatched unit's PR into its repo's default branch that is ready and mergeable: a "merge it" poke to the
 //           Lead, a second after merge_ready_nudge_min (15) if still open, then one Studio alert and, with auto_merge
 //           off, a poke to the Lead every merge_ready_repoke_min (60; 0 = never) while the PR stays open
@@ -105,7 +107,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { expectedChecks, failedChecks, failedLanes, failedLogs, requiredOnly, runningLanes, RUN_HOLD, RUNS_UNREAD, runHeld, runWaits } from "../observers/github.ts";
 import { budgetOf, hasBudget, isRateLimit } from "../io/github-budget.ts";
-import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isDoneAnswer, isHumanGate, latestReview, prQuestionKey, rowNotReady, threadGatesFor, threadOrigin } from "../squad/pr-ready.ts";
+import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isAnsweredGate, isDoneAnswer, isHumanGate, latestReview, namedChecksPassed, prQuestionKey, rowNotReady, threadGatesFor, threadOrigin } from "../squad/pr-ready.ts";
 import { threadSteps } from "../squad/thread-route.ts";
 import { answer, blockingForUnit, entryOf, open as askOpen, operatorVia, pending, waiting } from "../messages/questions.ts";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
@@ -866,10 +868,15 @@ export function run(ctx: TickCtx): Action[] {
       }
       if (held) continue;
       if (ask) out.push(...threadSteps(ctx, { topic, slug, u, pr, bwt, lead, threads, route: !ask.blockers.length && builderFinished(u, bwt), ev }));
-      // Every answered thread the Thinker settled and nothing else left: the open question has nothing to ask.
-      if (loopQ && ask && !ask.blockers.length && !ask.gates.length && !ask.waits.length && pr.repo
-        && store.db.query("SELECT 1 FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? AND state = 'resolved'").get(project, String(pr.repo), Number(pr.pr))) {
-        if (answer(store, project, topic, String(loopQ.id), `PR #${pr.pr}: review threads settled by the Thinker; question closed`, "reality")) {
+      // The open question has nothing left to ask, whoever cleared it: close it, or it blocks the finish poke and the
+      // merge. Only a full read of the PR says so, a thread the loop still resolves holds it, and a check the question
+      // named must be listed as passed. A gate that comes back later is asked again (the episode is `closed`).
+      if (loopQ && ask && !ask.blockers.length && !ask.gates.length && !ask.waits.length && !threads.settling.length
+        && pr.detail === "full" && namedChecksPassed(pr, gatesOf(loopQ).map(String))) {
+        const settled = gatesOf(loopQ).some((g) => isAnsweredGate(String(g))) && !!store.db.query("SELECT 1 FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? AND state = 'resolved' AND done_at >= ?")
+          .get(project, String(pr.repo ?? ""), Number(pr.pr), Number(loopQ.asked_at ?? t));
+        const msg = `PR #${pr.pr}: ${settled ? "review threads settled by the Thinker" : "nothing it asked about is still open"}; question closed`;
+        if (answer(store, project, topic, String(loopQ.id), msg, "reality")) {
           store.upsert("episodes", qk, { squad: topic, state: "closed", observed_at: t });
           if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
         }

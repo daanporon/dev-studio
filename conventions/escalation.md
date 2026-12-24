@@ -168,6 +168,7 @@ and the loop's own cards need none. Parking work still needs the operator's yes.
 required review, `signoff`, a proof hold that waits for a review, review threads the Builder answered)
 and its Builder has finished, the
 loop files one question per PR naming the gates, withdraws it when the PR goes back to not ready,
+closes it once nothing on it is open any more, whoever cleared it (below),
 and routes the operator's answer: "Done" hands the PR back to the loop, "Send back" and free text
 are poked to the unit's Builder (a copy to the Lead). An open review thread whose newest comment is the
 Builder's reply ending in `<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->` is **answered**: only a
@@ -197,7 +198,11 @@ Lead who needs the operator to decide asks about the unit with `--unit <slug>` a
 (routing metadata, allowed while the PR needs repairs); an unread PR state gets the (c) step. A `--unit` that is
 not a unit slug exits 2 with one line listing the squad's slugs. If the PR goes back
 to not ready, the loop closes the question (answered via `reality`); its Builder gets the pr-stale
-poke. A Builder that goes quiet after the first pr-stale poke without pushing gets the second
+poke. The loop also closes it (via `reality`) on the first tick that finds nothing left to ask, so the finish poke and the
+merge go on: a full read of the PR shows no gate, blocker or wait, no agreed thread is still being resolved, and every
+check the question named is listed as passed (one gone from the list keeps it open). It does not matter who cleared the
+gates; the closing text names the Thinker only when the question asked about threads and a ruling was resolved after it.
+A gate that comes back on the same head is asked again. A Builder that goes quiet after the first pr-stale poke without pushing gets the second
 after `stale_repoke_min` minutes (default 30; 0 = only after a push) of quiet: idle at its prompt, no push,
 its worktree under 5% CPU, no check running. Pokes about open review threads name each unanswered one
 (author, file:line, link) and the reply tag; a PR held only by answered threads gets no pr-stale poke. If the PR is still not ready `stale_lead_min` minutes (default 30; 0 = off) after the

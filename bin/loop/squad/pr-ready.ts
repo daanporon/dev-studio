@@ -22,7 +22,7 @@
 import { basename, dirname } from "node:path";
 import { limit, limitInt } from "../settings/limits.ts";
 import { openReadOnly, type Row, type Store } from "../core/store.ts";
-import { baseRequired, isFailed, isPending, judgedChecks, nodeCtx } from "./checks-judge.ts";
+import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx } from "./checks-judge.ts";
 
 // The project's expected checks, as the GitHub observer reads them: unset (or `-`) is none.
 export function expectedChecks(store: Store, project: string): string[] {
@@ -53,6 +53,7 @@ export const answeredOf = (reasons: string[]): number => {
   return x ? Number(x.slice(9)) || 0 : 0;
 };
 export const answeredGate = (m: number): string => `review threads answered (${m})`;
+export const isAnsweredGate = (gate: string): boolean => /^review threads answered \(\d+\)$/.test(gate);
 
 // feedback-fixes-plan U1: the gate of a unit whose PR waits on a person's approval (squad/approval.ts).
 export const APPROVAL_GATE = "a person's approval";
@@ -91,6 +92,20 @@ export function checksOf(r: Row, expected: string[] = []): Check[] {
     const x = c as Row, name = String(x.name ?? x.context ?? ""), failed = isFailed(c), pending = isPending(c);
     return { name, failed, pending, required: x.isRequired === true, kind: x.__typename === "CheckRun" ? "run" as const : "status" as const };
   }).filter((c) => c.name);
+}
+
+// Every check among a question's gates is on the PR's head and passed. One gone from the list did not pass. It reads the
+// head's whole list, not the judged one: that drops a check outside the required ones once a required check posts.
+export function namedChecksPassed(r: Row, gates: string[]): boolean {
+  let doc: Row = {};
+  try { doc = JSON.parse(String(r.doc ?? "{}")) as Row; } catch { return false; }
+  const runs = latestRuns(nodeCtx(doc)) as Row[];
+  // A gate read from a `required:<context>` reason carries the name as the observer wrote it there: a comma as ";".
+  const norm = (n: unknown) => String(n ?? "").replace(/,/g, ";").replace(/[\t\n\r]/g, " ");
+  return gates.filter((g) => !isAnsweredGate(g) && g !== APPROVAL_GATE).every((g) => {
+    const mine = runs.filter((c) => norm(c.name ?? c.context) === norm(g));
+    return mine.length > 0 && !mine.some((c) => isFailed(c) || isPending(c));
+  });
 }
 
 const reasonsOf = (r: Row): string[] => (r.reasons ? String(JSON.parse(String(r.reasons))) : "").split(",").filter(Boolean);
