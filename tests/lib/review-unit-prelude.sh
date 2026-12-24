@@ -287,6 +287,10 @@ if case == "rewritten-print":
     report["coverage"]["notes"] = "checked scope, dispatch and merge stages in full"
     report["evidence"] = [{"file": "bin/review/review-unit.sh", "lines": "1-50"}, {"file": "tests/review-unit.sh", "lines": "1-20"}]
 if case == "partial-cost": metadata["cost"]["status"] = "partial"
+# A refused shell call held the scope stage's end: the stage log has its start only.
+if case == "open-scope":
+    metadata["cost"].update(status="partial", dangling_stages=["scope"])
+    del events[1]
 if case.startswith("swap-"):
     # U219: the skill's run-log.py calls a run partial when the model logged a stage's end
     # before its start. swap-merge is ACME U47's real log shape (merge end, then start).

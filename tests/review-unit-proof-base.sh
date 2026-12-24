@@ -171,6 +171,8 @@ for engine in claude codex muse; do
   # "End to end" once read as "full depth": a reviewer recorded an invented depth word and the proof failed.
   has "$engine says end to end is not full depth" "$prompt" "End to end means every stage the skill runs, through its receipt; it does not mean full depth"
   has "$engine keeps the skill's depth gate" "$prompt" "The skill's own Review depth gate picks lite, focused or full: keep its choice"
+  has "$engine runs each stage-log command in its own call" "$prompt" "Run each of the skill's stage-log commands (run-log.py) in a shell call of its own"
+  has "$engine reruns a refused stage-log command" "$prompt" "When the shell call holding one is refused, run it again"
   has "$engine records only the gate's word" "$prompt" "record it as that one word, lite, focused or full, in the scope stage's depth fact and in coverage.depth, never another value"
   case "$prompt" in *"whatever the size of the diff"*) check "$engine drops the old full-depth wording" "absent" "present" ;; esac
   has "$engine never replaces the skill run" "$prompt" "it never replaces the skill run"
@@ -185,6 +187,7 @@ for engine in claude codex muse; do
   has "$engine delta preserves internal workflow permission" "$prompt" "Run the skill's own reviewers, validator and cross-model job"
   has "$engine delta keeps the delta scope" "$prompt" "DELTA re-review"
   has "$engine delta still requires the skill run" "$prompt" "Run the ce-code-review skill end to end, even on a small diff"
+  has "$engine delta keeps stage-log commands in their own call" "$prompt" "in a shell call of its own"
   has "$engine delta keeps the skill's depth gate" "$prompt" "it does not mean full depth"
 done
 

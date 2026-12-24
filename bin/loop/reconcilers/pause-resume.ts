@@ -107,7 +107,7 @@ export function resumePrompt(store: Store, m: Row, row: Row): string {
     const repo = mainRepo(p.ref) ?? "", red = mainState(store, repo, p.since) !== "green";
     prompt += ` You were paused because this unit waited on a red main (${repo}). ${red
       ? "That wait has ended, but main is not green now: leave a check that fails only because of main, and go on with the rest."
-      : "Main is green again: merge the default branch into your branch and continue."}`;
+      : "The workflows this wait counts passed their newest run on main. Ignored workflows, ones that never passed and checks that run only on pull requests are not counted. Merge the default branch into your branch and run your failed check again; if it still fails because of main, tell your Lead."}`;
   }
   if (refs.length && refs.every((p) => p.kind === "hold" || p.kind === "main")) waited = [];
   if (waited.length) prompt += ` You were paused because this unit waited on ${waited.join(", ")}, which has merged: merge the default branch into your branch and continue.`;

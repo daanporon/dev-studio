@@ -1823,6 +1823,10 @@ account the host is signed in with are left out and only counted; a bot's change
 large change is read only in part, and the brief says so. When GitHub could not be read, or no repo has a
 folder you named, the brief says that in one line.
 
+A change of more than 3000 files, the most GitHub gives, with no watched file among those is still named: the brief
+says its files could not all be read. It was found through the commits of your folder, so it may touch it, for
+example only in a subfolder you excluded.
+
 Next to the brief, each piece of work has a proposed squad on the board, `by Watched folders`: its card says what
 changed and what is worth a look, and lists the changes with their links. **Start…** starts a squad that reviews them
 ([`watch-review.md`](../conventions/watch-review.md)), in investigate mode. **Discuss** talks it through with the Studio, which can also

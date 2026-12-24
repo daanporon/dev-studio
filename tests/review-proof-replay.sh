@@ -44,8 +44,12 @@ jq -c 'if .stage=="scope" and .phase=="end" then .facts.depth="lite-forced-by-in
 cp -r "$FIX/$U4" "$R/invented-depth"
 cp "$R/invented-scope-depth/stages.jsonl" "$R/invented-depth/stages.jsonl"
 jq '.coverage.depth="lite-forced-by-invocation"' "$FIX/$U4/review.json" > "$R/invented-depth/review.json"
+# a refused shell call held the scope stage's end: the summary calls scope dangling, and it is named
+cp -r "$FIX/$U4" "$R/open-scope"
+jq -c 'select((.stage == "scope" and .phase == "end") | not)' "$FIX/$U4/stages.jsonl" > "$R/open-scope/stages.jsonl"
+jq '.cost.status="partial" | .cost.dangling_stages=["scope"]' "$FIX/$U4/metadata.json" > "$R/open-scope/metadata.json"
 out="$(replay "$R" --list "artifact_path ")"
-has   "seven folders replayed"                        "$out" "replay of 7 saved runs"
+has   "eight folders replayed"                        "$out" "replay of 8 saved runs"
 has   "an invented scope depth word fails"            "$out" "scope stage depth does not match coverage.depth"
 has   "an invented depth word in coverage too fails"  "$out" "coverage.depth is missing or unknown"
 has   "an artifact_path naming another folder fails"  "$out" "is not the run folder found"
@@ -53,5 +57,6 @@ has   "an incomplete report fails"                    "$out" "review.json is mis
 has   "a missing run_id with a matching folder name is repaired" "$out" "run_id"
 has   "a run_id only the folder name could supply fails when metadata disagrees" "$out" "run_id is missing"
 has   "a lite stage-log slip is accepted with a note" "$out" "stage log: an end-only stage without supporting artifact"
+has   "a stage never ended fails and is named"        "$out" "stage(s) left open in stages.jsonl (started, never ended): scope"
 echo "review-proof-replay: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

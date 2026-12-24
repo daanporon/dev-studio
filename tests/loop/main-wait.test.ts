@@ -118,9 +118,18 @@ test("a second wait keeps the Builder paused after main is green, without main",
   expect(f.sources()[0].remaining).toHaveLength(1);
 });
 
-test("the resumed Builder reads that main is green, not that something merged", async () => {
-  const f = waiting(); await f.tick(); red(f.store, 8); f.waits(); green(f.store, f.now()); f.waits();
-  expect(f.prompt()).toContain(`waited on a red main (${REPO}). Main is green again: merge the default branch into your branch`);
+const RESUMED = `waited on a red main (${REPO}). The workflows this wait counts passed their newest run on main. Ignored workflows, `
+  + "ones that never passed and checks that run only on pull requests are not counted. Merge the default branch into your branch "
+  + "and run your failed check again; if it still fails because of main, tell your Lead.";
+
+test.each([
+  ["every workflow green", {}],
+  ["an ignored workflow still red", { nightly: { ok: false, spell: { stage: "ignore" } } }],
+])("the resumed Builder reads what the wait counted, with %s", async (_, others) => {
+  const f = waiting(); await f.tick(); red(f.store, 8); f.waits();
+  reads(f.store, f.now(), { tests: { ok: true }, ...others }); f.waits();
+  expect(f.prompt()).toContain(RESUMED);
+  expect(f.prompt()).not.toContain("Main is green again");
   expect(f.prompt()).not.toContain("which has merged");
 });
 
@@ -228,6 +237,22 @@ test("wait-on main is stored as the main of the squad's repo, with when the wait
   expect(f.cmd("wait-off", "task", "main")).toMatchObject({ code: 0 });
   expect(f.unit().ext_deps ?? []).toEqual([]);
   expect(f.unit().main_since).toBeUndefined();
+});
+
+test.each([
+  ["no reading yet", (_: Store) => {}, `has not read main of ${REPO} yet`],
+  ["none red", (s: Store) => reads(s, 10, { tests: { ok: true }, nightly: { ok: false, spell: { stage: "ignore" } }, new: { ok: false, seen: false } }), `reads no workflow red on main of ${REPO}`],
+  ["one red", (s: Store) => reads(s, 10, { tests: { ok: false }, lint: { ok: true } }), `reads these workflows red on main of ${REPO}: tests.`],
+])("wait-on main prints what it follows, with %s, and again when repeated", (_, seed, line) => {
+  const f = stateFile(); seed(f.s);
+  for (let n = 0; n < 2; n++) {
+    const got = f.cmd("wait-on", "task", "main", "--why", "red checks");
+    expect(got.code).toBe(0);
+    expect(got.out).toContain(line);
+    expect(got.out).toContain("checks that run only on pull requests");
+    expect(got.out).toContain(`squad-state.sh ${f.file} wait-on task --ext-dep <owner/repo#n> --why "<why>"`);
+  }
+  expect(f.cmd("wait-off", "task", "main")).toMatchObject({ code: 0, out: "" });
 });
 
 test("a later write or a repeated wait-on leaves when the wait began as it was", () => {
