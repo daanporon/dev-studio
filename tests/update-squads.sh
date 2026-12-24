@@ -93,10 +93,19 @@ upd proj --auto
 check rc 1 "$RC"; has "says so" "squads-rev.json not advanced" "$OUT"; check "marker kept" "$OLD" "$(rev rev)"
 has "the summary names it" "wish(es) — FAILED: a/builder/x" "$OUT"
 upd proj
-check "plain form rc" 1 "$RC"; has "plain form names it" "1 wish(es) failed: a/builder/x" "$OUT"; check "plain form: marker kept" "$OLD" "$(rev rev)"
+check "plain form rc" 1 "$RC"; has "plain form names it" "1 step(s) failed: a/builder/x" "$OUT"; check "plain form: marker kept" "$OLD" "$(rev rev)"
 printf '#!/usr/bin/env bash\necho "ds $*" >> "$CALLS"\n' > "$FX/bin/ds"
 upd proj --auto
 check "rerun rc" 0 "$RC"; check "marker advanced" "$(git -C "$FX" rev-parse HEAD)" "$(rev rev)"
+
+echo "7b2. role briefs that cannot be rewritten: rc 1, named, marker unchanged"
+echo "{\"rev\":\"$OLD\"}" > "$MARK"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$FX/bin/hooks/reassert-roles.sh"
+upd proj --auto
+check "briefs rc" 1 "$RC"; has "briefs named" "1 step(s) failed: the role briefs" "$OUT"; check "briefs: marker kept" "$OLD" "$(rev rev)"
+printf '#!/usr/bin/env bash\necho "reassert $*" >> "$CALLS"\n' > "$FX/bin/hooks/reassert-roles.sh"
+upd proj --auto
+check "briefs: rerun rc" 0 "$RC"
 
 echo "7c. a file moved out of skills/ still counts as a skills change"
 git -C "$FX" mv skills/x/SKILL.md docs-moved.md; git -C "$FX" commit -qm move
