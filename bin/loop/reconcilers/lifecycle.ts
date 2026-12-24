@@ -847,7 +847,6 @@ export function run(ctx: TickCtx): Action[] {
           const msg = `PR #${pr.pr} went back to not ready (new push); question withdrawn`;
           if (answer(store, project, topic, String(loopQ.id), msg, "reality")) {
             store.upsert("episodes", qk, { squad: topic, episode_key: String(qe.episode_key), state: "withdrawn", source: "loop", observed_at: t });
-            if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
             if (!held && bwt && member(bwt)) out.push(...wake(ctx, bwt, `dev-studio loop: ${msg}. Fix the PR and stop at your prompt; the loop asks the operator again when only human gates remain.`, "pr-question", `${pr.pr}|${head}|withdrawn`).actions);
           }
           continue;
@@ -862,7 +861,6 @@ export function run(ctx: TickCtx): Action[] {
           : `PR #${pr.pr}: a person approved head ${head.slice(0, 7)}; question closed${rest ? ` (still waits on: ${rest})` : ""}`;
         if (answer(store, project, topic, String(loopQ.id), msg, "reality")) {
           store.upsert("episodes", qk, { squad: topic, state: needs || rest ? "withdrawn" : "closed", source: "loop", observed_at: t });
-          if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
         }
         continue;
       }
@@ -879,7 +877,6 @@ export function run(ctx: TickCtx): Action[] {
         const msg = `PR #${pr.pr}: ${settled ? "review threads settled by the Thinker" : "nothing it asked about is still open"}; question closed`;
         if (answer(store, project, topic, String(loopQ.id), msg, "reality")) {
           store.upsert("episodes", qk, { squad: topic, state: "closed", observed_at: t });
-          if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
         }
         continue;
       }
@@ -972,7 +969,7 @@ export function run(ctx: TickCtx): Action[] {
         store.upsert("episodes", qk, { squad: topic, episode_key: key, count: reminder ? 2 : 1, state: reminder ? "reminded" : "asked", next_at: reminder ? t + 86400 : null, source: "loop", started_at: qe?.started_at ?? t, observed_at: t });
         store.event(reminder ? "pr_question_reminded" : "pr_question_asked", ev(u, { pr: Number(pr.pr), gates: ask.gates, head }));
       });
-      if (s.status === "running") store.setIf("squads", Number(s.id), "status", "waiting-on-you", "running");
+      store.setIf("squads", Number(s.id), "status", "waiting-on-you", "running"); // the row, not `s`: an answer earlier in this tick may have moved it
     }
 
     // U70: a question about a PR that went back to not ready
@@ -985,7 +982,6 @@ export function run(ctx: TickCtx): Action[] {
         if (answer(store, project, topic, String(q.id), `PR #${n} merged; question closed`, "reality")) {
           const u = units().find((x) => num(x.pr) === n);
           if (u) store.upsert("episodes", { project, subject: `${topic}/${u.slug}`, kind: "lifecycle:pr-question" }, { squad: topic, state: "closed", observed_at: t });
-          if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
         }
         continue;
       }
@@ -999,7 +995,6 @@ export function run(ctx: TickCtx): Action[] {
         if (answer(store, project, topic, String(q.id), msg, "reality")) {
           const u = units().find((x) => num(x.pr) === n), slug = u ? String(u.slug) : "";
           if (slug) store.upsert("episodes", { project, subject: `${topic}/${slug}`, kind: "lifecycle:pr-question" }, { squad: topic, state: "withdrawn", observed_at: t });
-          if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
           const bwt = u?.builder_wt ? String(u.builder_wt) : "";
           if (u && bwt && member(bwt) && !waitingForRuling(u)) out.push(...wake(ctx, bwt, `dev-studio loop: ${msg}. Fix the PR and stop at your prompt; the loop asks the operator again when only human gates remain.`, "pr-question", `${n}|${bad.join(",")}|withdrawn`).actions);
         }
@@ -1008,7 +1003,6 @@ export function run(ctx: TickCtx): Action[] {
       const msg = `PR #${n} went back to not ready (${bad.join(",")})`;
       if (answer(store, project, topic, String(q.id), msg, "reality")) {
         store.upsert("episodes", { project, subject: `${topic}/q:${q.id}`, kind: "lifecycle:qclose" }, { squad: topic, episode_key: msg, state: "pending", source: "loop", started_at: t, observed_at: t });
-        if (s.status === "waiting-on-you" && !pending(store, project, topic).length) store.setIf("squads", Number(s.id), "status", "running", "waiting-on-you");
       }
     }
     for (const e of store.db.query("SELECT * FROM episodes WHERE project = ? AND squad = ? AND kind = 'lifecycle:qclose' AND state = 'pending' ORDER BY id").all(project, topic) as Row[]) {
@@ -1049,6 +1043,7 @@ export function run(ctx: TickCtx): Action[] {
     // squad-done-definition U3: only held work is left (no retest due): one poke per held set, never a repeat.
     const parked = !all && !retest && s.status !== "done" ? settleIn(store.db, project, topic, t) : null;
     // stall-checks U1: open units, none can move, every member idle for rest_min: one poke per stop (squad/at-rest.ts).
+    // A squad left on waiting-on-you with nothing asked is running, as the board shows it (needs-rules.ts).
     if (parked?.state === "active" && lead) {
       const restS = envOr(store, project, "DS_LIMIT_REST_MIN", "rest_min", 30) * 60;
       const live = (store.db.query("SELECT wt FROM members WHERE project = ? AND squad = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").all(project, topic) as Row[]);
@@ -1057,7 +1052,7 @@ export function run(ctx: TickCtx): Action[] {
         const w = worker(m.wt);
         return !w || (["idle", "done"].includes(String(w.state)) && w.since != null && t - Number(w.since) >= restS);
       });
-      if (restS > 0 && String(s.type ?? "feature") === "feature" && s.status === "running" && !["archived", "suspended", "closed"].includes(String(s.want ?? ""))
+      if (restS > 0 && String(s.type ?? "feature") === "feature" && ["running", "waiting-on-you"].includes(String(s.status)) && !["archived", "suspended", "closed"].includes(String(s.want ?? ""))
         && !paused(store, { project, squad: topic }) && quiet && !waiting(store, project, topic).length
         && !store.db.query("SELECT 1 FROM episodes WHERE project = ? AND squad = ? AND kind IN ('idle', 'at-prompt') AND ended_at IS NULL").get(project, topic)) {
         const prOpen = (u: Row): boolean => { const r = u.pr ? prRow(u.pr, String(u.slug)) : null; return !!r && r.state === "OPEN" && r.gone_at == null; };

@@ -655,13 +655,13 @@ test("the ★ and ⚡ come before the unit name, outside the part that is cut (U
 test("a Debrief card shows 'Debrief · <topic>', opens the archived debrief and Mark read posts the _studio answer", async () => {
   const card = { squad: "_studio", label: "fixture", kind: "studio", card_squad: null, id: "sweep-debrief-wrap-1", debrief: "wrap", from: "loop", title: "Debrief: wrap", titled: true,
     text: "Wrapped up cleanly — written at archive by the Lead.", choices: [], options: ["Mark read"], act: null, age_min: 1, about: null };
-  const archived = { topic: "wrap", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], plans: [], lavish: [],
-    debrief: "Wrapped up cleanly.\n\nUNIQUE-DEBRIEF-BODY" };
+  const archived = { topic: "wrap", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], label: "fixture", file: "wrap.json", lavish: [] };
   const r = await mount({ ...board, needs_you: [card], archived: [archived] }, false);
   const w = r.window, doc = w.document, posts: any[] = [];
   w.fetch = async (url: string, init?: any) => {
     if (String(url) === "api/answer") posts.push(JSON.parse(init.body));
-    return { ok: true, status: 200, json: async () => ({}), text: async () => "{}" };
+    const got = String(url).startsWith("api/closed-squad?") ? { debrief: "Wrapped up cleanly.\n\nUNIQUE-DEBRIEF-BODY" } : {};
+    return { ok: true, status: 200, json: async () => got, text: async () => "{}" };
   };
   const wait = (ms = 30) => new Promise((x) => setTimeout(x, ms));
   try {
@@ -686,12 +686,13 @@ test("an old-id and a new-id Debrief card both show in Needs you, with linked PR
   const mk = (id: string, topic: string, extra: any = {}) => ({ squad: "_studio", label: "fixture", kind: "studio", card_squad: null, id, debrief: topic, reason: `debrief-${topic}`, from: null,
     title: "Debrief: " + topic, titled: true, text: `1. Set out to do ${topic}.\n2. Shipped #123 and #45.`, choices: [], options: ["Mark read"], act: null, age_min: 3000, about: null, repo_slug: "o/r", ...extra });
   const oldC = mk("loop-debrief-oldy-1uy1p7zj2un2e", "oldy"), newC = mk("sweep-debrief-newy-1", "newy");
-  const archived = { topic: "newy", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], plans: [], lavish: [], debrief: "NEWY-ARCHIVED-BODY" };
+  const archived = { topic: "newy", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], label: "fixture", file: "newy.json", lavish: [] };
   const r = await mount({ ...board, needs_you: [oldC, newC], archived: [archived] }, false);
   const w = r.window, doc = w.document, posts: any[] = [];
   w.fetch = async (url: string, init?: any) => {
     if (String(url) === "api/answer") posts.push(JSON.parse(init.body));
-    return { ok: true, status: 200, json: async () => ({}), text: async () => "{}" };
+    const got = String(url).startsWith("api/closed-squad?") ? { debrief: "NEWY-ARCHIVED-BODY" } : {};
+    return { ok: true, status: 200, json: async () => got, text: async () => "{}" };
   };
   const wait = (ms = 30) => new Promise((x) => setTimeout(x, ms));
   try {
