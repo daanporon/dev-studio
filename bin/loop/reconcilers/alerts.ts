@@ -523,14 +523,17 @@ function archivedCard(store: Store, project: string, a: Row): boolean {
 // A "Start failed" (fulfil/member.ts) or crash card (liveness.ts) carries its member's id: it stays, however old, until
 // that member is closed, an agent of its role runs, or a newer start was made. `start_episode` is the start that failed,
 // `start_was` the last start before the crash. Another row of the same role counts as running too: a start that failed
-// on a duplicate row leaves the first row's agent up.
+// on a duplicate row leaves the first row's agent up. Where the given-up action was a stop or a switch (its episode is
+// not `start:…`), the old agent is still up, so only an agent that started after the card counts.
 function memberCardGone(store: Store, project: string, a: Row, since: number): string | false {
   const over = (m: Row | null) => !m || ["gone", "closed"].includes(String(m.status)) || m.want === "gone";
   const m = store.get("members", { id: Number(a.member_id) });
   if (over(m)) return "its member no longer exists";
   const rows = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = ? AND suffix = ? AND wt IS NOT NULL")
     .all(project, String(m!.squad), String(m!.role), String(m!.suffix ?? "")) as Row[];
-  const runs = (r: Row) => !over(r) && store.get("observed_workers", { project, wt: r.wt })?.walk !== "none"
+  const oldAgentUp = a.start_episode != null && !String(a.start_episode).startsWith("start:");
+  const worker = (r: Row) => store.get("observed_workers", { project, wt: r.wt });
+  const runs = (r: Row) => !over(r) && worker(r)?.walk !== "none" && (!oldAgentUp || Number(worker(r)?.started_at ?? 0) > since)
     && recovered(store, project, String(r.wt), a.cause === "settled" ? "settled" : "exited", since);
   if (rows.some(runs)) return "its member runs again";
   // The member's claim row also holds its stops; only a start's episode is `start:…` (member-state.ts startEpisode).

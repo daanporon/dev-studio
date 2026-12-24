@@ -2,7 +2,7 @@
 // agent runs again (reconcilers/alerts.ts), a pause that does not finish and a new agent that waits for an account
 // (reconcilers/stalls.ts), and a loop step that keeps failing (core/step-alarm.ts).
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
@@ -79,12 +79,29 @@ describe("a failed start's card", () => {
   });
 });
 
+describe("the card of a stop or switch that was given up", () => {
+  test("stays while the old agent is still up; goes once a newer agent runs", async () => {
+    for (const episode of [`stop:hung:${T}`, `switch:${T}`]) {
+      const s = setup(), m = add(s, "builder", { wt: "r::/b", started: iso(T - DAY) });
+      const a = { project: "p", squad: "one", subject: `member:${m.id}`, kind: "member", episode, payload: { id: m.id, stop: true } } as Action;
+      await member.giveUp!(a, { store: s, now: T } as Exec, "stop failed");
+      observe(s, cards(s).map((x) => ({ ...x, since: iso(T) })));
+      runs(s, "r::/b", T + 60, { started_at: T - DAY, last_output_at: T + 60 });
+      expect(await clears(s, T + 3 * DAY)).toEqual([]);
+      runs(s, "r::/b", T + 120, { started_at: T + 100 });
+      expect(await clears(s, T + 120)).toEqual(["its member runs again"]);
+    }
+  });
+});
+
 describe("a crash card", () => {
   const crash = (s: Store, id: unknown, cause: string) => observe(s, [{ id: "loop-x-1", asker: "sweep", kind: "agent_broken", squad: "one", since: iso(T), question: "lead of one (crashed: whatever the text says", member_id: id, start_was: T - 60, cause }]);
   test("stays past a day while the agent is gone; goes once it runs or got a newer start", async () => {
     const s = setup(), m = add(s, "lead", { wt: "r::/l", started: iso(T - 60) });
     runs(s, "r::/l", T, { gone_at: T, walk: "none" });
     crash(s, m.id, "exited");
+    expect(await clears(s, T + 3 * DAY)).toEqual([]);
+    runs(s, "r::/l", T, { walk: "none" });   // its worker row still open, no process found
     expect(await clears(s, T + 3 * DAY)).toEqual([]);
     s.upsert("members", { id: m.id }, { started: iso(T + 100) });
     expect(await clears(s, T + 200)).toEqual(["its member got a newer start"]);
@@ -213,6 +230,33 @@ describe("a loop step that keeps failing", () => {
     const { loop } = rig(s, { reconcilers: [step((c) => c.now % 300 !== 0)] });
     await go(loop, T, T + 1800);
     expect(cards(s).length).toBe(0);
+  });
+  test("one failed call in a tick counts, whatever the step's later calls do", async () => {
+    const s = setup();
+    const two: Reconciler = { name: "emits", run: (c) => ["one", "two"].map((subject) => ({ project: "p", squad: null, subject, kind: "try", episode: String(c.now), payload: {} }) as Action) };
+    const act: Actuator = { act(a) { if (a.subject === "one") throw new Error("one broke"); } };
+    const loop = new Loop(s, { observers: [], reconcilers: [two] }, act, { projects: () => ["p"] });
+    await go(loop, T, T + 660);
+    expect(cards(s).map((c) => c.step)).toEqual(["actuator"]);
+  });
+  test("a step that is gone loses its card after 20 minutes without a run", async () => {
+    const s = setup();
+    const { loop } = rig(s, { reconcilers: [step((c) => c.project === "p")] });
+    await go(loop, T, T + 600);
+    expect(cards(s).length).toBe(1);
+    const { loop: later } = rig(s, {});
+    await later.tick(T + 1800);
+    expect(cards(s).length).toBe(1);
+    await later.tick(T + 1860);
+    expect(cards(s).length).toBe(0);
+  });
+  test("a card that could not be written is tried again the next tick", async () => {
+    const s = setup(), f = join(s.root, "p", "alerts.json");
+    const { loop } = rig(s, { reconcilers: [step((c) => c.project === "p")] });
+    await go(loop, T, T + 540);
+    mkdirSync(f); await loop.tick(T + 600);
+    rmdirSync(f); await go(loop, T + 660, T + 780);
+    expect(cards(s).map((c) => c.step)).toEqual(["starts"]);
   });
   test("the alert step itself failing gives the card too, and it goes when it works", async () => {
     const s = setup(); let bad = true;
