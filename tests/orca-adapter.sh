@@ -659,7 +659,6 @@ unset DS_WORKER_START_BACKOFF FAKE_WS_COUNTER
 # terminal-activity: the newest output time per worktree (the sweep's "hung" signal).
 eq "terminal-activity: max lastOutputAt per worktree" "$("$ADAPTER" terminal-activity 2>/dev/null || true)" "$(printf 'repo1::/p/lead\t250')"
 
-# inbox-unread-all: unread real messages for every Run and worker, from one unfenced host-wide inbox listing.
 eq "inbox-unread-all: every unread non-heartbeat message, with its handle and Run" "$("$ADAPTER" inbox-unread-all 2>/dev/null || true)" \
   "$(printf 'run:run_1\trun_1\t1792144800\tm1\nrun:run_2\trun_2\t1792144980\tm4\nterm_x\trun_1\t1792145040\tm5')"
 

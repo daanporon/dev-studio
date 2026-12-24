@@ -197,9 +197,8 @@ async function orcaSpawnRaw(ctx: Ctx, args: string[], stderr: Stderr, kind: Spaw
 
 // --- shared readers (the jq defs later groups reuse) ----------------------------------------------
 /** entity_id: the entity id of an orca answer. Accepts both the --full shapes (.result.run.id,
- *  .task.id, .gate.id, …) and the COMPACT ones Orca 1.4.246 prints by default for --json (.result.runId,
- *  .taskId, .gateId). Compact order is most-specific first: a gate also carries its taskId, and a task
- *  may name its runId. Prints what `jq -r` printed (one line per document; nothing when absent). */
+ *  .task.id, …) and the COMPACT ones Orca 1.4.246 prints by default for --json (.result.runId, .taskId).
+ *  Compact order is most-specific first: a task may name its runId. Prints what `jq -r` printed (one line per document; nothing when absent). */
 export function entityId(text: string): string[] {
   const out: string[] = [];
   for (const d of docs(text)) {
@@ -212,7 +211,7 @@ export function entityId(text: string): string[] {
 export function entityOf(d: unknown): any {
   const r = idx(d, "result");
   return or(() => idx(idx(r, "run"), "id"), () => idx(idx(r, "task"), "id"), () => idx(idx(r, "worktree"), "id"),
-    () => idx(idx(r, "resource"), "worktreeId"), () => idx(r, "worktreeId"), () => idx(idx(r, "gate"), "id"), () => idx(r, "gateId"),
+    () => idx(idx(r, "resource"), "worktreeId"), () => idx(r, "worktreeId"),
     () => idx(r, "taskId"), () => idx(r, "runId"), () => idx(r, "id"));
 }
 
@@ -1006,7 +1005,7 @@ async function inboxWaitDrain(ctx: Ctx, tmo: string, ack: string, extra: string[
   }
 }
 
-/** One run's or every run's unread mail from the host-wide inbox listing (`check --run` is fenced to the
+/** Every Run's unread mail from the host-wide inbox listing (`check --run` is fenced to the
  *  Run's coordinator; the listing is not). One line per unread real message, as `line` makes it. Exit 1 when
  *  Orca can't be read, so a caller never takes "no answer" for "no mail".
  *  shortcut: reads the newest 1000 messages host-wide; raise --limit if a host outgrows it. */
@@ -1279,7 +1278,7 @@ const INBOX: Record<string, Verb> = {
   "inbox-all-self": peekVerb("--all", false),
   /** -> "<to_handle>\t<run_id>\t<created epoch s>\t<message id>" per UNREAD real message host-wide: every
    *  Run's and every worker's mail from ONE inbox read (the loop's per-tick read,
-   *  bin/loop/observers/orca.ts). `check --run` is fenced to the Run's coordinator; this listing is not. */
+   *  bin/loop/observers/orca.ts). */
   async "inbox-unread-all"(ctx) {
     return unread(ctx, (m) => idx(m, "read") === 0,
       (m) => `${interp(or(() => idx(m, "to_handle"), () => ""))}\t${interp(or(() => idx(m, "run_id"), () => ""))}\t${interp(isoSec(idx(m, "created_at")))}\t${interp(idx(m, "id"))}`);
