@@ -68,7 +68,7 @@ describe("a message to a member that is meant to be gone", () => {
 });
 
 describe("a receiver that comes back: the message just waits", () => {
-  const waits = (s: Store) => { send(s); tick(s); tick(s, T + 60); expect(notices(s).length).toBe(0); };
+  const waits = (s: Store, from = lead) => { send(s, from); tick(s); tick(s, T + 60); expect(notices(s).length).toBe(0); };
 
   test("paused", () => {
     const s = rig({});
@@ -78,7 +78,7 @@ describe("a receiver that comes back: the message just waits", () => {
   test("suspended squad", () => {
     const s = rig({ status: "suspended" });
     s.db.run("UPDATE squads SET want = 'suspended', status = 'suspended' WHERE topic = 'one'");
-    waits(s);
+    waits(s, { ...lead, squad: "two", member: "wt_two" }); // a sender that runs, so only the receiver's state decides
   });
   test("restarting, and crashed with its wish still running", () => {
     waits(rig({ restart_at: T - 120, restart_mode: "idle", restart_by: "lead" }));
