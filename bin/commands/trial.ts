@@ -9,10 +9,10 @@
 //       worktree (`parentWorktreeId`, `childWorktreeIds`: the nesting Orca's window shows)
 //   events <project> <squad> [--since <iso|epoch>] [--json]
 //       the events the record names by id: starts (fresh or resumed), stops, closes (the retirement), unit_done (the
-//       merge), finish rows, shadow crashes and disagreements, the watchdog's loop restarts
+//       merge), finish rows, the watchdog's loop restarts
 //
 // The loop's pid is DS_LOOP_PID, else ds-loop.service's MainPID; the Orca adapter is ORCA_ADAPTER, else
-// bin/backend/orca.sh. The drill's crash itself is bin/host/shadow-drill.sh crash <worktree>.
+// bin/backend/orca.sh.
 import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { basename, join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -26,7 +26,7 @@ const USAGE = `usage: ds trial snapshot <project> <squad> [--step <name>] [--no-
        ds trial events <project> <squad> [--since <iso|epoch>] [--json]`;
 
 export const TRIAL_KINDS = ["member_started", "member_stopped", "member_closed", "unit_done", "finish_recorded",
-  "shadow_crash", "shadow_disagree", "loop_restart", "leftover_recorded"] as const;
+  "loop_restart", "leftover_recorded"] as const;
 
 const iso = (t: number | null | undefined) => (t ? new Date(t * 1000).toISOString().replace(/\.\d{3}Z$/, "Z") : "-");
 const pathOf = (wt: unknown) => { const v = String(wt ?? ""); const i = v.indexOf("::"); return i >= 0 ? v.slice(i + 2) : v; };

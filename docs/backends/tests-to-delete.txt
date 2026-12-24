@@ -28,7 +28,6 @@ tests/loop/rebind.test.ts
 tests/loop/reconcilers-cleanup-run.test.ts
 tests/loop/relay.test.ts
 tests/loop/run-keep.test.ts
-tests/loop/shadow.test.ts
 tests/loop/squad-lifecycle-run.test.ts
 tests/loop/stop-wait-walk-run.test.ts
 tests/orch-ask-fallback-run.sh
