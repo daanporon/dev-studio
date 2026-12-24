@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # review-unit.sh — run a Builder's code review on the review model, not the Builder's own.
 #
-#   review-unit.sh <project> [<base-ref>] [--full "<reason>"] [--retry "<reason>"]
+#   review-unit.sh <project> [<base-ref>] [--full "<reason>"] [--retry "<reason>"] [--uncommitted]
 #
 # ce-code-review runs its correctness/security/adversarial reviewers on the session model, so
 # a Sonnet Builder reviewing inline would get a Sonnet review. This starts a separate headless
@@ -16,6 +16,11 @@
 # `--setting-sources user,project` skips .claude/settings.local.json (the rewake Stop hook),
 # ORCA_TERMINAL_HANDLE is unset (it can't post as the Builder), and a preamble overrides the
 # squad role brief in CLAUDE.local.md. stdin is closed so neither headless call waits on it.
+#
+# A worktree with uncommitted or untracked files is refused before anything starts (exit 2, "commit
+# first"); `--uncommitted` reviews it on purpose, and that run leaves no receipt. A reviewer that runs
+# 30 minutes is ended with everything it started and counts as a failed review (exit 4); stopping the
+# script (TERM, INT, HUP) ends the reviewer the same way.
 #
 # On a clean worktree a successful run leaves a receipt at `$(git rev-parse --git-dir)/ds-review`
 # (per worktree, never committed):
@@ -93,12 +98,13 @@
 # launch is not it, and exits at once.
 #
 # Exit codes — 0 ⇔ a receipt was written; anything else means NO receipt, so read stderr:
-#   0  review done, receipt written        2  usage / unsupported review agent
+#   0  review done, receipt written        2  usage / unsupported review agent /
+#                                             uncommitted changes (nothing ran)
 #   3  the ce-code-review skill is missing for this CLAUDE_CONFIG_DIR (broken or absent
 #      installPath): no review was started; stderr names the path and the repair command
 #   4  the review ran but left no receipt (failed artifact proof, a run folder that
 #      is incomplete or for another HEAD, dirty tree, HEAD moved, receipt write failed;
-#      a reviewer that answered without running the skill, or left it part-way, gets
+#      a reviewer that ran 30 minutes and was ended; a reviewer that answered without running the skill, or left it part-way, gets
 #      one retry first, and only counts when the rerun does the same) — fix the
 #      cause and run again (stderr says how many failures are left before reviews stop):
 #      a finished review is saved and the next call on the same HEAD only re-checks it;

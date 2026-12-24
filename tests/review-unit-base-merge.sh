@@ -50,7 +50,7 @@ merge_fixture() {
 }
 gm() { git -C "$RM" "$@"; }
 merge_review() {
-  (cd "$RM" && clear_last_run && REVIEW_SCOPE_LOG="$TMP/merge-scope.json" "$RU" "$LBL" main) > "$TMP/merge-report.json" 2> "$TMP/merge-err"
+  (cd "$RM" && clear_last_run && REVIEW_SCOPE_LOG="$TMP/merge-scope.json" "$RU" "$LBL" main "$@") > "$TMP/merge-report.json" 2> "$TMP/merge-err"
 }
 merge_fixture clean
 gm merge -q --no-edit main
@@ -105,7 +105,7 @@ has 'full fallback uses the original base' "$(args)" 'mode:agent base:main'
 
 merge_fixture dirty
 gm merge -q --no-edit main; echo dirty > "$RM/uncommitted.txt"
-merge_review; rc=$?
+merge_review --uncommitted; rc=$?
 check 'a dirty base merge cannot stamp a receipt' 4 "$rc"
 check 'a dirty base merge runs a reviewer' 1 "$(grep -c '^args:' "$CLAUDE_LOG")"
 lacks 'a dirty base merge is never carried' "$(cat "$TMP/merge-err")" 'carried review'
@@ -113,7 +113,7 @@ lacks 'a dirty base merge is never carried' "$(cat "$TMP/merge-err")" 'carried r
 merge_fixture dirty-source
 rm -f "$RFM" "$RM/.git/ds-review-base"
 echo uncommitted > "$RM/unit.txt"
-merge_review; rc=$?
+merge_review --uncommitted; rc=$?
 check 'a dirty source review reports without a receipt' 4 "$rc"
 check 'the dirty review base records clean=0' 0 "$(cut -f6 "$RM/.git/ds-review-base")"
 gm restore unit.txt; gm merge -q --no-edit main
