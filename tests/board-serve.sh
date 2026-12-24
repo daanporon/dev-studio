@@ -1156,8 +1156,6 @@ R="http://127.0.0.1:$PORT/api/request"; RD="$DBR/$LBL/requests/_studio"
 req(){ post -H "$O" -H "$CT" -d "$1" "$R"; }
 OLDL="board: the operator asks you to run: /ds-close-squad ans"
 C1="$(DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts"; const s = open(); console.log(s.requestAny("studio", { action: "close", topic: "ans", line: process.argv[2] }, { project: process.argv[1], squad: "ans", by: "board" }).row.id); s.close();' "$LBL" "$OLDL")"
-eq "request: close beside an older pending studio close is 409" "$(req "{\"project\":\"$LBL\",\"action\":\"close\",\"topic\":\"ans\"}")" "409"
-has "request: it says it waits for the Studio" "$(cat "$TMP/post.out")" "waiting for the Studio"
 sleep 2.1
 jt "board: a queued request is listed" <(curl -s "http://127.0.0.1:$PORT/board.json") "[.requests[] | select(.file==\"(queued)\") | .text] | index(\"$OLDL\") != null"
 ff

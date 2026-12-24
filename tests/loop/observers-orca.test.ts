@@ -13,6 +13,7 @@ import { since } from "../../bin/loop/core/events.ts";
 import { FakeOrca } from "../../bin/loop/fakes/orca.ts";
 import { mangle, orcaObserver, parseAgentAccounts, walkNoneAt } from "../../bin/loop/observers/orca.ts";
 import { codexObserver, scanRollouts } from "../../bin/loop/observers/codex.ts";
+import { projectOffOrca } from "../../bin/lib/contract-here.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -536,6 +537,42 @@ describe("one project per worktree", () => {
       await loopOf(s, o).tick(T);
       expect(o.calls.ps).toBe(1);
       expect(o.calls.directory).toEqual(["fx"]);
+    });
+    test("closed Orca squads beside an open herdr squad: no read, and the old rows are marked gone", async () => {
+      const { s, o } = herdr("herdr");
+      s.upsert("squads", { project: "fx", topic: "old" }, { backend: "orca", status: "closed", observed_at: T, updated_at: T });
+      const ORCA = "repo::/w/ds-fx-studio", REMOVED = "local::/w/removed-builder", HELD = "local::/w/held-builder";
+      s.upsert("members", { id: 901 }, { project: "fx", squad: "old", role: "builder", wt: "repo::/w/old-builder", status: "gone", want: "running", observed_at: T, updated_at: T });
+      s.upsert("members", { id: 902 }, { project: "fx", squad: "demo", role: "builder", wt: HELD, status: "running", want: "running", observed_at: T, updated_at: T });
+      for (const wt of [ORCA, REMOVED, HELD]) {
+        s.upsert("observed_worktrees", { project: "fx", wt }, { path: wt.split("::")[1], observed_at: T - 60, gone_at: null });
+        s.upsert("observed_workers", { project: "fx", wt }, { state: "idle", observed_at: T - 60, gone_at: null });
+        s.upsert("observed_terminals", { project: "fx", handle: `term_${wt}` }, { wt, observed_at: T - 60, gone_at: null });
+      }
+      await loopOf(s, o).tick(T);
+      expect(o.calls.ps).toBe(0);
+      expect(o.calls.directory).toEqual([]);
+      expect(projectOffOrca(s.root, "fx")).toBe("herdr"); // the host commands answer by the same rule
+      for (const wt of [ORCA, REMOVED]) {
+        expect(s.get("observed_worktrees", { project: "fx", wt })?.gone_at).toBe(T);
+        expect(s.get("observed_workers", { project: "fx", wt })?.gone_at).toBe(T);
+        expect(s.get("observed_terminals", { project: "fx", handle: `term_${wt}` })?.gone_at).toBe(T);
+      }
+      expect(s.get("observed_worktrees", { project: "fx", wt: HELD })?.gone_at).toBeNull();
+    });
+    test("an open Orca squad beside closed ones reads the project", async () => {
+      const { s, o } = herdr("orca");
+      s.upsert("squads", { project: "fx", topic: "old" }, { backend: "orca", status: "closed", observed_at: T, updated_at: T });
+      await loopOf(s, o).tick(T);
+      expect(o.calls.ps).toBe(1);
+    });
+    test("a closed Orca squad's member that is not gone yet still reads the project", async () => {
+      const { s, o } = herdr("herdr");
+      s.upsert("squads", { project: "fx", topic: "old" }, { backend: "orca", status: "closed", observed_at: T, updated_at: T });
+      s.upsert("members", { id: 901 }, { project: "fx", squad: "old", role: "lead", wt: "repo::/w/old-lead", status: "running", want: "stopped", observed_at: T, updated_at: T });
+      await loopOf(s, o).tick(T);
+      expect(o.calls.ps).toBe(1);
+      expect(projectOffOrca(s.root, "fx")).toBeNull();
     });
     test("a Studio on Orca with no squad is still read", async () => {
       const { s, o } = herdr(null);

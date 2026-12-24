@@ -36,7 +36,8 @@ const rig = async (b: any) => {
   const w = r.window, doc = w.document, posts: any[] = [];
   w.fetch = async (url: string, init?: any) => {
     if (init && init.body && /^api\/(answer|request)$/.test(String(url))) posts.push({ url: String(url), ...JSON.parse(init.body) });
-    return { ok: true, status: 200, json: async () => ({ id: 7 }), text: async () => "{}" };
+    const got = String(url).startsWith("api/closed-squad?") ? { debrief: "NEWY-BODY" } : { id: 7 };
+    return { ok: true, status: 200, json: async () => got, text: async () => "{}" };
   };
   w.confirm = () => true;
   const wait = (ms = 60) => new Promise((x) => setTimeout(x, ms));
@@ -46,7 +47,7 @@ const rig = async (b: any) => {
 };
 
 test("Mark read in a debrief window: one answer, the window and the card are gone with no new board data", async () => {
-  const { r, w, doc, posts, wait, click } = await rig({ ...board, needs_you: [debrief], archived: [{ topic: "newy", label: "fixture", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], plans: [], lavish: [], debrief: "NEWY-BODY" }] });
+  const { r, w, doc, posts, wait, click } = await rig({ ...board, needs_you: [debrief], archived: [{ topic: "newy", label: "fixture", closed_at: "2026-11-20T10:00:00Z", type: "feature", framing: "f", progress: { total: 1, done: 1 }, prs: [], file: "newy.json", lavish: [] }] });
   try {
     click(doc.querySelector('.qnote [data-ev="open-debrief"]')); await wait();
     expect(doc.body.textContent).toContain("NEWY-BODY");

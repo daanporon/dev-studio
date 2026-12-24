@@ -936,6 +936,8 @@ graph's text, the work-units list is unaffected). Archived squads are in the **A
 section at the bottom of the board, under the Event log, closed until you open it, so a
 finished squad's units/PRs/plan stay viewable without cluttering the live board. The browser
 remembers whether you left **Archived** and the **Event log** open.
+A closed squad's documents, a **Debrief** card's **Open** and the list behind **Wait for dependencies** are read when you
+open them: you see **Loading…** first, and **Retry** when the read fails.
 
 A unit with links (`links` on the unit doc, from its plan) shows the first one as a chip beside its name in the **work units**
 list, with `+N` when there are more (the badge's tooltip names them). The chip opens that page in a new tab; a click anywhere

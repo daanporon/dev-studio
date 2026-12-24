@@ -4,12 +4,14 @@
 // poke fulfiller marks them delivered when the poke went out (started or accepted). So a sleeping
 // receiver is woken once per batch, a poke Orca refused is tried again on wake()'s doubling gap (a new
 // message starts a fresh episode), and a receiver with no live member, paused, limited or not yet
-// observed is skipped: its rows wait, undelivered, until it lives. A poke has no Orca retry id, so
+// observed is skipped: its rows wait, undelivered, until it lives; the sender of a message to a closed one is told
+// once (notices()). A poke has no Orca retry id, so
 // the rows are their own write-ahead (fulfil/poke.ts sets `sending_at` before it types): a row a loop
 // crash left sending past DOUBT_S (the poke waits 10 s for its turn) is settled delivered here,
 // never poked again, so a restart types nothing twice; the receiver's watch.sh still lists it.
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import { isOperatorQuestion, line, markDelivered, receiverWt, roleName, sendMessage, WAITING, type Addr, type Message, type Sender } from "../messages/messages.ts";
+import { effective } from "../pause/pause.ts";
 import { wake } from "../pause/wake.ts";
 import { STUDIO_SQUAD, studioReady, studioView } from "../squad/studio.ts";
 import { alertId } from "../core/actuator.ts";
@@ -122,7 +124,9 @@ function unanswered(ctx: TickCtx): Action[] {
 // U3 (squads-stuck-after-account-reset): a message to, or a restart wish for, a finished one-shot role (Tester,
 // Researcher, Reviewer) used to go nowhere without a word. The sender hears once: it finished, it will not run
 // again, request a new one; a limited account adds until when a poke waits. The message row stays as it is; the
-// restart wish is cleared so the board shows no restart that will never come. Builders are out of scope.
+// restart wish is cleared so the board shows no restart that will never come. Builders are out of scope there.
+// A message to any member that is meant to be gone (receiverClosed) tells its sender "the receiver is closed", unless
+// the sender is closed too. Both notices share the key `finished-receiver:<id>`: one per message, whichever comes first.
 const LOOP: Sender = { project: "", squad: "", role: "loop", suffix: "", member: null };
 const NOT_SQUAD_ROLE = new Set(["loop", "operator", "unknown", "studio"]);
 const iso = (t: number) => new Date(t * 1000).toISOString().replace(/:\d\d\.\d+Z$/, "Z");
@@ -135,17 +139,34 @@ function limitSentence(store: TickCtx["store"], m: Row, now: number): string {
   return w && !w.gone_at && w.limited ? ` Its account is at its usage limit${reset ? ` until ${reset}` : ""}; a poke waits until then.` : "";
 }
 
-function finished({ store, project, now }: TickCtx): Action[] {
+// The seat `a` is meant to be gone: its member (a live row first, else the newest) is wished gone, or its squad is
+// archived or closed. A paused, suspended, restarting or crashed member, or one that never started, still comes back.
+function receiverClosed(s: TickCtx["store"], a: Addr): boolean {
+  if (a.squad === STUDIO_SQUAD) return false;
+  const m = s.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = ? AND suffix = ? ORDER BY COALESCE(status, '') = 'gone', id DESC")
+    .get(a.project, a.squad, a.role, a.suffix) as Row | null;
+  return effective(s, m ?? { project: a.project, squad: a.squad, role: a.role, suffix: a.suffix, want: null }).state === "archived";
+}
+
+function notices({ store, project, now }: TickCtx): Action[] {
   const text = (m: Row, done: number) => `${m.squad}/${roleName(String(m.role), String(m.suffix ?? ""))} finished at ${iso(done)}`;
   const request = (m: Row) => `Request a new ${m.role} instead (conventions/lead-roles.md, "Retest due").`;
   const rows = store.db.query(`SELECT * FROM messages WHERE project = ? AND to_role != 'operator' AND read_at IS NULL AND delivered_at IS NULL AND from_squad IS NOT NULL ORDER BY id`).all(project) as Message[];
   for (const msg of rows) {
-    if (NOT_SQUAD_ROLE.has(String(msg.from_role))) continue;
+    if (NOT_SQUAD_ROLE.has(String(msg.from_role)) || store.get("messages", { key: `finished-receiver:${msg.id}` })) continue;
     const m = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = ? AND suffix = ? AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id DESC")
       .get(project, String(msg.squad), String(msg.to_role), String(msg.to_suffix ?? "")) as Row | null;
     const done = m ? finishedOneShot(store, m) : null;
-    if (!m || done === null) continue;
     const to: Addr = { project: String(msg.from_project ?? project), squad: String(msg.from_squad), role: String(msg.from_role), suffix: String(msg.from_suffix ?? "") };
+    if (!m || done === null) {
+      const seat: Addr = { project, squad: String(msg.squad), role: String(msg.to_role), suffix: String(msg.to_suffix ?? "") };
+      if (msg.sending_at != null || !receiverClosed(store, seat) || receiverClosed(store, to)) continue;
+      const who = `${seat.squad}/${roleName(seat.role, seat.suffix)}`;
+      sendMessage(store, { to, from: { ...LOOP, project, squad: seat.squad }, subject: `${who} is closed`,
+        body: `Your message "${msg.subject}" (#${msg.id}) to ${who} was not delivered: the receiver is closed. If it still matters, send it to a member that runs, or have a new one started.`,
+        key: `finished-receiver:${msg.id}` }, now);
+      continue;
+    }
     sendMessage(store, { to, from: { ...LOOP, project, squad: String(msg.squad) }, subject: `${m.squad}/${roleName(String(m.role), String(m.suffix ?? ""))} has finished`,
       body: `${text(m, done)} and will not run again. Your message "${msg.subject}" stays in its inbox. ${request(m)}${limitSentence(store, m, now)}`,
       key: `finished-receiver:${msg.id}` }, now);
@@ -164,7 +185,7 @@ function finished({ store, project, now }: TickCtx): Action[] {
 }
 
 export function run(ctx: TickCtx): Action[] {
-  return [...finished(ctx), ...deliver(ctx), ...chase(ctx), ...unanswered(ctx)];
+  return [...notices(ctx), ...deliver(ctx), ...chase(ctx), ...unanswered(ctx)];
 }
 
 function deliver(ctx: TickCtx): Action[] {
