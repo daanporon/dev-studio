@@ -134,6 +134,16 @@ test("the dependency picker reads its list when opened; a paused unit still name
   f.down.clear();
   p.click(p.button("Retry"));
   await p.shows("owner/repo#12");
+  // Opened again with a list on hand, a failed read still says so and offers Retry.
+  f.down.add("api/prerequisites");
+  p.click(p.d.querySelector(".dlg-x, [aria-label=\"Close\"]") ?? p.button("Close"));
+  p.click(await until(() => p.button("Wait for dependencies")));
+  await p.shows("Could not load: boom");
+  expect(p.text()).toContain("owner/repo#12");
+  expect(p.button("Retry")).toBeTruthy();
+  f.down.clear();
+  p.click(p.button("Retry"));
+  await until(() => !p.text().includes("Could not load"));
   const target = { scope: "member", project: "p", topic: "one", wt: f.wt };
   expect((await f.post("pause", { ...target, prerequisites: [{ kind: "pr", project: "p", ref: "owner/repo#12" }] })).status).toBe(200);
   expect((await f.get("board.json")).body.prerequisites.map((r: any) => r.ref)).toEqual(["owner/repo#12"]);
