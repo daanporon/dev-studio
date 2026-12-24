@@ -236,9 +236,7 @@ function untilNum(r: any): number {
 
 /** A reviewer that runs this long hangs (the longest finished review took under 14 minutes). */
 const REVIEW_LIMIT_S = 30 * 60;
-/** What runEngine returns for a reviewer it ended for running too long. */
 const TIMED_OUT = -1;
-/** The reviewer running now, for the signal handler. */
 let running: { pid: number; mark: string } | null = null;
 
 const reviewLimitS = (): number => {
@@ -273,6 +271,8 @@ async function runEngine(cmd: string[], outPath: string, errPath: string | null)
     if (e >= 0 && e !== o) try { closeSync(e); } catch { /* closed */ }
   }
 }
+
+const treeStatus = () => git("status", "--porcelain", "--untracked-files=all");
 
 /** Why HEAD here is no unit's work to review: the dev-studio host checkout, or the default branch.
  *  "" when it is fine, and outside a repository (the run says that itself). */
@@ -314,9 +314,8 @@ export async function main(argv: string[]): Promise<number> {
     writeErrLine(`review-unit: ${wrong} — nothing was reviewed. Run it from your unit's worktree, on the unit's branch (\`git worktree list\` shows it).`);
     return 2;
   }
-  // A dirty tree gets no receipt, so stop before a reviewer is paid for. A failed `git status` is
-  // left to the run itself, which names it.
-  const pending = uncommitted ? "" : chompAll(git("status", "--porcelain", "--untracked-files=all").out);
+  // A failed `git status` is left to the run itself, which names it.
+  const pending = uncommitted ? "" : chompAll(treeStatus().out);
   if (pending) {
     writeErrLine(`review-unit: uncommitted changes — commit first; nothing was reviewed (--uncommitted reviews them on purpose, with no receipt):\n${pending.split("\n").slice(0, 10).join("\n")}`);
     return 2;
@@ -724,7 +723,7 @@ export async function main(argv: string[]): Promise<number> {
     trapSet = true;
 
     const treeClean = (): boolean => {
-      const r = git("status", "--porcelain", "--untracked-files=all");
+      const r = treeStatus();
       if (r.rc !== 0) { statusFailed = true; return false; }
       return chompAll(r.out) === "";
     };
@@ -1416,7 +1415,6 @@ export async function main(argv: string[]): Promise<number> {
         }
       }
     }
-    // A reviewer ended for hanging is a failed review and counts toward the stop.
     if (rc === TIMED_OUT) {
       countable = true;
       rev.proofError = `the reviewer ran over ${reviewLimitS() / 60} minutes and was ended`;

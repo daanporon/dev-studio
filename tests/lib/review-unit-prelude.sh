@@ -67,8 +67,6 @@ if [ -n "${STUB_MARKER_LOG:-}" ]; then
   if [ -f "$m" ]; then printf '%s\t%s\n' "$(head -1 "$m")" "$(kill -0 "$(cut -f4 "$m")" 2>/dev/null && echo alive || echo dead)" >> "$STUB_MARKER_LOG"
   else echo none >> "$STUB_MARKER_LOG"; fi
 fi
-# STUB_TREE names a file for the pids of what a hanging reviewer started: a child, a child in a session
-# of its own, and such a child whose parent is already gone.
 if [ -n "${STUB_SLEEP:-}" ]; then
   if [ -n "${STUB_TREE:-}" ]; then
     sleep "$STUB_SLEEP" & echo $! >> "$STUB_TREE"

@@ -5,7 +5,6 @@ import { isDarwin, readText, scanProc } from "../loop/io/proc.ts";
 
 export const MARK = "DS_REVIEW_RUN";
 
-/** The reviewer's processes: the engine, its descendants, and (Linux) whatever carries its marker. */
 function members(pid: number, mark: string): Set<number> {
   const procs = scanProc().procs;
   const found = new Set([pid]);
