@@ -22,7 +22,7 @@
 import { basename, dirname } from "node:path";
 import { limit, limitInt } from "../settings/limits.ts";
 import { openReadOnly, type Row, type Store } from "../core/store.ts";
-import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx, reasonName } from "./checks-judge.ts";
+import { baseRequired, isFailed, isPassed, isPending, judgedChecks, latestRuns, nodeCtx, reasonName } from "./checks-judge.ts";
 
 // The project's expected checks, as the GitHub observer reads them: unset (or `-`) is none.
 export function expectedChecks(store: Store, project: string): string[] {
@@ -94,7 +94,7 @@ export function checksOf(r: Row, expected: string[] = []): Check[] {
   }).filter((c) => c.name);
 }
 
-// Every check among a question's gates is on the PR's head and passed. One gone from the list did not pass. It reads the
+// Every check among a question's gates is on the PR's head and passed. One gone from the list, or only skipped, did not pass. It reads the
 // head's whole list, not the judged one: that drops a check outside the required ones once a required check posts.
 export function namedChecksPassed(r: Row, gates: string[]): boolean {
   let doc: Row = {};
@@ -102,7 +102,7 @@ export function namedChecksPassed(r: Row, gates: string[]): boolean {
   const runs = latestRuns(nodeCtx(doc)) as Row[];
   return gates.filter((g) => !isAnsweredGate(g) && g !== APPROVAL_GATE).every((g) => {
     const mine = runs.filter((c) => reasonName(String(c.name ?? c.context ?? "")) === reasonName(g));
-    return mine.length > 0 && !mine.some((c) => isFailed(c) || isPending(c));
+    return mine.some(isPassed) && !mine.some((c) => isFailed(c) || isPending(c));
   });
 }
 

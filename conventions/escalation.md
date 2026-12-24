@@ -200,7 +200,7 @@ not a unit slug exits 2 with one line listing the squad's slugs. If the PR goes 
 to not ready, the loop closes the question (answered via `reality`); its Builder gets the pr-stale
 poke. The loop also closes it (via `reality`) on the first tick that finds nothing left to ask, so the finish poke and the
 merge go on: a full read of the PR shows no gate, blocker or wait, no agreed thread is still being resolved, and every
-check the question named is listed as passed (one gone from the list keeps it open). It does not matter who cleared the
+check the question named is listed as passed (one gone from the list, or only skipped, keeps it open). It does not matter who cleared the
 gates; the closing text names the Thinker only when the question asked about threads and a ruling was resolved after it.
 A gate that comes back on the same head is asked again. A Builder that goes quiet after the first pr-stale poke without pushing gets the second
 after `stale_repoke_min` minutes (default 30; 0 = only after a push) of quiet: idle at its prompt, no push,

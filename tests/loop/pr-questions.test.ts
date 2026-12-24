@@ -389,6 +389,23 @@ describe("the loop's open question closes once its gates clear", () => {
     expect(openQs(s).length).toBe(0);
   });
 
+  test("a named check that was skipped, neutral or stale did not pass, so it stays open", async () => {
+    const { s } = squad();
+    const run = (id: number, conclusion: string) => ({ ...hold(conclusion), databaseId: id });
+    observe(s, [green, run(1, "CANCELLED")]);
+    const l = loop(s);
+    await l.tick(T);
+    expect(openQs(s).length).toBe(1);
+    let at = T;
+    const open: Record<string, number> = {};
+    for (const c of ["SKIPPED", "NEUTRAL", "STALE", "SUCCESS"]) {
+      observe(s, [green, run(1, "CANCELLED"), run(2, c)]);
+      await l.tick(at += 5);
+      open[c] = openQs(s).length;
+    }
+    expect(open).toEqual({ SKIPPED: 1, NEUTRAL: 1, STALE: 1, SUCCESS: 0 });
+  });
+
   test("the text names the Thinker only for a thread question with a ruling resolved after it was asked", async () => {
     const texts: string[] = [];
     for (const [checks, threads, cleared, at] of [

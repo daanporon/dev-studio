@@ -68,6 +68,10 @@ const FAILED_RUN = ["FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "ACTION_REQUIR
 export const isFailed = (c: any): boolean => c?.__typename === "CheckRun"
   ? c.status === "COMPLETED" && FAILED_RUN.includes(c.conclusion ?? "")
   : ["FAILURE", "ERROR"].includes(c?.state ?? "");
+// Ended in success: a skipped, neutral or stale run is neither failed nor passed.
+export const isPassed = (c: any): boolean => c?.__typename === "CheckRun"
+  ? c.status === "COMPLETED" && c.conclusion === "SUCCESS"
+  : c?.state === "SUCCESS";
 // Not finished yet.
 export const isPending = (c: any): boolean => c?.__typename === "CheckRun" ? (c.status ?? "") !== "COMPLETED" : ["EXPECTED", "PENDING"].includes(c?.state ?? "");
 
