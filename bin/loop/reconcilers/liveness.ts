@@ -772,12 +772,14 @@ class Pass {
     this.store.upsert("episodes", k, { squad, started_at: start, ended_at: null, episode_key: rung, count: n, state: cause, source: "loop", observed_at: this.now });
     const what = `${member} of ${squad} (crashed: ${cause} ${Math.max(0, Math.round((this.now - start) / 60))} min after a start on ${rung})`;
     const said = String(w?.said ?? "").trim() || String(w?.tail ?? "").trim().split("\n").pop() || "(none)";
+    // alerts.ts (memberCardGone) judges the card by this row, not by its text.
+    const card = { kind: "agent_broken", fields: { member_id: Number(m.id), start_was: lastStart(m), cause } };
     if (n === 2) {
       this.alert(squad, key, ep, `${what} — the second crash in a row on ${rung}; the next start may use it again. Last output: ${said}`, "squad",
-        `if it keeps crashing, pin another model on the board (or restart-role.sh --agent/--model)`, "a standing role must stay running between turns; this one keeps ending on the same agent and model");
+        `if it keeps crashing, pin another model on the board (or restart-role.sh --agent/--model)`, "a standing role must stay running between turns; this one keeps ending on the same agent and model", card);
     }
     if (n > 2) {
-      this.alert(squad, key, ep, `${what} — crash ${n} in a row on ${rung}; not restarted again. Last output: ${said}`, "squad");
+      this.alert(squad, key, ep, `${what} — crash ${n} in a row on ${rung}; not restarted again. Last output: ${said}`, "squad", undefined, undefined, card);
       return true;
     }
     // Exited: the decider (U152) starts it again on its standing wish (the second crash's start may use

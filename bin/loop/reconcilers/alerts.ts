@@ -74,6 +74,11 @@
 //            gone once the spell closed (the list holds a word, Feedback is off, or no note is due).
 //   Main is red   (kind main_red, reconcilers/main-red.ts): gone once a run of its workflow passed on the default branch,
 //            or its red spell was answered; until then it stays however old.
+//   A failed start or a crash   (kinds start_failed and agent_broken with a member_id): gone once the member's agent runs,
+//            its row is closed or it got a newer start (memberCardGone); until then it stays however old.
+//   A pause not finished, a wait for an account   (kinds pause_stuck and account_wait, reconcilers/stalls.ts): gone once
+//            that pause is no longer pausing, or that wait ended.
+//   A failing loop step   (kind step_failing, core/step-alarm.ts, which also clears it): gone once the step works again.
 //   A plan that started by itself   (kinds plan_self_started and plan_stopped, reconcilers/self-start.ts): gone once it was
 //            answered or released, or a newer card says how it stands; until then it stays however old.
 import { existsSync, readFileSync } from "node:fs";
@@ -105,6 +110,9 @@ import { mainCardOf, mainCardOver } from "../squad/main-health.ts";
 import { selfStartCardOf, selfStartCardOver } from "../squad/self-start.ts";
 import { dialogOpen } from "../squad/member-ready.ts";
 import { DIALOG_KIND } from "./liveness.ts";
+import { openPauses, waitOpen } from "./stalls.ts";
+import { stepFailing } from "../core/step-alarm.ts";
+import { lastStart } from "../squad/member-state.ts";
 import { reality, UNKNOWN_KIND } from "../core/reality.ts";
 import { beforePause, builderOf, KEEP_GOING, KEEP_PAUSED, markKey, PAUSE_IT, pauseForSpend, RESUME, RUNAWAY_KIND, RUNAWAY_PAUSE_KIND, runawayCard, runawayMark, saveMark, stateOf, type SpendState } from "../squad/spend-card.ts";
 import { askThinker, capText, spendMax, thinkerSpend } from "../squad/spend-rulings.ts";
@@ -512,6 +520,24 @@ function archivedCard(store: Store, project: string, a: Row): boolean {
   const sq = store.db.query("SELECT status, want, want_result FROM squads WHERE project = ? AND topic = ? ORDER BY id DESC").get(project, squad) as Row | null;
   return !!sq && (sq.status === "closed" || (sq.want === "gone" && String(sq.want_result ?? "").startsWith("done")));
 }
+// A "Start failed" (fulfil/member.ts) or crash card (liveness.ts) carries its member's id: it stays, however old, until
+// that member is closed, an agent of its role runs, or a newer start was made. `start_episode` is the start that failed,
+// `start_was` the last start before the crash. Another row of the same role counts as running too: a start that failed
+// on a duplicate row leaves the first row's agent up.
+function memberCardGone(store: Store, project: string, a: Row, since: number): string | false {
+  const over = (m: Row | null) => !m || ["gone", "closed"].includes(String(m.status)) || m.want === "gone";
+  const m = store.get("members", { id: Number(a.member_id) });
+  if (over(m)) return "its member no longer exists";
+  const rows = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND role = ? AND suffix = ? AND wt IS NOT NULL")
+    .all(project, String(m!.squad), String(m!.role), String(m!.suffix ?? "")) as Row[];
+  const runs = (r: Row) => !over(r) && store.get("observed_workers", { project, wt: r.wt })?.walk !== "none"
+    && recovered(store, project, String(r.wt), a.cause === "settled" ? "settled" : "exited", since);
+  if (rows.some(runs)) return "its member runs again";
+  // The member's claim row also holds its stops; only a start's episode is `start:…` (member-state.ts startEpisode).
+  const last = String(store.get("episodes", { project, subject: `member:${m!.id}`, kind: "action:member" })?.episode_key ?? "");
+  const newer = a.start_episode != null ? (last.startsWith("start:") && last !== a.start_episode) || lastStart(m!) > since : lastStart(m!) > Number(a.start_was ?? 0);
+  return newer ? "its member got a newer start" : false;
+}
 export function alertGone(store: Store, project: string, a: Row, now = Math.floor(Date.now() / 1000)): string | false | null {
   if (archivedCard(store, project, a)) return "its squad was archived";
   // ready.ts raises these once per episode and clears them itself: one dropped here would never come back.
@@ -538,6 +564,11 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
     return !r.present && r.tree?.gone_at != null ? "the worktree is removed" : false;
   }
   const text = String(a.question ?? ""), id = String(a.id ?? ""), since = isoS(a.since) ?? 0;
+  if (a.member_id != null && (a.kind === "start_failed" || a.kind === "agent_broken")) return memberCardGone(store, project, a, since);
+  // The cards of a stall that lasts, each gone once its own row says the stall ended.
+  if (a.kind === "pause_stuck") return openPauses(store, project).some((p) => p.generation === a.generation) ? false : "the pause is over";
+  if (a.kind === "account_wait") return waitOpen(store, project, Number(a.member_id), Number(a.waits_since)) ? false : "it no longer waits for an account";
+  if (a.kind === "step_failing") return stepFailing(store, String(a.step_project ?? ""), String(a.step), Number(a.failing_since)) ? false : "the step works again";
   // U240: the loop's merge cards go once their PR merged or closed, or moved to a newer head.
   const mergeCard = a.kind === MERGE_CARD || a.kind === "merge_waits_lead" || (!a.kind && /(Auto-merge not armed|Merge-ready PR left open)$/.test(String(a.title ?? "")));
   if (mergeCard) return mergeCardGone(store, project, a, text, now);
