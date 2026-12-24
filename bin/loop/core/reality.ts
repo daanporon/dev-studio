@@ -47,7 +47,7 @@ export function reality(store: Store, m: Row, now: number): Reality {
 export function noAgentSince(store: Store, m: Row, w: Row, placed: number): number | null {
   const since = Number(w.walk_none_at ?? 0);
   // Only a start that carries a generation: a Codex, Muse or `--on` start has none, and an `--on` one runs
-  // on another host, where this host's walk never sees its agent (the shadow leaves them out too).
+  // on another host, where this host's walk never sees its agent.
   if (!m.gen || w.walk !== "none" || !(since > placed)) return null;
   const t = store.db.query("SELECT MAX(mtime) AS t FROM observed_transcripts WHERE wt = ?").get(String(m.wt)) as { t: number | null } | null;
   if (Number(t?.t ?? 0) > since) return null;
@@ -68,7 +68,7 @@ export function staleWorkingAt(store: Store, m: Row): number | null {
   return since == null ? null : since + goneMinS(store, String(m.project));
 }
 
-// Reality from the process walk alone (U10's new input, U12's for a squad off Orca): an agent process
+// Reality from the process walk alone (U12's input for a squad off Orca): an agent process
 // in the member's worktree is running, none is none, a failed or split walk unknown; a start no walk
 // has read since is starting for the spawn grace, then none once goneSinceGrace proves it, else unknown.
 // A shell left open is no agent.

@@ -8,7 +8,6 @@ Record is thin. The run is in the "Record" section below.
 
 ## Before the run
 
-- The shadow's exit is met (`docs/backends/shadow.md`).
 - The host is updated (`/ds-update`) to a dev-studio that has U16c, and the loop restarted on it.
 - herdr's pinned release is installed: `bun bin/backend/herdr.ts install` (it downloads herdr 0.9.5 into
   `~/.local/share/dev-studio/herdr/0.9.5/`, checks its sha256 and touches nothing else). `DS_HERDR_BIN` may name

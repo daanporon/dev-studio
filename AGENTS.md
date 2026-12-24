@@ -214,7 +214,7 @@ A unit documents its scripts, tables and events in `docs/scripts.md`. AGENTS.md 
 - `DS_MAIN_URL` (a worker on a side host) — `bin/ds` runs your call on main through the side loop: exit 75 is main unreachable (nothing ran, retry), 78 is "you were replaced" (stop).
 - `bin/lib/directory.sh list|reach <squad> <role>` — the phone book: who a member is and how to reach it.
 - `bin/board/board.sh` — the board (text, `--json`, `--serve`).
-- `bin/ds` — the loop's CLI over `state/loop.db` (`want`, `nudge`, `account`, `config`, `focus`, `override`, `lanes`, `shadow`, …); `bin/ds help` lists it.
+- `bin/ds` — the loop's CLI over `state/loop.db` (`want`, `nudge`, `account`, `config`, `focus`, `override`, `lanes`, …); `bin/ds help` lists it.
 
 ## Commands
 

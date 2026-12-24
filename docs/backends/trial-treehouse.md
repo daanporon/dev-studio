@@ -114,7 +114,8 @@ measure against.
    The first Builder on the treehouse squad leases a cold slot. A Builder after a returned one gets a warm
    slot. Note which is which.
 5. **Crash.**
-   - While a treehouse Builder works, run `bin/host/shadow-drill.sh crash <builder worktree>` and note the time.
+   - While a treehouse Builder works, kill by PID only the agent processes whose working folder is under
+     its worktree (`ls -l /proc/<pid>/cwd` shows it; never `pkill`), and note the time.
    - The loop starts it again on the same slot: `ds treehouse-drill leases <trial>` shows the same lease id,
      and `ds events --kind worktree_created` has no second event for its path.
 6. **Loop restart.**
@@ -149,7 +150,7 @@ measure against.
   - treehouse (started 13:50:47-48Z, cold slots 3, 4, 5): u2 free-port 31.6 s, u3 start-failed 36.4 s,
     u1 attach-line 37.1 s. Each Builder leased a new slot, so the pool gave no head start: Treehouse was slower
     here, and the run does not show the warm-slot gain the page was written to test.
-- Forced crash: 13:51:32Z, u3 Builder (slot 3), `bin/host/shadow-drill.sh crash` killed 5 processes. The loop
+- Forced crash: 13:51:32Z, u3 Builder (slot 3), `shadow-drill.sh crash` killed 5 processes. The loop
   started it again at 13:51:37Z (`member_started` event 939300). Lease before and after:
   `8682729ffff1c1bb6f1d9a93466c9865`, same slot; `ds events --kind worktree_created` has one event for the path;
   `leases` reported 0 problems.

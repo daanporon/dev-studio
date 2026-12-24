@@ -89,11 +89,11 @@ The same trial as orca-lite (U16a), on plain git worktrees.
    - `ds tmux-drill snapshot <trial>` shows the squad's tmux session, one window per member, with label and gen.
    - `tmux -L ds-<trial> attach -t <squad session>` lets you watch. Detach with `C-b d`, and never kill the server.
 4. **Crash.**
-   - While the Builder works, run `bin/host/shadow-drill.sh crash <builder worktree>`, which kills only the
-     agent processes in that folder.
+   - While the Builder works, kill by PID only the agent processes whose working folder is under
+     the Builder's worktree (`ls -l /proc/<pid>/cwd` shows it; never `pkill`).
    - Note the time.
    - The loop starts the member again on a new generation. Read the event with
-     `ds events --kind member_started` and `ds events --kind shadow_crash`.
+     `ds events --kind member_started`.
 5. **Loop restart.**
    - Take a snapshot.
    - Run `systemctl --user restart ds-loop`.
