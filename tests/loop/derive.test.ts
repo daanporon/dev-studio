@@ -15,16 +15,8 @@ describe("derive worktrees", () => {
 
   test("a keep entry no member owns is added; an owned one is not doubled", () => {
     const doc: Record<string, unknown> = { members: [{ wt: "local::/a" }] };
-    derive(doc, true, ["local::/a", "local::/z", "local::/c"]);
+    derive(doc, ["local::/a", "local::/z", "local::/c"]);
     expect(doc.worktrees).toEqual(["local::/a", "local::/c", "local::/z"]);
-  });
-
-  test("worktrees=false leaves doc.worktrees untouched", () => {
-    const kept = ["local::/old"];
-    const doc: Record<string, unknown> = { members: [{ wt: "local::/a" }], worktrees: kept };
-    derive(doc, false, ["local::/z"]);
-    expect(doc.worktrees).toBe(kept);
-    expect(doc.worktrees).toEqual(["local::/old"]);
   });
 });
 
@@ -54,7 +46,7 @@ describe("derive with no members", () => {
     expect(a.worktrees).toEqual([]);
     expect(a.assignments).toEqual([]);
     const b: Record<string, unknown> = { members: "nope" };
-    derive(b, true, ["local::/k"]);
+    derive(b, ["local::/k"]);
     expect(b.worktrees).toEqual(["local::/k"]);
     expect(b.assignments).toEqual([]);
   });
