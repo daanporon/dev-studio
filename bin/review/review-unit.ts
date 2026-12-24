@@ -10,6 +10,7 @@ import { basename, join, resolve } from "node:path";
 import { constants as osConstants } from "node:os";
 import { ROOT, dsLabel, writeErr, writeOut } from "../lib/shared";
 import { appendReview, reviewRecord } from "../lib/review-findings";
+import { MARK, endReviewer } from "./review-kill";
 import {
   alt, awkFields, chompAll, childEnv, each, exists, flat, get, git, gitOut, gitTry, globRe, isDir, isExec, isFile, isLink,
   jtype, limit, limitSrc, museResolve, newer, now, onPath, out, owned, parseStream, path, probeRead, rawOut, readSep,
@@ -25,7 +26,7 @@ export class Exit extends Error { constructor(public code: number) { super(`exit
 const REVIEWED_KINDS = new Set(["full", "delta", "delta-wide"]);
 /** Ends the reason of a logged run that left no receipt: it does not count, and the next call reviews. */
 const NO_RECEIPT = " (no receipt)";
-export const USAGE = 'usage: review-unit.sh <project> [<base-ref>] [--full "<reason>"] [--retry "<reason>"]';
+export const USAGE = 'usage: review-unit.sh <project> [<base-ref>] [--full "<reason>"] [--retry "<reason>"] [--uncommitted]';
 const ABOUT = "review-unit.sh — run a Builder's code review on the review model, not the Builder's own.";
 const TEST_RE = /(^|\/)(tests?|spec|__tests__)\/|(^|\/)[^/]+[._-](test|spec)\.[^/]+$|(^|\/)(test_[^/]+|conftest)\.[^/]+$/;
 const SPACE = /[ \t\n\v\f\r]/;
@@ -233,24 +234,45 @@ function untilNum(r: any): number {
   return 0;
 }
 
+/** A reviewer that runs this long hangs (the longest finished review took under 14 minutes). */
+const REVIEW_LIMIT_S = 30 * 60;
+const TIMED_OUT = -1;
+let running: { pid: number; mark: string } | null = null;
+
+const reviewLimitS = (): number => {
+  const n = Number(process.env.REVIEW_UNIT_TIMEOUT_S);
+  return n > 0 ? n : REVIEW_LIMIT_S;
+};
+
 /** Run one engine as the shell did: stdin /dev/null, ORCA_TERMINAL_HANDLE unset, stdout and stderr
- *  to files (one file for both when errPath is null). The exit code, 128+n on a signal. */
+ *  to files (one file for both when errPath is null). The exit code, 128+n on a signal, TIMED_OUT
+ *  when it ran over the limit and was ended with everything it started. */
 async function runEngine(cmd: string[], outPath: string, errPath: string | null): Promise<number> {
   let o = -1, e = -1;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     o = openSync(outPath, "w");
     e = errPath === null ? o : openSync(errPath, "w");
-    const p = Bun.spawn({ cmd, stdin: "ignore", stdout: o, stderr: e, env: childEnv({ ORCA_TERMINAL_HANDLE: undefined }) });
+    const mark = randomBytes(8).toString("hex");
+    const p = Bun.spawn({ cmd, stdin: "ignore", stdout: o, stderr: e, detached: true, env: childEnv({ ORCA_TERMINAL_HANDLE: undefined, [MARK]: mark }) });
+    running = { pid: p.pid, mark };
+    let late = false;
+    timer = setTimeout(() => { late = true; endReviewer(p.pid, mark); }, reviewLimitS() * 1000);
     const code = await p.exited;
+    if (late) return TIMED_OUT;
     if (p.signalCode) return 128 + ((osConstants.signals as Record<string, number>)[p.signalCode] ?? 0);
     return code;
   } catch {
     return 127;
   } finally {
+    clearTimeout(timer);
+    running = null;
     if (o >= 0) try { closeSync(o); } catch { /* closed */ }
     if (e >= 0 && e !== o) try { closeSync(e); } catch { /* closed */ }
   }
 }
+
+const treeStatus = () => git("status", "--porcelain", "--untracked-files=all");
 
 /** Why HEAD here is no unit's work to review: the dev-studio host checkout, or the default branch.
  *  "" when it is fine, and outside a repository (the run says that itself). */
@@ -272,7 +294,7 @@ export async function main(argv: string[]): Promise<number> {
     writeErrLine(`review-unit: the first argument is the project, got '${argv[0]}'`); writeErrLine(USAGE); return 2;
   }
   const LABEL = dsLabel(argv[0]);
-  let BASE = "", FULL_REASON = "", RETRY_REASON = "", forced = false, retry = false;
+  let BASE = "", FULL_REASON = "", RETRY_REASON = "", forced = false, retry = false, uncommitted = false;
   for (let i = 1; i < argv.length;) {
     const a = argv[i];
     if (a === "--full" || a === "--retry") {
@@ -282,13 +304,20 @@ export async function main(argv: string[]): Promise<number> {
       }
       if (a === "--full") { FULL_REASON = flat(argv[i + 1]); forced = true; } else { RETRY_REASON = flat(argv[i + 1]); retry = true; }
       i += 2;
-    } else if (a.startsWith("-")) { writeErrLine(`review-unit: unknown option '${a}'; ${USAGE}`); return 2; }
+    } else if (a === "--uncommitted") { uncommitted = true; i++; }
+    else if (a.startsWith("-")) { writeErrLine(`review-unit: unknown option '${a}'; ${USAGE}`); return 2; }
     else { if (BASE) { writeErrLine(USAGE); return 2; } BASE = a; i++; }
   }
 
   const wrong = wrongFolder();
   if (wrong) {
     writeErrLine(`review-unit: ${wrong} — nothing was reviewed. Run it from your unit's worktree, on the unit's branch (\`git worktree list\` shows it).`);
+    return 2;
+  }
+  // A failed `git status` is left to the run itself, which names it.
+  const pending = uncommitted ? "" : chompAll(treeStatus().out);
+  if (pending) {
+    writeErrLine(`review-unit: uncommitted changes — commit first; nothing was reviewed (--uncommitted reviews them on purpose, with no receipt):\n${pending.split("\n").slice(0, 10).join("\n")}`);
     return 2;
   }
 
@@ -568,6 +597,7 @@ export async function main(argv: string[]): Promise<number> {
     if (startFile) rmF(startFile);
   };
   const onSignal = (sig: NodeJS.Signals): void => {
+    if (running) endReviewer(running.pid, running.mark);
     if (trapSet) cleanup();
     process.exit(128 + ((osConstants.signals as Record<string, number>)[sig] ?? 0));
   };
@@ -693,7 +723,7 @@ export async function main(argv: string[]): Promise<number> {
     trapSet = true;
 
     const treeClean = (): boolean => {
-      const r = git("status", "--porcelain", "--untracked-files=all");
+      const r = treeStatus();
       if (r.rc !== 0) { statusFailed = true; return false; }
       return chompAll(r.out) === "";
     };
@@ -1274,7 +1304,7 @@ export async function main(argv: string[]): Promise<number> {
     rc = await runReview(agent, model, effort);
     // Follow cross-agent fallbacks in roster order on a limit, keeping each fallback's effort.
     for (const c of reviewFallbacks) {
-      if (!(rc !== 0 && isReviewLimited())) break;
+      if (!(rc !== 0 && rc !== TIMED_OUT && isReviewLimited())) break;
       const [na, nm0, ne] = readSep(c, ":", 3);
       if (na === revAgent) continue;
       if (!candidateUsable(na, nm0)) continue;
@@ -1384,6 +1414,12 @@ export async function main(argv: string[]): Promise<number> {
           }
         }
       }
+    }
+    if (rc === TIMED_OUT) {
+      countable = true;
+      rev.proofError = `the reviewer ran over ${reviewLimitS() / 60} minutes and was ended`;
+      writeErrLine(`review-unit: ${rev.proofError} — run review-unit.sh again`);
+      rc = 4;
     }
     // A finished review that left no receipt is saved for a proof-only re-check.
     if (stamped) clearLastRun();
