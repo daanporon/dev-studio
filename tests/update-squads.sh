@@ -43,7 +43,8 @@ commit bin/something.ts
 upd proj --auto
 check rc 0 "$RC"; check wishes 0 "$(wishes)"; has summary "update-squads: [proj] none — code — 0 wish(es)" "$OUT"
 check "marker moved" "$(git -C "$FX" rev-parse HEAD)" "$(rev rev)"; check "marker need" none "$(rev need)"
-has "briefs rewritten" "reassert proj" "$(cat "$CALLS")"
+# --wait: on a migrated root the script only files a request, so its exit code says nothing without it.
+has "briefs rewritten, and waited for" "reassert proj --wait 300" "$(cat "$CALLS")"
 
 echo "3. instructions: a reload wish only for the members whose role file changed"
 commit roles/builder.md; commit bin/other.ts
@@ -91,9 +92,31 @@ OLD="$(git -C "$FX" rev-parse HEAD~1)"; echo "{\"rev\":\"$OLD\"}" > "$MARK"
 printf '#!/usr/bin/env bash\necho "ds $*" >> "$CALLS"\ncase "$*" in *builder/x*) exit 1 ;; esac\n' > "$FX/bin/ds"
 upd proj --auto
 check rc 1 "$RC"; has "says so" "squads-rev.json not advanced" "$OUT"; check "marker kept" "$OLD" "$(rev rev)"
+has "the summary names it" "wish(es) — FAILED: a/builder/x" "$OUT"
+upd proj
+check "plain form rc" 1 "$RC"; has "plain form names it" "1 step(s) failed: a/builder/x" "$OUT"; check "plain form: marker kept" "$OLD" "$(rev rev)"
 printf '#!/usr/bin/env bash\necho "ds $*" >> "$CALLS"\n' > "$FX/bin/ds"
 upd proj --auto
 check "rerun rc" 0 "$RC"; check "marker advanced" "$(git -C "$FX" rev-parse HEAD)" "$(rev rev)"
+
+echo "7b2. role briefs that cannot be rewritten: rc 1, named, marker unchanged"
+echo "{\"rev\":\"$OLD\"}" > "$MARK"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$FX/bin/hooks/reassert-roles.sh"
+upd proj --auto
+check "briefs rc" 1 "$RC"; has "briefs named" "1 step(s) failed: the role briefs" "$OUT"; check "briefs: marker kept" "$OLD" "$(rev rev)"
+printf '#!/usr/bin/env bash\necho "reassert $*" >> "$CALLS"\n' > "$FX/bin/hooks/reassert-roles.sh"
+upd proj --auto
+check "briefs: rerun rc" 0 "$RC"
+
+echo "7b3. a paused project holds the brief request until resume: not waited for, not a failure"
+echo "{\"rev\":\"$OLD\"}" > "$MARK"
+pause_sql(){ bun -e "
+  const { open } = await import('$ROOT/bin/loop/core/store.ts');
+  const s = open(process.env.DS_STATE_ROOT); s.db.run(process.argv[1]); s.close();" "$1"; }
+pause_sql "INSERT INTO pause_intents (scope, project, source, generation, requested_at) VALUES ('project', 'proj', 'manual', 'g1', 1)"
+upd proj --auto
+check "paused rc" 0 "$RC"; check "paused: not waited for" "reassert proj" "$(grep '^reassert' "$CALLS")"; has "paused: said" "rewritten on resume" "$OUT"
+pause_sql "DELETE FROM pause_intents"
 
 echo "7c. a file moved out of skills/ still counts as a skills change"
 git -C "$FX" mv skills/x/SKILL.md docs-moved.md; git -C "$FX" commit -qm move
@@ -157,7 +180,7 @@ rm "$DS_STATE_ROOT/proj/squads/b.json"
 
 echo "8. usage and unknown project"
 upd; check rc 2 "$RC"
-upd nope --auto; check rc 1 "$RC"
+upd nope --auto; check rc 1 "$RC"; has "names the project" "no state for 'nope'" "$OUT"
 
 echo "update-squads: $pass passed, $fail failed"
 [ "$fail" = 0 ]

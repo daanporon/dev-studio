@@ -2560,10 +2560,11 @@ removal closes the Studio. Use `bin/ds remove-project` or the board ([Remove a p
 - `/ds-mode [<project>] [<mode>]` — view or change a project's ship mode.
 - `/ds-reload [<project>]` — reload instructions: yourself in a role terminal (a Lead also writes a reload wish per running child), or all squads from the Studio.
 - `/ds-restart [<project>] [--topic …] [--role …]` — restart roles fresh: a whole project, one squad, or one role. Each restart picks from the top of its role, tier and current phase ladder before stopping anything. With no room, a running member stays put (`WAIT <epoch>`, exit 3); a stopped member waits for the next free pick. Direct `restart-role.sh` placement flags (`--agent`, `--model`, `--effort`, `--account`) force a choice, with an active member override taking priority. `/ds-resume --suspended` restores a suspended squad's conversation.
+  An unknown project, squad or role is refused, and a restart wish that cannot be written is named and the command exits non-zero (so do `update-squads.sh` and `/ds-dismiss-fix` for their writes).
 - `/ds-suspend <topic>` — suspend a squad: remove its worktrees to free terminal slots, keep state, branches, and conversations.
 - `/ds-pause <project|squad|member> <project> [squad] [role] [suffix]` — checkpoint and pause work without removing worktrees.
 - `/ds-resume <project|squad|member> <project> [squad] [role] [suffix]` — clear pause intent; the loop starts eligible unfinished roles fresh from journals.
-- `/ds-resume --suspended <project> <topic>` — restore a suspended squad and its conversations.
+- `/ds-resume --suspended <project> <topic>` — restore a suspended squad and its conversations. A squad that does not exist or is not suspended is refused.
 - `/ds-reclaim <project> [--topic …]` — free leaked Orca long-poll slots (settled dispatches) that pile up across restarts.
 - Orphaned worktree folders and Orca entities: the board's **Host tidy** card (shown only when something needs you; its first line says why) and `ds observed cleanup --project <label>`, which lists every row. A worktree a squad keeps as a leftover is sized and listed with its squad as `leftover` ("Remove under the squad's Leftovers"); `host_tidy apply` never removes it.
 - `/ds-team [--topic …] [--switch … | --reap]` — show a squad's roster, jump to a role's terminal, or clean up stale terminals.

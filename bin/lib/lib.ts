@@ -217,17 +217,19 @@ export async function excludeFromGit(path: string, line: string): Promise<void> 
 }
 
 /** ds_write_role_file: write the worktree's CLAUDE.local.md role brief (path from `$BACKEND ps`) and keep
- *  it out of the repo's git status. Prints a line; a remote/no-path worktree is skipped (stderr). */
-export async function writeRoleFile(wt: string, role: string, label = "", topic = "", runId = ""): Promise<void> {
+ *  it out of the repo's git status. Prints a line; a remote/no-path worktree is skipped (stderr). False
+ *  when the brief could not be written. */
+export async function writeRoleFile(wt: string, role: string, label = "", topic = "", runId = ""): Promise<boolean> {
   const path = await worktreePath(wt);
   if (!path || !isDir(path)) {
     writeErr(`role-file: no local path for ${role} (wt=${wt}) — remote host? skipped\n`);
-    return;
+    return true;
   }
   try { writeFileSync(join(path, "CLAUDE.local.md"), roleBrief(role, label, topic, runId)); }
-  catch (e: any) { writeErr(`${join(path, "CLAUDE.local.md")}: ${e?.code === "EACCES" ? "Permission denied" : String(e?.message ?? e)}\n`); }
+  catch (e: any) { writeErr(`${join(path, "CLAUDE.local.md")}: ${e?.code === "EACCES" ? "Permission denied" : String(e?.message ?? e)}\n`); return false; }
   await excludeFromGit(path, "CLAUDE.local.md");
   writeOut(`role-file: ${role} -> ${path}/CLAUDE.local.md\n`);
+  return true;
 }
 
 // --- GitHub ---------------------------------------------------------------------------------------
