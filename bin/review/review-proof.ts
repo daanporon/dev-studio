@@ -75,6 +75,21 @@ export function metaOk(meta: string, stages: string, id: string, slipNotes?: str
   } catch { return false; }
 }
 
+/** The stages a partial cost summary calls dangling that the stage log never closed: not a swapped
+ *  pair and, for a found folder, without an end. [] when the metadata fails for another reason. */
+function openStages(rev: Rev, meta: string, stages: string, id: string, found: boolean): string[] {
+  const m = slurp(meta), s = slurp(stages);
+  if (m === null || s === null) return [];
+  try {
+    if (!(m.length === 1 && (id === "" || jeq(path(m, 0, "run_id"), id)) && shaMatches(rev, str(meta, "head_sha")))) return [];
+    const d = path(m, 0, "cost", "dangling_stages");
+    if (!(jeq(path(m, 0, "cost", "status"), "partial") && jtype(d) === "array")) return [];
+    const sw = swappedStages(s);
+    return d.filter((x: any) => typeof x === "string" && index(sw, x) === null
+      && !(found && any(s, (e) => jeq(get(e, "stage"), x) && jeq(get(e, "phase"), "end"))));
+  } catch { return []; }
+}
+
 // ---- reviewer names ----------------------------------------------------------------------------
 
 /** `<x>` and `<x>-reviewer` are one reviewer: the skill writes either, so every name compare here goes through these. */
@@ -314,7 +329,9 @@ export function proofChecks(rev: Rev): boolean {
   const slipNotes: string[] = [];
   rev.slipNotes = slipNotes;
   if (!shaMatches(rev, str(`${runDir}/metadata.json`, "head_sha")) || !metaOk(`${runDir}/metadata.json`, `${runDir}/stages.jsonl`, runId, found ? slipNotes : undefined)) {
-    return fail("metadata.json must match run_id and head_sha and have cost.status complete");
+    const left = openStages(rev, `${runDir}/metadata.json`, `${runDir}/stages.jsonl`, runId, found !== "");
+    return fail(left.length ? `stage(s) left open in stages.jsonl (started, never ended): ${left.join(", ")}`
+      : "metadata.json must match run_id and head_sha and have cost.status complete");
   }
   const depth = str(rev.out, "coverage", "depth");
   let validatorOutcome = "";

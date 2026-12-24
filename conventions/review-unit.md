@@ -49,7 +49,7 @@ change in a file you already touched; a note alone never triggers another review
 | Exit | Meaning | What you do |
 |---|---|---|
 | 3 | The review skill is missing for your config dir. | Send the printed repair to your Lead. Do not retry. |
-| 4 | It ran but left no receipt: failed artifact proof, a dirty tree, a moved HEAD, or no report. | A dirty tree or a moved HEAD (a pull or commit while it ran) is yours: fix it and run again. For a proof failure, run again only while stderr says failures are left before reviews stop. A failed proof can never be re-stamped. |
+| 4 | It ran but left no receipt: failed artifact proof, a dirty tree, a moved HEAD, or no report. | A dirty tree or a moved HEAD (a pull or commit while it ran) is yours: fix it and run again. For a proof failure, run again only while stderr says failures are left before reviews stop. A failed proof can never be re-stamped. `stage(s) left open in stages.jsonl (started, never ended): <names>` means the run never logged the end of those stages (often a refused shell call that held a stage-log command). |
 | 5 | No usable review account (every candidate disabled or limited), so nothing ran. | Tell your Lead. |
 | 6 | Reviews stopped for this unit: 2 tooling failures in a row, or 3 where the reviewer left the skill. | Stop and tell your Lead. Never retry. |
 
