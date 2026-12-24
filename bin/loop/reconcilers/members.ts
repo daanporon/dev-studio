@@ -38,7 +38,6 @@ import { shell, type Orca, type Out } from "../io/orca.ts";
 import { pmap, readSlots } from "../core/tick.ts";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
-import { noteRunWorkers } from "../squad/run-reads.ts";
 import { limitInt } from "../settings/limits.ts";
 import { heldTester } from "../squad/held-tester.ts";
 import { ANSWERED_BY, UNREAD } from "../messages/messages.ts";
@@ -409,7 +408,6 @@ async function orcaMembers(ctx: TickCtx, orca: Orca): Promise<Action[]> {
     const rw = rws[i];
     if (rw.code !== 0) continue;
     const workers = parseWorkers(rw.out);
-    noteRunWorkers(project, squad, ctx.tick, workers);   // U10: the shadow's member point reuses this read
     const squadType = String((store.db.query("SELECT type FROM squads WHERE project = ? AND topic = ?").get(project, squad) as Row | null)?.type ?? "feature");
     const members = store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND wt IS NOT NULL AND COALESCE(status, '') != 'gone' ORDER BY id")
       .all(project, squad) as Row[];
