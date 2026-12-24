@@ -643,7 +643,7 @@ function mainFollows(b: Backend, file: string, slug: string, repo: string): stri
     ? `the loop has not read main of ${repo} yet, so it cannot say which workflows are red there.`
     : red.length
       ? `the loop reads these workflows red on main of ${repo}: ${red.join(", ")}.`
-      : `the loop reads no workflow red on main of ${repo}, so this wait ends at its next reading.`;
+      : `the loop reads no workflow red on main of ${repo}, so its next reading ends this wait unless a run has failed by then.`;
   return `squad-state: wait-on: ${reads}\n`
     + "A break in checks that run only on pull requests is not seen by this wait: wait on the PR that repairs it instead, with "
     + `\`~/.dev-studio/bin/role/squad-state.sh ${file} wait-on ${slug} --ext-dep <owner/repo#n> --why "<why>"\`.`;
