@@ -4309,6 +4309,35 @@ function rowKey(e) {
   e.preventDefault();
   e.currentTarget.click();
 }
+// What /board.json leaves out, read when something that shows it opens. The last answer per address is kept, so it
+// stays on screen across a refresh and while a later open reads it again; a reload starts empty.
+const fetched = new Map();
+function useFetched(url) {
+  const [, redraw] = useState(0), [attempt, setAttempt] = useState(0), [failed, setFailed] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setFailed(null);
+    fetch(url, { cache: "no-store" })
+      .then((r) => r.json().then((b) => { if (!r.ok) throw new Error(b.error || "HTTP " + r.status); return b; }))
+      .then((b) => { fetched.set(url, b); if (live) redraw((n) => n + 1); }, (e) => { if (live) setFailed({ url, text: String(e.message || e) }); });
+    return () => { live = false; };
+  }, [url, attempt]);
+  return { data: fetched.get(url), error: failed && failed.url === url ? failed.text : "", retry: () => setAttempt((n) => n + 1) };
+}
+function Fetching({ error, retry }) {
+  return error ? html`<div class="fetching warn" role="alert">Could not load: ${error} <button type="button" class="btn sm fetch-retry" onClick=${retry}>Retry</button></div>`
+    : html`<div class="fetching mut" role="status">Loading…</div>`;
+}
+const closedUrl = (a) => "api/closed-squad?" + new URLSearchParams({ project: a.label, file: a.file });
+function ClosedDocs({ a, onPlan }) {
+  const { data, error, retry } = useFetched(closedUrl(a));
+  if (data) return html`<${Docs} s=${{ ...a, ...data }} onPlan=${onPlan} closed=${true} />`;
+  return html`<div class="box docbox"><h3>Documents</h3><${Fetching} error=${error} retry=${retry} /></div>`;
+}
+function ClosedDebrief({ squad, fallback, body }) {
+  const { data, error, retry } = useFetched(closedUrl(squad));
+  return data ? body(data.debrief || fallback) : html`<div class="md"><${Fetching} error=${error} retry=${retry} /></div>`;
+}
 function Docs({ s, onPlan, closed, toast, atArchive, panel }) {
   const [all, setAll] = useState({});
   const [menu, setMenu] = useState(null), [revoking, setRevoking] = useState(null);
@@ -4931,9 +4960,6 @@ function UpdateBanner({ data, toast }) {
     } else if (run.state === "done") body = html`<b>Dev-studio update:</b> <span class="mono" title=${(run.line || "done") + (run.squads_line ? " — " + run.squads_line : "")}>${short(run.line || "done") + sq}</span>${runWarn}`;
     else if (run.state === "waiting") body = html`<b>Dev-studio update waiting</b> — ${run.why || "another update is running"} (${run.age_min} min)${runWarn}`;
     else body = html`<b>Dev-studio update running</b> — ${run.state === "refreshing" ? "refreshing squads…" : run.state === "pulling" ? "pulling…" : "starting…"} (${run.age_min} min)${runWarn}`;
-  } else if (u.pending) {
-    cls = "info";
-    body = html`<b>Dev-studio update asked</b> — ${u.pending.age_min >= 10 ? html`is the Studio running? You can also run <span class="mono">/ds-update ${project}</span> there yourself.` : "waiting for the Studio."}`;
   } else if (u.state === "detached") {
     cls = "err"; body = html`<b>Can't check for dev-studio updates.</b> The checkout is detached. Check out its branch: <span class="mono">git -C ~/.dev-studio switch main</span>`;
   } else if (u.state === "no_upstream") {
@@ -4962,7 +4988,7 @@ function UpdateBanner({ data, toast }) {
     } else body = html`<b>Dev-studio update:</b> <span class="mono">${l.line || l.outcome}</span>`;
   } else return null;
   return html`<div class=${"banner " + cls} id="ds-update" role="status"><span>${cls === "err" ? icon("warn") : "↻"}</span><div class="t">${body}</div>
-    <div class="ubtns">${u.behind > 0 && !run && !u.pending && u.state === "ok" && !u.stale && html`<button class="btn sm" onClick=${() => setShow(true)}>Show commits</button>`}${btn}</div>
+    <div class="ubtns">${u.behind > 0 && !run && u.state === "ok" && !u.stale && html`<button class="btn sm" onClick=${() => setShow(true)}>Show commits</button>`}${btn}</div>
     ${show && html`<${UpdateCommits} u=${u} onClose=${() => setShow(false)} />`}</div>`;
 }
 
@@ -7590,7 +7616,8 @@ function StopCheckpointInfo({ sc }) {
 function prerequisiteKey(p) {
   return JSON.stringify(p.kind === "unit" ? [p.kind, p.project, p.squad, p.slug] : [p.kind, p.project, p.ref]);
 }
-function DependencyWait({ s, m, prerequisites, toast, close }) {
+function DependencyWait({ s, m, toast, close }) {
+  const list = useFetched("api/prerequisites"), prerequisites = list.data && list.data.prerequisites;
   const [selected, setSelected] = useState(new Map()), [busy, setBusy] = useState(false), [error, setError] = useState("");
   const available = (prerequisites || []).filter((p) => !(p.kind === "unit" && p.project === s.label && p.squad === s.topic && p.slug === m.suffix));
   const availableKeys = new Set(available.map(prerequisiteKey));
@@ -7605,7 +7632,7 @@ function DependencyWait({ s, m, prerequisites, toast, close }) {
   };
   return html`<${Dialog} modal label=${"Dependency wait for " + m.label} title=${html`<b>Pause role ${m.label} in ${s.label}/${s.topic}</b>`} closeText="Close" esc busy=${busy} onClose=${close}>
     <div class="qbody"><p>Choose tracked prerequisites. Every prerequisite must finish and this role's unit holds and blocking rulings must be released before automatic resume. The role journals before its terminal closes.</p>
-      ${refs.length ? refs.map((p, i) => html`<label key=${prerequisiteKey(p)} class="wait-option"><input type="checkbox" autoFocus=${i === 0} checked=${selected.has(prerequisiteKey(p))} disabled=${busy} onChange=${() => setSelected((old) => { const next = new Map(old), key = prerequisiteKey(p); next.has(key) ? next.delete(key) : next.set(key, p); return next; })}/><span>${p.label} · ${availableKeys.has(prerequisiteKey(p)) ? p.state || "unknown" : "no longer listed; still selected"}${p.hold ? " · held" : ""}</span></label>`) : html`<p>No tracked prerequisites yet.</p>`}</div>
+      ${!prerequisites ? html`<${Fetching} error=${list.error} retry=${list.retry} />` : refs.length ? refs.map((p, i) => html`<label key=${prerequisiteKey(p)} class="wait-option"><input type="checkbox" autoFocus=${i === 0} checked=${selected.has(prerequisiteKey(p))} disabled=${busy} onChange=${() => setSelected((old) => { const next = new Map(old), key = prerequisiteKey(p); next.has(key) ? next.delete(key) : next.set(key, p); return next; })}/><span>${p.label} · ${availableKeys.has(prerequisiteKey(p)) ? p.state || "unknown" : "no longer listed; still selected"}${p.hold ? " · held" : ""}</span></label>`) : html`<p>No tracked prerequisites yet.</p>`}</div>
     <div class="qfoot"><span class="err">${error}</span><span class="sp"></span><button class="btn pri" disabled=${busy || !selected.size} onClick=${send}>${busy ? "Recording…" : "Checkpoint and wait"}</button></div>
   </${Dialog}>`;
 }
@@ -7968,7 +7995,6 @@ const stateFlags = (s) => [s.dup_terminals && html`<span class="flag">duplicate 
   s.still_active && html`<span class="flag">done but still active</span>`,
   s.close_nudge && html`<span class="flag soft">done — close it</span>`].filter(Boolean);
 const talkFlags = (s, onMail) => [s.messages && (s.messages.unread || s.messages.reply_due) ? html`<button class="flag soft chip-btn" data-msg-chip title="Mail a running member can still act on: unread, and questions waiting for a reply. Click to open exactly those messages." onClick=${onMail}>${icon("mail")} ${s.messages.unread} unread · ${s.messages.reply_due} waiting for a reply</button>` : null,
-  s.gates ? html`<span class="flag soft">${icon("flag")} ${s.gates} gates</span>` : null,
   s.lfg_assumptions ? html`<span class="flag soft">lfg ${s.lfg_assumptions} assumptions</span>` : null].filter(Boolean);
 // The chip bar over a squad: what kind it is, then `flags`, then its backend. Nothing to say draws nothing.
 function SquadChips({ s, flags, projects }) {
@@ -8163,7 +8189,7 @@ function Detail({ s, onStartProposal, onPlan, planOpen, toast, setAsk, askKeys, 
   ];
   return html`<div class="detail">
     ${msgWith && html`<${MessagesPanel} project=${s.label} topic=${s.topic} wt=${msgWith.wt} label=${msgWith.label} onClose=${() => setMsgWith(null)} />`}
-    ${waitMember && html`<${DependencyWait} s=${s} m=${waitMember} prerequisites=${prerequisites} toast=${toast} close=${() => setWaitMember(null)} />`}
+    ${waitMember && html`<${DependencyWait} s=${s} m=${waitMember} toast=${toast} close=${() => setWaitMember(null)} />`}
     <${SquadChips} s=${s} flags=${flags} projects=${projects} />
     <div>
       ${(s.why || s.explain) && html`<div class="explain" title=${s.why ? "why this squad stands still" : "what this state means, who set it, what you can do"}>${explainText(s)}</div>`}
@@ -10114,6 +10140,7 @@ function App() {
   const projectPause = (data.projects || []).find((p) => p.label === data.project)?.pause;
   const hasPages = squads.some((s) => { const x = s.exposed_summary || {}; return x.open > 0 || x.down > 0; });   // one column choice for the whole table
   const say = sayFor(setToast);
+  const planBody = (markdown) => html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(markdown, true, slugFor(plan.project || (plan.card && (plan.card.project || plan.card.label))), ticketsFor(plan.project || (plan.card && (plan.card.project || plan.card.label)))) }}></div>`;
   // Open an item's debrief window: the archived squad's debrief (a debrief card) or the done squad's own; `card` is
   // the item, so the window's footer has the card's actions.
   const openDebriefOf = (n) => {
@@ -10123,7 +10150,8 @@ function App() {
     }
     const a = (data.archived || []).find((x) => x.topic === n.debrief && (!n.label || x.label === n.label || x.label == null));
     // No archived squad, or an empty debrief: show the card's own text, saying the full one is not on the board.
-    setPlan({ name: n.debrief + " — debrief", markdown: a && a.debrief ? a.debrief : (n.text || n.title || "") + "\n\nThe full debrief of this squad is not on the board.", card: n });
+    const fallback = (n.text || n.title || "") + "\n\nThe full debrief of this squad is not on the board.";
+    setPlan({ name: n.debrief + " — debrief", ...(a ? { closed: a, fallback } : { markdown: fallback }), card: n });
   };
   // Run one of a card's actions (`cardActions`), from the card or from the window it opened; the window it was
   // pressed in closes once it worked, and the card goes (`cardGone`). A failed send keeps both and toasts.
@@ -10349,7 +10377,7 @@ function App() {
               <${SpentCell} r=${a.spent_since} />
               <span class="c-menu"></span>
             </div>
-            <div id=${"sqd-" + k} hidden=${!isOpen}>${isOpen && html`<div class="detail"><${Docs} s=${a} onPlan=${setPlan} closed=${true} />${(a.leftovers || []).length > 0 && html`<${LeftoversBox} ...${{ s: a }} />`}<div class="item">${a.prs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div></div>`}</div>
+            <div id=${"sqd-" + k} hidden=${!isOpen}>${isOpen && html`<div class="detail"><${ClosedDocs} a=${a} onPlan=${setPlan} />${(a.leftovers || []).length > 0 && html`<${LeftoversBox} ...${{ s: a }} />`}<div class="item">${a.prs.map((p) => html`<${PrChip} key=${p.num} pr=${p} />`)}</div></div>`}</div>
           </${React.Fragment}>`; })}
       </div></details>`}
 
@@ -10373,7 +10401,8 @@ function App() {
         ${plan.changes && plan.view === "changes"
           ? html`<div class="md pdiff" data-ev="plan-diff">${plan.changes.diff.length ? plan.changes.diff.map((d, di, all) => html`<div key=${di}>${(di === 0 || all[di - 1].heading !== d.heading) && html`<h4>${d.heading}</h4>`}${d.unit && html`<h5 class="pdiff-unit" data-ev="plan-diff-unit">${d.unit}</h5>`}${d.lines.map((l, k) => html`<div key=${k} class=${"dl " + (l.t === "+" ? "add" : "del")}>${(l.t === "+" ? "+ " : "- ") + l.text}</div>`)}</div>`) : html`<p class="mut">No lines differ from the approved copy.</p>`}
             ${plan.changes.truncated && html`<p class="mut">Showing the first ${plan.changes.diff.reduce((a, d) => a + d.lines.length, 0)} of ${plan.changes.changed_lines} changed lines.</p>`}</div>`
-          : html`<div class="md" dangerouslySetInnerHTML=${{ __html: mdToHtml(plan.markdown, true, slugFor(plan.project || (plan.card && (plan.card.project || plan.card.label))), ticketsFor(plan.project || (plan.card && (plan.card.project || plan.card.label)))) }}></div>`}
+          : plan.closed ? html`<${ClosedDebrief} key=${closedUrl(plan.closed)} squad=${plan.closed} fallback=${plan.fallback} body=${planBody} />`
+          : planBody(plan.markdown)}
         ${planCard && windowActions(planCard, data).length > 0 && html`<div class="qfoot" data-ev="plan-foot"><span class="sp"></span>${windowActions(planCard, data).map((a) => html`<button key=${a.key} class=${a.cls.replace(" sm", "") + (a.key === "mark-read" ? " pri" : "")} data-ev=${a.key} onClick=${() => runCardAction(planCard, a)}>${a.label}</button>`)}</div>`}</div></div>`}
     ${proposed && html`<${StartSquad} key=${proposed.project + "/" + proposed.proposal.topic + "/" + proposed.proposal.id} project=${proposed.project} projects=${data.projects} initial=${proposed} lift=${startLifted} toast=${setToast} onClose=${() => setProposed(null)} />`}
     <${LoginHost} adds=${data.account_adds} kinds=${data.account_kinds} hosts=${data.account_hosts} project=${data.project} toast=${setToast} />

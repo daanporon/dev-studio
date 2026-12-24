@@ -200,8 +200,7 @@ export function openDependents(units: any[], slug: string): string[] {
 
 // archive-leftovers U3: a squad's kept worktrees, each with the loop's last check of it (the `leftover-check`
 // episode fulfil/worktree.ts writes: commits and files not on main, `safe`, the fingerprint; `checked_age_s`
-// from its last probe), or `check: null` for a tree not checked yet. `waits_on` is an old record's text, kept
-// in the JSON and not shown. Live and archived squads read the same way; `dropGone` (archived) skips a folder that is gone.
+// from its last probe), or `check: null` for a tree not checked yet. Live and archived squads read the same way; `dropGone` (archived) skips a folder that is gone.
 function leftoverRows(db: Db, label: string, list: unknown, units: unknown, dropGone = false) {
   const checks = db.memo(`leftover-checks:${label}`, () => {
     const m = new Map<string, Row>();
@@ -225,7 +224,7 @@ function leftoverRows(db: Db, label: string, list: unknown, units: unknown, drop
   return arr(list).filter((l) => !dropGone || (typeof l?.path === "string" && existsSync(l.path))).map((l) => ({
     wt: l?.wt ?? null, path: l?.path ?? null, branch: l?.branch ?? null,
     n_files: l?.n_files ?? 0, files: arr(l?.files).map(String), unpushed: l?.unpushed ?? 0,
-    reason: l?.reason ?? null, waits_on: l?.waits_on ?? null, unit: l?.unit ?? null,
+    reason: l?.reason ?? null, unit: l?.unit ?? null,
     pr: l?.unit ? (arr(units).find((u) => u?.slug === l.unit)?.pr ?? null) : null,
     age_min: ageMin(l?.recorded_at),
     check: checks.get(String(l?.wt ?? "")) ?? null,
@@ -2189,7 +2188,6 @@ function crewFacts(db: Db, project: string, m: any, accts: any[]) {
   }));
   return {
     account_cfg: cfgAcct, account_cfg_label: cfgAcct ? cardOf(accts, agent, cfgAcct, false)?.label ?? cfgAcct : null,
-    account_cfg_plan: cfgAcct ? cardOf(accts, agent, cfgAcct, false)?.plan ?? null : null,
     model: cfgModel, model_real: rm, model_label: modelShort(rm ?? cfgModel),
     account_real: ra, account_real_label: ra ? card?.label ?? ra : null, account_real_plan: card?.plan ?? null,
     effort: cfgEffort, effort_real: re, effort_label: effortLabel, effort_mismatch: effortMismatch, phase,
@@ -2348,7 +2346,6 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   const working = activeWts.filter((w) => live.ws[w] === "working").length;
   const waiting = activeWts.filter((w) => live.ws[w] === "waiting").length;
   const prs = squadPrs(db, label, st, slug);
-  const gates = 0;
   const terms: Record<string, number> = {}; // live agent terminals per worktree; more than 1 = duplicates. doc.agent is the orca observer's rule (no agent identity, a ds-loop pane and a `claude -p` child are false), the set the loop's `agentsOf` keeps.
   for (const r of db.all(`SELECT wt, COUNT(*) AS n FROM observed_terminals WHERE project = ? AND gone_at IS NULL
     AND json_extract(doc, '$.squad') = ? AND json_extract(doc, '$.agent') = 1 AND wt IS NOT NULL GROUP BY wt`, label, topic)) terms[String(r.wt)] = Number(r.n);
@@ -2468,7 +2465,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     topic, label, status, display_status: phase.status, display_key: displayKey, explain: spendOwn ? spendLine(spendUnits, spendCardUp) : waitingNote(explainState(String(phase.status === shown ? displayKey : phase.status), !debriefOnDb(db, label)), displayKey === "held-only" ? fin?.waiting.length ?? 0 : 0), held: heldN, spend_paused: spendOwn ? spendUnits : [], phase_note: phase.note ?? displayNote, phase_stuck: phase.stuck,
     pause: { ...activity, descendants_paused: !inactive && members.some((m) => ["pausing", "paused"].includes(m.pause?.state)) },
     type: st.type ?? "feature", autonomy: st.autonomy ?? "checkpoints", ship_mode: shipMode(db, label, String(st.repo ?? "")),
-    task_id: st.task_id ?? null, run_id: st.run_id ?? null, framing: st.framing ?? null, framing_line: framingLine(st.framing), name: displayName(st.name),
+    framing: st.framing ?? null, framing_line: framingLine(st.framing), name: displayName(st.name),
     // U9: written once at spawn. The page shows a chip only off `orca`, the tool only when not the default.
     ...squadBackend(db, label, topic),
     // The focus squad (squad-priority U2): `focus` = this squad is the one that counts now; `focus_squad` = the
@@ -2476,13 +2473,13 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
     focus: focusSquad(db.s, label) === topic,
     focus_squad: ((v) => (v === NO_FOCUS ? null : v))(focusValue(db.s, label)),
     can_focus: (st.type ?? "feature") === "feature" && !["suspended", "on-hold", "done", "failed", "closed", "gone"].includes(String(status)),
-    debrief: typeof st.debrief === "string" && st.debrief.trim() ? st.debrief : null,
+    debrief: debriefOf(st),
     repo_slug: slug || null,
     tickets,
     devenv: env ? { url: env.split(" ")[0], note: env.split(" ").slice(1).join(" ") } : null,
     exposed, exposed_summary: exposedSummary(exposed),
     live: { working, waiting },
-    gates, lfg_assumptions: arr(st.lfg_assumptions).length,
+    lfg_assumptions: arr(st.lfg_assumptions).length,
     still_active: status === "done" && working > 0,
     close_nudge: status === "done" && working === 0,
     lead: { active_age_s: active, silent: leadCheck && (unreachable || lv != null), unreachable: leadCheck && unreachable,
@@ -2635,7 +2632,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
       return {
         slug, status: us, urgent: x?.urgent === true && us !== "done" && us !== "cancelled", focus: us === "cancelled" ? null : focusMark(db.s, label, topic, slug), ...unlockFacts(db.s, label, topic, slug, us), deps, ext_deps: extDeps, builder_wt: x?.builder_wt ?? null, tier: tier || null, builder: bf,
         waiting_on: waiting ? { id: waiting.id, title: waitTitle } : null,
-        wait_until: null, wait_label: spendUnits.includes(String(slug)) ? "paused for spend" : waitTitle ? `waiting · ${waitTitle}` : heldPlanned ? (x.hold_reason ? `held · ${x.hold_reason}` : "held") : planBlocked ? "ready, plan not approved" : null,
+        wait_label: spendUnits.includes(String(slug)) ? "paused for spend" : waitTitle ? `waiting · ${waitTitle}` : heldPlanned ? (x.hold_reason ? `held · ${x.hold_reason}` : "held") : planBlocked ? "ready, plan not approved" : null,
         reasons,
         threads: prRow ? threadCard(db.s, label, topic, prRow, NOW()) : null,
         state,
@@ -2816,7 +2813,7 @@ function broken(label: string, topic: string) {
   return {
     topic, label, status: "broken", display_status: "broken", display_key: "broken", held: 0, error: true,
     type: "?", autonomy: "?", ship_mode: "?", framing: `squad ${label}/${topic} could not be read from loop.db`,
-    live: { working: 0, waiting: 0 }, gates: 0, lfg_assumptions: 0, lead: { active_age_s: null, silent: false, unreachable: false, verdict: null, since_s: null },
+    live: { working: 0, waiting: 0 }, lfg_assumptions: 0, lead: { active_age_s: null, silent: false, unreachable: false, verdict: null, since_s: null },
     progress: { done: 0, dispatched: 0, planned: 0, cancelled: 0, total: 0 }, prs: [], questions: [], members: [], units: [],
     limited: [], leftovers: [],
     mermaid: null, plans: [], lavish: [], proposals: [], spent_since: null,
@@ -2875,8 +2872,28 @@ function fromDb(db: Db, label: string, topic: string, liveRoot = false) {
   stripMerge(accts);
   loginHosts(db, accts);
   stripRows(accts);
-  const labels = label ? [label] : db.all("SELECT label FROM projects UNION SELECT project AS label FROM squads ORDER BY label").map((r) => String(r.label)).filter((l) => !(liveRoot && !label && isTestProject(l)));
+  const labels = boardLabels(db, label, liveRoot);
   return { ...board(db, label, labels, squads, accts, live), account_folders: folderOnly, account_adds: accountAdds(db), account_kinds: addKinds(), account_hosts: addHosts(db), project_controls: !topic };
+}
+
+function boardLabels(db: Db, label: string, liveRoot: boolean): string[] {
+  return label ? [label] : db.all("SELECT label FROM projects UNION SELECT project AS label FROM squads ORDER BY label").map((r) => String(r.label)).filter((l) => !(liveRoot && isTestProject(l)));
+}
+
+export function prerequisitesJson(project = "", root = stateRoot(), liveRoot = isLiveRoot(root)) {
+  return withDb((db) => ({ prerequisites: prerequisiteRows(db, boardLabels(db, project ? dsLabel(project) : "", liveRoot)) }), root);
+}
+
+const debriefOf = (st: any) => typeof st.debrief === "string" && st.debrief.trim() ? st.debrief : null;
+
+export function closedSquadJson(project: string, file: string, root = stateRoot()) {
+  return withDb((db) => {
+    if (!file.endsWith(".json") || file.includes("/")) return null;
+    const st = parse(db.one("SELECT body FROM documents WHERE project = ? AND path = ?", project, `${project}/archive/${file}`)?.body);
+    if (!st || typeof st !== "object") return null;
+    const stem = `${project}/archive/${String(st.topic ?? "?")}`;
+    return { debrief: debriefOf(st), plans: plans(db, project, stem), try_it: tryIt(db, project, stem) };
+  }, root);
 }
 
 // The Studio's morning briefs (documents rows of <label>/briefings/<date>.md), newest first; only the
@@ -2942,6 +2959,28 @@ export function briefingJson(project: string, date: string, root = stateRoot()) 
   }, root);
 }
 
+function prerequisiteRows(db: Db, labels: string[]): Row[] {
+  return labels.flatMap((project) => [
+    ...db.all("SELECT squad, slug, status, hold FROM units WHERE project = ? ORDER BY squad, id", project).map((u) => ({ kind: "unit", project, squad: u.squad, slug: u.slug,
+      label: `${project}/${u.squad}/${u.slug}`, state: u.status, hold: !!u.hold, url: `#sq-${project}/${u.squad}` })),
+    ...db.all("SELECT ref, repo, pr, state FROM observed_prs WHERE project = ? ORDER BY ref", project).map((p) => ({ kind: "pr", project, ref: p.ref,
+      label: String(p.ref), state: p.state, url: p.repo && p.pr ? `https://github.com/${p.repo}/pull/${p.pr}` : null })),
+  ]);
+}
+const prerequisiteRef = (p: any): string => JSON.stringify(p.kind === "unit" ? [p.kind, p.project, p.squad, p.slug] : [p.kind, p.project, p.ref]);
+function referredPrerequisites(db: Db, labels: string[], views: unknown[]): Row[] {
+  const named = new Set<string>();
+  const walk = (v: any) => {
+    if (!v || typeof v !== "object") return;
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "prerequisites" && Array.isArray(x)) for (const p of x) named.add(prerequisiteRef(p));
+      else walk(x);
+    }
+  };
+  walk(views);
+  return named.size ? prerequisiteRows(db, labels).filter((r) => named.has(prerequisiteRef(r))) : [];
+}
+
 function board(db: Db | null, label: string, labels: string[], squads: any[], accts: any[], live: Live) {
   const loop = loopStatus(db, label);
   // Closed squads (documents rows of archive/*.json) with progress, PRs and plans, latest closed first
@@ -2949,12 +2988,10 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
   const archived = db ? labels.flatMap((l) => archivedDocs(db, l).filter((a) => a.st && typeof a.st === "object").map((a) => {
     const st = a.st, t = String(st.topic ?? "?");
     return {
-      label: l, spent_since: squadSpentFor(db, l).get(t) ?? null,
+      label: l, file: a.file, spent_since: squadSpentFor(db, l).get(t) ?? null,
       topic: st.topic ?? "?", name: displayName(st.name), closed_at: st.closed_at ?? null, type: st.type ?? "feature",
       framing: framingLine(st.framing).slice(0, 160), progress: progress(arr(st.units)),
-      debrief: typeof st.debrief === "string" && st.debrief.trim() ? st.debrief : null,
-      prs: squadPrs(db, l, st, repoSlug(db, l, String(st.repo ?? ""))), plans: plans(db, l, `${l}/archive/${t}`),
-      try_it: tryIt(db, l, `${l}/archive/${t}`),
+      prs: squadPrs(db, l, st, repoSlug(db, l, String(st.repo ?? ""))),
       lavish: lavish(db, null, l, t),
       leftovers: leftoverRows(db, l, st.leftovers, st.units, true),
     };
@@ -3108,12 +3145,8 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
       descendants_paused: !!db.one("SELECT 1 FROM pause_intents WHERE project = ? AND cleared_at IS NULL LIMIT 1", project) },
       // U9, U57: the backend the Start squad dialog shows: the Studio's, which new squads start on.
       studio_backend: studioBackend(db.s.get("projects", { label: project })) })) : [],
-    prerequisites: db ? labels.flatMap((project) => [
-      ...db.all("SELECT squad, slug, status, hold FROM units WHERE project = ? ORDER BY squad, id", project).map((u) => ({ kind: "unit", project, squad: u.squad, slug: u.slug,
-        label: `${project}/${u.squad}/${u.slug}`, state: u.status, hold: !!u.hold, url: `#sq-${project}/${u.squad}` })),
-      ...db.all("SELECT ref, repo, pr, state FROM observed_prs WHERE project = ? ORDER BY ref", project).map((p) => ({ kind: "pr", project, ref: p.ref,
-        label: String(p.ref), state: p.state, url: p.repo && p.pr ? `https://github.com/${p.repo}/pull/${p.pr}` : null })),
-    ]) : [],
+    // Only what a current pause waits for (filled below); the whole list is GET /api/prerequisites.
+    prerequisites: [] as Row[],
     project_url: label && projSlug ? "https://github.com/" + projSlug : null,
     // The project picker: the host's project boards (a running all-projects board first), each a link on the page's own host name.
     boards: db ? hostBoards(db, label) : [],
@@ -3176,6 +3209,7 @@ function board(db: Db | null, label: string, labels: string[], squads: any[], ac
     briefing_schedule: db ? briefingSchedule(db, label, labels) : { time: BRIEFING_DEFAULTS.briefing_time, days: BRIEFING_DEFAULTS.briefing_days, on: false, next: null },
   };
   decorateResources(db, label, squads);
+  if (db) out.prerequisites = referredPrerequisites(db, labels, [out.projects, squads, out.studio]);
   const machine = machineSummary(db, label, out.live_worktrees, db && seen ? terminals : null, squads);
   const update = updateSummary(db, label);
   const doctor = doctorSummary(db);
@@ -3317,20 +3351,16 @@ function updateSummary(db: any, label: string) {
     .map((x) => String(x.project)).filter((p) => p && p !== label && !isTestProject(p)).sort();
   const mine = parse(r.squads)?.[label] ?? null;
   const squadsBehind = mine && workers > 0 && mine.need && mine.need !== "none" ? mine : null;
-  // An update filed before the deploy as a Studio request still shows until it is done.
-  const pending = db.one(`SELECT id, created_at FROM requests WHERE kind = 'studio' AND project = ? AND done_at IS NULL AND squad IS NULL AND json_extract(payload, '$.action') = 'update'
-    UNION ALL SELECT id, created_at FROM requests WHERE project = ? AND done_at IS NULL AND key GLOB ? LIMIT 1`, label, label, `file:${label}/_studio/board-update-[0-9]*.txt`);
   const run = updateRun(db, label, now);
   const last = liveResult(parse(r.last_update), r.head, now);
   const behind = Number(r.behind ?? 0);
   const state = String(r.state ?? "ok");
-  const quiet = behind === 0 && state === "ok" && !stale && !squadsBehind && !pending && !run && !last;
+  const quiet = behind === 0 && state === "ok" && !stale && !squadsBehind && !run && !last;
   if (quiet) return null;
   return {
     behind, branch: r.branch ?? null, commits: arr(parse(r.commits)), classes: arr(parse(r.classes)), need: r.need ?? "none",
     state, error: r.error ?? null, error_at: r.error_at ?? null, checked_at: r.checked_at ?? null, stale,
     ahead: Number(r.ahead ?? 0), dirty: Number(r.dirty ?? 0) > 0, last_update: last, squads_behind: squadsBehind,
-    pending: pending ? { id: pending.id, age_min: Math.max(0, Math.floor((now - (Number(pending.created_at) || now)) / 60)) } : null,
     run, others, workers, project: label,
   };
 }
@@ -3371,7 +3401,6 @@ const NEED_TEXT: Record<string, string> = { none: "no restarts", reload: "reload
 function updateLine(u: NonNullable<Board["update"]>): string {
   const hm = (t: number | null) => (t ? clock(t) : "never");
   if (u.run) return runLine(u.run);
-  if (u.pending) return `UPDATE asked — waiting for the Studio to run /ds-update (${u.pending.age_min} min)`;
   if (u.state === "detached") return "UPDATE can't check: the checkout is detached — check out its branch";
   if (u.state === "no_upstream" || u.state === "fetch_failed") return `UPDATE can't check: ${u.error ?? u.state} (last checked ${hm(u.checked_at)})`;
   if (u.stale) return `UPDATE can't check: no fresh check since ${hm(u.checked_at)} — is the loop running?`;
@@ -3515,7 +3544,6 @@ export function renderText(b: Board): string {
     let live = "";
     if (s.live.working > 0) live += ` ▶${s.live.working}`;
     if (s.live.waiting > 0) live += ` ⏸${s.live.waiting}`;
-    if (s.gates) live += ` ⛳${s.gates}`;
     if (s.lfg_assumptions) live += ` lfg:${s.lfg_assumptions}`;
     if (s.still_active) live += " ⚠still-active";
     if (s.lead.verdict === "unreachable") live += " ⚠LEAD-UNREACHABLE";

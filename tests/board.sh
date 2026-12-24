@@ -9,6 +9,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 
 board "$LBL" > "$TMP/a.json"
+# A closed squad's document text, as the page reads it when the squad is opened: closed_squad <topic> <board json>.
+closed_squad(){ DS_STATE_ROOT="$DBR" bun -e 'import { closedSquadJson } from "'"$ROOT"'/bin/board/board-data.ts"; console.log(JSON.stringify(closedSquadJson(process.argv[1], process.argv[2])));' "$LBL" "$(jq -r --arg t "$1" '.archived[] | select(.topic==$t) | .file' "$2")"; }
 J="$TMP/a.json"; S='.squads[] | select(.topic=="manual-testing")'
 jt "output is valid JSON with squads"     "$J" '.squads | length == 1'
 jt "project label is reported"            "$J" ".project == \"$LBL\""
@@ -16,7 +18,7 @@ jt "live worktree count"                  "$J" '.live_worktrees == 3'
 jt "capacity: live terminals"              "$J" '.capacity == {"label":"terminals","count":3}'
 jt "needs count excludes nothing here"    "$J" '.needs_count == 2'
 jt "stored + display status"              "$J" "$S | .status==\"running\" and .display_status==\"implementing\""
-jt "type, autonomy, ship mode, task"      "$J" "$S | .type==\"testing\" and .autonomy==\"checkpoints\" and .ship_mode==\"ce-pipeline\" and .task_id==\"task_abc\""
+jt "type, autonomy, ship mode"      "$J" "$S | .type==\"testing\" and .autonomy==\"checkpoints\" and .ship_mode==\"ce-pipeline\""
 jt "unit progress counts"                 "$J" "$S | .progress == {\"done\":1,\"dispatched\":1,\"planned\":1,\"cancelled\":0,\"total\":3}"
 # Accounts: no accounts.tsv -> an empty strip, no error; with one -> text per account.
 jt "no accounts.tsv: empty strip"         "$J" '.accounts == []'
@@ -291,14 +293,17 @@ mkdir -p "$DS_STATE_ROOT/$LBL/archive"; printf '{"topic":"big","closed_at":"2026
 cp "$SD/big-alpha-plan.md" "$DS_STATE_ROOT/$LBL/archive/big-alpha-plan.md"
 board "$LBL" > "$TMP/big.json" 2>"$TMP/big.err" || true
 jt "big plan: squad renders"          "$TMP/big.json" '.squads[] | select(.topic=="big") | .plans[0].markdown | length > 1500000' '.squads | map(.topic)'
-jt "big plan: archived renders"       "$TMP/big.json" '.archived[] | select(.topic=="big") | .plans[0].markdown | length > 1500000' '.archived | length'
+closed_squad big "$TMP/big.json" > "$TMP/closed.json"
+jt "big plan: archived renders"       "$TMP/closed.json" '.plans[0].markdown | length > 1500000' 'keys'
+jt "big plan: the board leaves closed text out" "$TMP/big.json" '[.archived[] | has("plans") or has("try_it") or has("debrief")] | any | not'
 eq "big plan: no jq error"            "$(grep -c 'Argument list too long' "$TMP/big.err" || true)" "0"
 # debrief-in-needs-you pages U1: a squad's Try it page (<topic>-try-it.md) is its `try_it`, live in squads/ and archived in archive/; none is null.
 printf '# Try it — big\n\n## 2026-11-23 — a\n\n1. Open the board; see it.\n' > "$SD/big-try-it.md"
 printf '# Try it — big\n\n1. Open the board; see it archived.\n' > "$DS_STATE_ROOT/$LBL/archive/big-try-it.md"
 board "$LBL" > "$TMP/big.json" 2>"$TMP/big.err" || true
 jt "try it: a live squad carries its page"     "$TMP/big.json" '.squads[] | select(.topic=="big") | .try_it.name == "big-try-it.md" and (.try_it.markdown | contains("see it.")) and .try_it.mtime > 0'
-jt "try it: an archived squad carries its page" "$TMP/big.json" '.archived[] | select(.topic=="big") | .try_it.markdown | contains("archived")'
+closed_squad big "$TMP/big.json" > "$TMP/closed.json"
+jt "try it: an archived squad carries its page" "$TMP/closed.json" '.try_it.markdown | contains("archived")'
 jt "try it: a squad without a page has null"   "$TMP/big.json" '[.squads[] | select(.topic!="big") | .try_it] | all(. == null)'
 # archive-leftovers U2: an archived squad's kept worktree stays in sight: `archived[].leftovers` and the text board's line.
 mkdir -p "$TMP/wt-arch"
@@ -829,11 +834,13 @@ jt "archived not among live squads" "$TMP/g.json" '[.squads[].topic] | index("ol
 printf '{"topic":"with-debrief","closed_at":"2026-10-10T10:00:00Z","type":"feature","status":"closed","debrief":"Set out to X Shipped #1","units":[]}' > "$AD/with-debrief-20261010-100000.json"
 printf '{"status":"done","type":"feature","debrief":"live debrief","members":[],"units":[{"slug":"u1","status":"done"}]}' > "$SD/dd-sq.json"
 board "$LBL" > "$TMP/g2.json"
-jt "U5: archived squad with a debrief" "$TMP/g2.json" '.archived[] | select(.topic=="with-debrief") | .debrief=="Set out to X Shipped #1"'
-jt "U5: archived squad without one: null" "$TMP/g2.json" '.archived[] | select(.topic=="old-feature") | .debrief==null'
+closed_squad with-debrief "$TMP/g2.json" > "$TMP/closed.json"
+jt "U5: archived squad with a debrief" "$TMP/closed.json" '.debrief=="Set out to X Shipped #1"'
+closed_squad old-feature "$TMP/g2.json" > "$TMP/closed.json"
+jt "U5: archived squad without one: null" "$TMP/closed.json" 'has("debrief") and .debrief==null'
 jt "U5: a done live squad carries its debrief" "$TMP/g2.json" '.squads[] | select(.topic=="dd-sq") | .debrief=="live debrief"'
 rm -f "$SD/dd-sq.json"
-eq "U5: page shows the Debrief group in Docs and the muted label" "$(grep -cF 'const DebriefChip' "$ROOT/web/board.html")$(grep -cF 'id: "debrief", label: "Debrief"' "$ROOT/web/board.html")$(grep -cF 'class="mut nodebrief">${i.name}<' "$ROOT/web/board.html")$(grep -cF '<${Docs} s=${a} onPlan=${setPlan} closed=${true}' "$ROOT/web/board.html")$(grep -cF 'closed=${s.status === "done"}' "$ROOT/web/board.html")" "01113"
+eq "U5: page shows the Debrief group in Docs and the muted label" "$(grep -cF 'const DebriefChip' "$ROOT/web/board.html")$(grep -cF 'id: "debrief", label: "Debrief"' "$ROOT/web/board.html")$(grep -cF 'class="mut nodebrief">${i.name}<' "$ROOT/web/board.html")$(grep -cF '<${ClosedDocs} a=${a} onPlan=${setPlan} />' "$ROOT/web/board.html")$(grep -cF 'closed=${s.status === "done"}' "$ROOT/web/board.html")" "01113"
 rm -rf "$AD"
 
 # Archived squads list the latest closed first, across projects: ties in topic order, no closed_at last.
@@ -1902,12 +1909,6 @@ jt "U6 update: a result with neither after nor before, 2 h old, gives no field" 
 upd updrow 3 ok code '["code"]' "$UNOW" "" "{}" '{"at":'"$((UNOW-60))"',"outcome":"failed","line":"boom","before":"zzz","after":"abc"}'
 jt "U6 update: behind with a failed result keeps last_update" "$TMP/upd.json" '.update | .behind==3 and .last_update.outcome=="failed"'
 has "U6 update: behind line ends last try failed" "$(render "$LBL")" "— /ds-update — last try failed"
-upd updrow 1 ok code '["code"]' "$UNOW"
-dbw "INSERT INTO requests (kind, project, squad, key, payload, created_at, requested_by) VALUES ('studio', '$LBL', NULL, 'k-upd', '{\"action\":\"update\",\"topic\":null,\"line\":\"x\"}', $((UNOW-30)), 'board')"
-render "$LBL" --json > "$TMP/upd.json"
-jt "U3 update: a pending request shows"      "$TMP/upd.json" '.update.pending != null'
-has "U3 update: pending text" "$(render "$LBL")" "UPDATE asked — waiting for the Studio"
-dbw "DELETE FROM requests WHERE key = 'k-upd'"
 # board-actions-as-wishes U6: an open squad-start shows in the waiting list as "starting a squad"; a failed one names its error.
 dbw "INSERT INTO requests (kind, project, squad, key, payload, created_at, requested_by) VALUES ('squad-start', '$LBL', NULL, 'k-ss1', '{\"framing\":\"why does the banner stay an hour\"}', $((UNOW-30)), 'board')"
 dbw "INSERT INTO requests (kind, project, squad, key, payload, created_at, done_at, result, requested_by) VALUES ('squad-start', '$LBL', NULL, 'k-ss2', '{\"framing\":\"fix the toast\"}', $((UNOW-60)), $((UNOW-30)), '{\"ok\":false,\"error\":\"image x.png is gone\"}', 'board')"
