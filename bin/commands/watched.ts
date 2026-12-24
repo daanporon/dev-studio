@@ -26,7 +26,7 @@ export const CODE_PER_CHANGE = 150, CODE_TOTAL = 1200;
 const LINE_MAX = 300, BODY_LINES = 30, FILES_MAX = 30;
 const LOOK_BACK = 7 * 86_400;   // a merged or rebased commit can carry an older date than its merge
 const SLACK = 3600;             // a commit this much newer than a PR's merge is not that PR's
-const COMMIT_PAGES = 5, FILE_PAGES = 10, CALL_MS = 30_000;
+const COMMIT_PAGES = 5, FILE_PAGES = 30, CALL_MS = 30_000; // 30 pages: the 3000 files GitHub gives of one change
 
 class Usage extends Error {}
 class Gone extends Error {}   // GitHub answered 404
@@ -35,6 +35,7 @@ type File = { filename: string; previous_filename?: string; status?: string; add
 type Change = {
   id: string; link: string; at: number; title: string; body: string; branch: string;
   login: string; name: string; bot: boolean; pr: number | null; files: File[];
+  unread?: Set<string>; // cut with no watched file seen: the folders whose commits led to it
 };
 
 const epoch = (v: unknown) => Math.floor(Date.parse(String(v ?? "")) / 1000);
@@ -61,10 +62,10 @@ async function api(path: string): Promise<any> {
   } finally { clearTimeout(kill); }
 }
 
-async function pages(path: string, max: number): Promise<{ rows: any[]; cut: boolean }> {
+async function pages(path: string, max: number, pick = (got: any) => got): Promise<{ rows: any[]; cut: boolean }> {
   const rows: any[] = [];
   for (let page = 1; page <= max; page++) {
-    const got = await api(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
+    const got = pick(await api(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`));
     if (!Array.isArray(got)) throw new Error("GitHub did not answer a list");
     rows.push(...got);
     if (got.length < 100) return { rows, cut: false };
@@ -86,7 +87,8 @@ async function linkedPr(repo: string, sha: string, dflt: string): Promise<any | 
 
 // The files of a PR, or of a commit without one, that lie in the watched folders.
 async function filesOf(repo: string, n: number | null, sha: string, folders: Folders): Promise<{ files: File[]; cut: boolean }> {
-  const got = n !== null ? await pages(`repos/${repo}/pulls/${n}/files`, FILE_PAGES) : { rows: (await api(`repos/${repo}/commits/${sha}`)).files ?? [], cut: false };
+  const got = n !== null ? await pages(`repos/${repo}/pulls/${n}/files`, FILE_PAGES)
+    : await pages(`repos/${repo}/commits/${sha}`, FILE_PAGES, (c) => c?.files ?? []);
   return { cut: got.cut, files: (got.rows as File[]).filter((f) => watchedFile(f.filename, folders) || (!!f.previous_filename && watchedFile(f.previous_filename, folders))) };
 }
 
@@ -124,12 +126,17 @@ async function find(s: Store, label: string, folders: Folders, repos: string[], 
   for (const repo of repos) {
     const dflt = defaultBranch(s, repo);
     const commits = new Map<string, any>();
+    const under = new Map<string, string[]>(); // sha -> the folders whose commits list it
     const unread = new Map<string, string[]>(); // reason -> the folders of this repo it hit
     for (const folder of folders.include) {
       try {
         const { rows, cut } = await pages(`repos/${repo}/commits?path=${encodeURIComponent(folder)}&since=${isoZ(since - LOOK_BACK)}`, COMMIT_PAGES);
         if (rows.length) seenFolders.add(folder);
-        for (const c of rows) commits.set(String(c.sha), c);
+        for (const c of rows) {
+          const sha = String(c.sha);
+          commits.set(sha, c);
+          under.set(sha, [...(under.get(sha) ?? []), folder]);
+        }
         if (cut) found.problems.push(`${repo}, ${folder}: more than ${COMMIT_PAGES * 100} commits, the older ones are not listed`);
       } catch (e) {
         unsure.add(folder);
@@ -163,7 +170,7 @@ async function find(s: Store, label: string, folders: Folders, repos: string[], 
       return hit ? pull(Number(hit.number)) : null;
     };
 
-    const done = new Set<number>();
+    const done = new Map<number, Set<string>>(); // PR -> the folders of all its listed commits
     for (const c of commits.values()) {
       const short = `${repo}@${String(c.sha).slice(0, 10)}`;
       let what = short;
@@ -171,17 +178,23 @@ async function find(s: Store, label: string, folders: Folders, repos: string[], 
         const pr = await prOf(c);
         if (pr === "outside") continue;
         const n = pr ? Number(pr.number) : null;
-        if (n !== null) { if (done.has(n)) continue; done.add(n); what = `${repo}#${n}`; }
+        const via = new Set(under.get(String(c.sha)));
+        if (n !== null) {
+          const seen = done.get(n);
+          if (seen) { for (const folder of via) seen.add(folder); continue; }
+          done.set(n, via);
+          what = `${repo}#${n}`;
+        }
         const at = epoch(pr ? pr.merged_at : c.commit?.committer?.date);
         if (!inWindow(at)) continue;
         if (handled.has(what)) { found.decided++; continue; }
         const { files, cut } = await filesOf(repo, n, String(c.sha), folders);
-        if (cut) found.problems.push(`${what}: more than ${FILE_PAGES * 100} files, the rest is not read`);
-        if (!files.length) continue;
+        if (cut && files.length) found.problems.push(`${what}: more than ${FILE_PAGES * 100} files, the rest is not read`);
+        if (!files.length && !cut) continue;
         const login = String((pr ? pr.user : c.author)?.login ?? "");
         if (n !== null && isSquad(repo, n)) { found.squads++; continue; }
         if (found.me && login.toLowerCase() === found.me.toLowerCase()) { found.own++; continue; }
-        found.changes.push(await changeFrom(s, repo, pr, c, files, names));
+        found.changes.push({ ...(await changeFrom(s, repo, pr, c, files, names)), unread: files.length ? undefined : via });
       } catch (e) { problem(`could not read ${what} (https://github.com/${repo}/commit/${c.sha})`, e); }
     }
   }
@@ -241,8 +254,8 @@ async function lookUp(s: Store, label: string, texts: string[]): Promise<Watched
         const base = dflt || String((await api(`repos/${repo}`)).default_branch);
         if (!["behind", "identical"].includes(String((await api(`repos/${repo}/compare/${encodeURIComponent(base)}...${commit.sha}`)).status))) throw new Error("not merged into the default branch");
       }
-      const { files } = await filesOf(repo, want.pr, String(commit?.sha ?? ""), folders);
-      if (!files.length) throw new Error("touches no watched folder");
+      const { files, cut } = await filesOf(repo, want.pr, String(commit?.sha ?? ""), folders);
+      if (!files.length && !cut) throw new Error("touches no watched folder");
       c = await changeFrom(s, repo, pr, commit, files, names);
     } catch (e) { throw new Error(`${want.id}: ${e instanceof Gone ? "GitHub does not know it" : (e as Error).message}`); }
     out.push({ change: c.id, merged_at: c.at, link: c.link, title: oneLine(c.title), author: oneLine(c.name) });
@@ -305,7 +318,8 @@ function changeLines(c: Change, i: number, codeMax: number, since: number): stri
     L.push("description:", ...body.slice(0, BODY_LINES).map(data));
     if (body.length > BODY_LINES) L.push(`… ${body.length - BODY_LINES} more description lines left out`);
   }
-  L.push("files in the watched folders:");
+  if (c.unread) L.push(`Its files could not all be read: GitHub gives at most ${FILE_PAGES * 100} of them and none of those is in a watched folder. It was found through the commits of ${[...c.unread].join(", ")}, so it may touch ${c.unread.size === 1 ? "that folder" : "those folders"}: see ${c.link}`);
+  else L.push("files in the watched folders:");
   for (const f of c.files.slice(0, FILES_MAX)) {
     L.push(data(`${oneLine(f.filename)}${f.previous_filename ? ` (was ${oneLine(f.previous_filename)})` : ""}: ${oneLine(f.status ?? "modified")}, +${Number(f.additions ?? 0)} -${Number(f.deletions ?? 0)}`));
   }
