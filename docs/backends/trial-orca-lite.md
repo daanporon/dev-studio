@@ -34,8 +34,8 @@ each drill step (`--step <name>`, output appended to a file) and keep the events
    The board shows the `orca-lite` chip on it. Take `ds trial snapshot <trial> <squad> --step start`. Check in
    Orca's window that the Lead's worktree holds the Builder's and that both tabs are visible. The snapshot's
    `childWorktreeIds` line is the record of it.
-3. **Crash.** While the Builder works, run `bin/host/shadow-drill.sh crash <builder worktree>` (it kills only the
-   agent processes in that folder; `--dry-run` lists them). Note the time. The loop starts the Builder again.
+3. **Crash.** While the Builder works, kill by PID only the agent processes whose working folder is under
+   the Builder's worktree (`ls -l /proc/<pid>/cwd` shows it; never `pkill`). Note the time. The loop starts the Builder again.
    Find the `member_started` event after the crash with `ds trial events <trial> <squad> --since <time>`.
 4. **Loop restart.** Take `--step before-loop-restart`, run `systemctl --user restart ds-loop`, then take
    `--step after-loop-restart`. The agent pids of every member must be the same in both snapshots, and no new
