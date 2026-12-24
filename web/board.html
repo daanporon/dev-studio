@@ -7824,7 +7824,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   };
   const chat = (st) => { close(false); openChat({ project: st.label, topic: "_studio", wt: st.wt, label: "Studio" }); };
   const questions = () => { const label = open.label; close(false); onQuestions({ squad: "_studio", project: label }); };
-  const text = cur ? texts[cur.st.label] || "" : "";
+  const text = cur ? texts[cur.st.label] || "" : "", typed = !!text.trim();
   // `fixed` is a one-tap question: it goes as it is and what the box holds stays.
   const send = async (fixed) => {
     const q = fixed || text;
@@ -7841,7 +7841,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
   };
   // What the box holds goes to the Studio's chat, and the chat opens. A bubble closed or moved meanwhile stays as it is.
   const discuss = async () => {
-    if (!cur || busy || !text.trim()) return;
+    if (!cur || busy || !typed) return;
     const n = chatCount(text), limit = (v) => v.toLocaleString("en-US");
     if (n > CHAT_MAX) { setErr("not sent: too long to discuss (the limit is " + limit(CHAT_MAX) + " characters); Ask takes up to " + limit(ASK_MAX)); return; }
     const st = cur.st, label = st.label, from = open, sent = text;
@@ -7882,7 +7882,7 @@ function StudioCorner({ studios, project, newAnswers, toast, openChat, onQuestio
     ${chatCount(text) > ASK_MAX && html`<div class="studio-err">${chatCount(text) - ASK_MAX} characters too long</div>`}
     ${err && html`<div class="studio-err" role="alert">${err}</div>`}
     ${asked[cur.st.label] > 0 && html`<div class="studio-ql"><button type="button" class="studio-link" data-studio-history onClick=${questions}>${asked[cur.st.label] >= 50 ? "Your questions" : "Your questions (" + asked[cur.st.label] + ")"}</button></div>`}
-    <div class="studio-bf">${chatBtn(cur, busy === "discuss" ? "Sending…" : text.trim() ? "Discuss" : "Open chat", { wait: !!busy, onClick: text.trim() ? discuss : () => chat(cur.st), title: text.trim() ? "Send this to the Studio's chat and talk it through" : "Open the Studio's chat" })}<span class="sp"></span><button type="button" class="btn sm pri studio-ask" disabled=${!!busy || !text.trim() || chatCount(text) > ASK_MAX} onClick=${() => send()}>${busy === "ask" ? "Asking…" : "Ask"}</button></div>`;
+    <div class="studio-bf">${chatBtn(cur, busy === "discuss" ? "Sending…" : typed ? "Discuss" : "Open chat", { wait: !!busy, onClick: typed ? discuss : undefined, title: typed ? "Send this to the Studio's chat and talk it through" : "Open the Studio's chat" })}<span class="sp"></span><button type="button" class="btn sm pri studio-ask" disabled=${!!busy || !typed || chatCount(text) > ASK_MAX} onClick=${() => send()}>${busy === "ask" ? "Asking…" : "Ask"}</button></div>`;
   return html`<div class="studio-corner">
     <button ref=${bot} type="button" class=${"studio-bot" + (lead.face.kind === "off" ? " off" : "") + (away ? " away" : "") + (hop ? " hop" : "") + (happy ? " happy" : "") + (spin && happy ? " spin" : "")} data-state=${lead.face.robot} aria-haspopup="dialog" aria-expanded=${isOpen ? "true" : "false"} aria-label=${name} title=${name}
       onClick=${tap}>
