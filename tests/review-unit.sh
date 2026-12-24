@@ -309,7 +309,7 @@ check "a stream of prose only writes no receipt" "absent" "$(receipt_state)"
 # A dirty worktree gets the review but no receipt, plus the warning.
 rm -f "$RFILE"
 echo dirty > "$TMP/repo/uncommitted.txt"
-out="$(run_ru "$LBL" 2>"$TMP/err")"; rc=$?
+out="$(run_ru "$LBL" --uncommitted 2>"$TMP/err")"; rc=$?
 check "a dirty tree now exits 4 (no receipt)" "4" "$rc"
 check "a dirty tree still prints the JSON" '{"status":"complete","actionable_findings":[]}' "$(jq -c '{status,actionable_findings}' <<<"$out")"
 check "a dirty tree writes no receipt" "absent" "$([ -e "$RFILE" ] && echo present || echo absent)"
@@ -389,7 +389,7 @@ check "no receipt on fallback failure"    "absent" "$([ -e "$RFILE" ] && echo pr
 
 rm -f "$RFILE"
 echo dirty > "$TMP/repo/uncommitted.txt"
-out="$(STUB_OUT="$LIMIT_MSG" STUB_EXIT=1 MUSE_SKILLS="$CE_ROW" run_ru "$LBL" 2>"$TMP/err")"; rc=$?
+out="$(STUB_OUT="$LIMIT_MSG" STUB_EXIT=1 MUSE_SKILLS="$CE_ROW" run_ru "$LBL" --uncommitted 2>"$TMP/err")"; rc=$?
 check "a dirty fallback tree now exits 4 (no receipt)"         "4" "$rc"
 check "a dirty fallback tree still prints the JSON" '{"status":"complete","actionable_findings":[]}' "$(jq -c '{status,actionable_findings}' <<<"$out")"
 check "a dirty fallback tree writes no receipt"     "absent" "$([ -e "$RFILE" ] && echo present || echo absent)"
@@ -534,7 +534,7 @@ has   "a mid-review commit names the cause"       "$(cat "$TMP/err")" "review-un
 # A failed replacement retains a legacy receipt for history; finish-unit refuses it.
 printf 'deadbeef\t1\t-\t0\n' > "$RFILE"
 echo dirty > "$TMP/repo/uncommitted.txt"
-out="$(STUB_OUT="$LIMIT_MSG" STUB_EXIT=1 MUSE_SKILLS="$CE_ROW" run_ru "$LBL" 2>"$TMP/err")"; rc=$?
+out="$(STUB_OUT="$LIMIT_MSG" STUB_EXIT=1 MUSE_SKILLS="$CE_ROW" run_ru "$LBL" --uncommitted 2>"$TMP/err")"; rc=$?
 check "a legacy receipt stays unchanged" "deadbeef" "$(cut -f1 "$RFILE")"
 rm -f "$RFILE"
 rm -f "$TMP/repo/uncommitted.txt"

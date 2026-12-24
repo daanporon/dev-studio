@@ -67,7 +67,14 @@ if [ -n "${STUB_MARKER_LOG:-}" ]; then
   if [ -f "$m" ]; then printf '%s\t%s\n' "$(head -1 "$m")" "$(kill -0 "$(cut -f4 "$m")" 2>/dev/null && echo alive || echo dead)" >> "$STUB_MARKER_LOG"
   else echo none >> "$STUB_MARKER_LOG"; fi
 fi
-if [ -n "${STUB_SLEEP:-}" ]; then echo $$ > "$STUB_SLEEP_PID"; exec sleep "$STUB_SLEEP"; fi
+if [ -n "${STUB_SLEEP:-}" ]; then
+  if [ -n "${STUB_TREE:-}" ]; then
+    sleep "$STUB_SLEEP" & echo $! >> "$STUB_TREE"
+    setsid sleep "$STUB_SLEEP" & echo $! >> "$STUB_TREE"
+    (setsid sleep "$STUB_SLEEP" & echo $! >> "$STUB_TREE")
+  fi
+  echo $$ > "$STUB_SLEEP_PID"; exec sleep "$STUB_SLEEP"
+fi
 default_report='{"status":"complete","actionable_findings":[]}'
 # The script runs claude with --output-format stream-json: one assistant message per turn.
 # STUB_FIRST_TURN is first-turn prose from a session whose reviewers report in a later turn.

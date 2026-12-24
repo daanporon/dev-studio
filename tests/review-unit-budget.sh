@@ -75,7 +75,7 @@ qcommit unit.txt retried "retried fix"; runq "$LBL" origin/main --retry "cause f
 check "budget: --retry runs"                           1 "$(calls)"
 
 # A dirty tree gets no unreviewed receipt: the delta runs as before and leaves none.
-qcommit unit.txt dirty "dirty fix"; echo x > "$RQ/untracked.txt"; rc=0; runq "$LBL" origin/main || rc=$?
+qcommit unit.txt dirty "dirty fix"; echo x > "$RQ/untracked.txt"; rc=0; runq "$LBL" origin/main --uncommitted || rc=$?
 check "budget: a dirty tree is not re-stamped"         1 "$(calls)"
 check "budget: ...and exits 4"                         4 "$rc"
 rm -f "$RQ/untracked.txt"

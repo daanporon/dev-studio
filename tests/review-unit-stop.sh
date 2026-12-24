@@ -367,7 +367,7 @@ check "U175: ...records one failure" "1" "$(cut -f1 "$RS175")"
 # A dirty tree is the Builder's own cause: it fails but does not count.
 echo dirty > "$TMP/repo/uncommitted.txt"
 : > "$CLAUDE_LOG"
-run_stop "$LBL" >/dev/null 2>"$TMP/stop-err"; rc=$?
+run_stop "$LBL" --uncommitted >/dev/null 2>"$TMP/stop-err"; rc=$?
 check "U175: a dirty tree still exits 4" "4" "$rc"
 has   "U175: ...naming the cause" "$(cat "$TMP/stop-err")" "uncommitted changes"
 check "U175: ...does not count" "1" "$(cut -f1 "$RS175")"
