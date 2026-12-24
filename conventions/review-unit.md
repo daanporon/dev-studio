@@ -12,6 +12,9 @@ dir) with `kill -0 <n>`. Do not wait on the `$!` of a `setsid` launch: it exits 
 wait with `pgrep -f "<text>"` from a shell whose own command line holds that text: it matches
 itself and never ends.
 
+A reviewer that runs 30 minutes is ended with everything it started. That is a failed review
+(exit 4): run it again. Stopping the script (TERM, INT or HUP, not KILL) ends the reviewer too.
+
 ## Which review runs
 
 Run it in your unit's worktree. From the dev-studio host checkout (`~/.dev-studio`) or on the default
@@ -19,6 +22,8 @@ branch (what `origin/HEAD` names, else `main` or `master`) it exits 2 before any
 names the folder and writes no review record.
 
 The script leaves a receipt for HEAD, so commit first. `finish-unit.sh` checks the receipt.
+With uncommitted or untracked files it stops at once ("commit first", exit 2) and starts no
+reviewer. `--uncommitted` reviews such a tree on purpose; that run leaves no receipt.
 
 | Kind | When |
 |---|---|
@@ -48,8 +53,9 @@ change in a file you already touched; a note alone never triggers another review
 
 | Exit | Meaning | What you do |
 |---|---|---|
+| 2 | Wrong folder or arguments, or uncommitted changes. Nothing ran. | Commit, then run it again. |
 | 3 | The review skill is missing for your config dir. | Send the printed repair to your Lead. Do not retry. |
-| 4 | It ran but left no receipt: failed artifact proof, a dirty tree, a moved HEAD, or no report. | A dirty tree or a moved HEAD (a pull or commit while it ran) is yours: fix it and run again. For a proof failure, run again only while stderr says failures are left before reviews stop. A failed proof can never be re-stamped. `stage(s) left open in stages.jsonl (started, never ended): <names>` means the run never logged the end of those stages (often a refused shell call that held a stage-log command). |
+| 4 | It ran but left no receipt: failed artifact proof, a dirty tree, a moved HEAD, a reviewer ended after 30 minutes, or no report. | A dirty tree or a moved HEAD (a pull or commit while it ran) is yours: fix it and run again. For a proof failure or an ended reviewer, run again only while stderr says failures are left before reviews stop. A failed proof can never be re-stamped. `stage(s) left open in stages.jsonl (started, never ended): <names>` means the run never logged the end of those stages (often a refused shell call that held a stage-log command). |
 | 5 | No usable review account (every candidate disabled or limited), so nothing ran. | Tell your Lead. |
 | 6 | Reviews stopped for this unit: 2 tooling failures in a row, or 3 where the reviewer left the skill. | Stop and tell your Lead. Never retry. |
 

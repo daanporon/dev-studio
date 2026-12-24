@@ -174,7 +174,7 @@ has   "a whitespace-only rewrite is a full review" "$o" "rebase changed the unit
 # A carried rebase with a dirty tree is a full review: uncommitted changes were never reviewed.
 g2 checkout -q main; echo m3 > "$R2/m3.txt"; g2 add -A; g2 commit -q -m "base moves a third time"; g2 checkout -q feat
 g2 rebase -q main; echo dirty > "$R2/uncommitted.txt"
-: > "$CLAUDE_LOG"; o="$(run2 "$LBL" main 2>&1)"; rc=$?
+: > "$CLAUDE_LOG"; o="$(run2 "$LBL" main --uncommitted 2>&1)"; rc=$?
 has   "a dirty carried rebase is a full review"   "$o" "rebase kept the unit's patch but the tree is dirty"
 check "a dirty carried rebase runs the engine"   "1" "$(grep -c '^args:' "$CLAUDE_LOG")"
 check "a dirty carried rebase exits 4, no receipt" "4" "$rc"
@@ -201,7 +201,7 @@ check "base: the base is the receipt fields plus a clean flag and proof" "7" "$(
 
 # A dirty run reports but leaves no receipt; the base moves to its sha and the next clean run is a delta from it.
 echo two > "$R3/unit.txt"; g3 commit -q -am "v2"; v2="$(g3 rev-parse HEAD)"; echo wip > "$R3/wip.txt"
-o="$(run3 "$LBL" main)"; rc=$?
+o="$(run3 "$LBL" main --uncommitted)"; rc=$?
 check "base: a dirty run exits 4"                 "4" "$rc"
 check "base: a dirty run leaves no receipt"       "absent" "$([ -e "$RF3" ] && echo present || echo absent)"
 check "base: a dirty run moves the base"          "$v2" "$(cut -f1 "$RB3")"
@@ -247,7 +247,7 @@ g4() { git -C "$R4" -c user.email=t@t -c user.name=t "$@"; }
 run4() { (cd "$R4" && clear_last_run && "$RU" "$@") 2>&1; }
 git init -q -b main "$R4"; echo base > "$R4/base.txt"; echo unit > "$R4/unit.txt"
 g4 add -A; g4 commit -q -m base; g4 checkout -q -b feat; echo one > "$R4/unit.txt"; g4 commit -q -am "unit v1"
-echo wip > "$R4/wip.txt"; run4 "$LBL" main >/dev/null || true; rm -f "$R4/wip.txt"
+echo wip > "$R4/wip.txt"; run4 "$LBL" main --uncommitted >/dev/null || true; rm -f "$R4/wip.txt"
 check "dirty base: flagged unclean"               "0" "$(cut -f6 "$RB4")"
 g4 checkout -q main; echo m > "$R4/m.txt"; g4 add -A; g4 commit -q -m "base moves"; g4 checkout -q feat; g4 rebase -q main
 : > "$CLAUDE_LOG"; o="$(run4 "$LBL" main)"
