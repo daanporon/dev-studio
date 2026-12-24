@@ -170,6 +170,7 @@ export function clearInstructionsSeen(SR = stateRoot(), dir?: string): void {
   const f = seenFile(SR, dir);   // a marker, not a removal: the next tick then says it was a compaction
   try { mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, "compacted\n"); } catch { /* best effort */ }
 }
+const wtLike = (top: string): string => `%::${top.replace(/[\\%_]/g, "\\$&")}`;
 /** The loop's own `wake:compact` for this worktree is newer than the seen record at `mtime` (seconds): for an agent
  *  with no compaction hook. A `wake:clear` is another episode kind and does not count. No loop.db: false. */
 function compactedSince(SR: string, mtime: number): boolean {
@@ -178,26 +179,24 @@ function compactedSince(SR: string, mtime: number): boolean {
   let s: ReturnType<typeof openReadOnly> | null = null;
   try {
     s = openReadOnly(SR);
-    const like = `%::${top.replace(/[\\%_]/g, "\\$&")}`;
+    const like = wtLike(top);
     const r = s.db.query("SELECT MAX(started_at) AS t FROM episodes WHERE kind = 'wake:compact' AND COALESCE(state, '') != 'unsent' AND (subject = ? OR subject LIKE ? ESCAPE '\\')").get(top, like) as { t: number | null } | null;
     return (r?.t ?? 0) > mtime;
   } catch { return false; } finally { s?.close(); }
 }
 
-/** The agent of this worktree's member, as loop.db has it; null when it has none. */
 function agentHere(SR: string): string | null {
   const top = toplevel(process.env.PWD || process.cwd());
   if (!top || !dsLoopOn()) return null;
   let s: ReturnType<typeof openReadOnly> | null = null;
   try {
     s = openReadOnly(SR);
-    const like = `%::${top.replace(/[\\%_]/g, "\\$&")}`;
+    const like = wtLike(top);
     const r = s.db.query("SELECT agent FROM members WHERE wt = ? OR wt LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 1").get(top, like) as { agent: string | null } | null;
     return r?.agent ?? null;
   } catch { return null; } finally { s?.close(); }
 }
 
-/** What a tick adds after a compaction: Codex and Muse have no compaction hook, so this line is theirs. */
 export const compactedNote = (seen: string, SR: string): string => (seen === "compacted" ? `${readNote(agentHere(SR))}\n` : "");
 
 /** Whether this worktree's instruction files changed since it last read them, marking them read now. A

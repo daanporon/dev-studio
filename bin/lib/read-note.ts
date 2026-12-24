@@ -12,7 +12,6 @@ const HOW: Record<string, string> = {
   muse: `Read ${WHICH} to the last line with your file-reading tool, in line ranges, not one \`cat\` of a whole file: it can arrive cut.`,
 };
 
-/** The read instruction for an agent; an agent without its own line gets Muse's, which names no tool. */
 export const readNote = (agent: string | null | undefined): string => `${HOW[agent || "claude"] ?? HOW.muse} ${PARALLEL_NOTE}`;
 
 /** `text` with the read instruction, once; a start with no text stays without one. */

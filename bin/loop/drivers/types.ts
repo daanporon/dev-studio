@@ -107,7 +107,7 @@ export function parentFor(squad: Squad, role: string): string | null {
 export async function startVia(seat: Seat, agent: string, m: Member, model: string, account: string | null, prompt: string): Promise<Started> {
   const { run_id: run, repo } = seat.squad;
   if (!run) return { ok: false, error: `squad ${m.squad} has no run` };
-  prompt = withReadNote(agent, prompt); // every start and fresh restart passes here, and only here is the agent sure
+  prompt = withReadNote(agent, prompt);
   if (m.wt) {
     const o = await seat.call("worker-start", [run, m.wt, prompt, agent, model, "-", dash(m.effort), dash(account), windowOf(seat, m.role), m.role]);
     return o.code === 0 ? { ok: true, wt: m.wt } : failed(o, "worker-start");
