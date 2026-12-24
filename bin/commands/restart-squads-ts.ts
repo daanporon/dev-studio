@@ -4,11 +4,11 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { stateRoot, dsLabel, globJson, writeOut, writeErr } from "../lib/shared";
 import { squadMembers, squadStatus } from "../lib/upkeep";
+import { canRestartRole } from "../loop/pause/restart-roles";
 import { run as restartRole } from "./restart-role-ts";
 
 export const help = `<project> [--topic <t>] [--role <r>] — restart the roles of one or all squads in place (restart-squads.sh)`;
 
-const ROLES = ["lead", "thinker", "builder", "reviewer", "tester", "researcher"];
 
 export async function run(argv: string[]): Promise<number> {
   let project = "", oneTopic = "", onlyRole = "";
@@ -20,7 +20,7 @@ export async function run(argv: string[]): Promise<number> {
     else { if (project === "") project = a; else { writeErr(`restart-squads: unexpected arg '${a}'\n`); return 2; } i++; }
   }
   if (project === "") { writeErr("usage: restart-squads.sh <project> [--topic <topic>] [--role <role>] [--resume]\n"); return 2; }
-  if (onlyRole !== "" && !ROLES.includes(onlyRole)) { writeErr(`restart-squads: unknown role '${onlyRole}' (${ROLES.join("|")})\n`); return 1; }
+  if (onlyRole !== "" && !canRestartRole(onlyRole)) { writeErr(`restart-squads: unknown role '${onlyRole}' (lead|thinker|builder|reviewer|tester|researcher)\n`); return 1; }
   const label = dsLabel(project);
   if (!existsSync(join(stateRoot(), label))) { writeErr(`restart-squads: no project '${label}'\n`); return 1; }
   const dir = join(stateRoot(), label, "squads");

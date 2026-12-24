@@ -1054,8 +1054,7 @@ function main(argv: string[]): void {
       a[1] = needExtRef(a[1], b, file);
       if (cmd === "add-ext-dep") warnTicketKeys([{ slug: a[0], ref: a[1] }]);
       return set((d) => {
-        if (!unitsOf(d).some((u) => u?.slug === a[0])) die(1, `squad-state: ${cmd}: no unit '${a[0]}'`);
-        units(d, (u) => {
+        knownUnit(d, (u) => {
           const cur = arr(u.ext_deps), e = cmd === "add-ext-dep" ? unique([...cur, a[1]]) : cur.filter((x) => !eq(x, a[1]));
           const n = { ...u };
           if (e.length) n.ext_deps = e; else delete n.ext_deps;
