@@ -120,9 +120,10 @@ export function stopOpen(store: Store, project: string, id: number): boolean {
 }
 
 // A start of this member in flight (the pause flow waits for it): its start call sent under the
-// current start key, an open start call on its worktree, or a start claim running.
+// current start key, an open start call on its worktree, or a start claim running. A start given up
+// (`want_result` "failed: …") is over, whatever its call said: the call can end well and the start still fail.
 export function startInFlight(store: Store, m: Row): boolean {
-  if (m.want === "running" && startSent(store, m.id, startEpisode(store, m))) return true;
+  if (m.want === "running" && !String(m.want_result ?? "").startsWith("failed") && startSent(store, m.id, startEpisode(store, m))) return true;
   const p = String(m.project), wt = String(m.wt ?? "");
   return !!store.db.query("SELECT 1 FROM orca_calls WHERE project = ? AND member = ? AND op IN ('worker-start', 'worker-resume', 'role-start', 'terminal.create') AND state IN ('sent', 'pending')").get(p, wt)
     || !!store.db.query(`SELECT 1 FROM episodes WHERE project = ? AND state = 'running' AND

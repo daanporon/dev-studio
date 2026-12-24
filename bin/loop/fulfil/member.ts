@@ -401,7 +401,8 @@ const member: Fulfiller = {
     const id = (a.payload as { id: number }).id, m = memberOf(x.store, { id });
     if (!m) return;
     setMember(x.store, m, { want_result: `failed: ${why}` }, "member_start_failed", x.now);
-    const o = await alert(x.store, m.project, a.subject, a.episode, `The loop could not start the ${m.role}${m.suffix ? ` ${m.suffix}` : ""} of ${m.squad}: ${why}`, { title: "Start failed", fields: { kind: "start_failed" } });
+    const o = await alert(x.store, m.project, a.subject, a.episode, `The loop could not start the ${m.role}${m.suffix ? ` ${m.suffix}` : ""} of ${m.squad}: ${why}`, { title: "Start failed",
+      fields: { kind: "start_failed", squad: m.squad, member_id: m.id, start_episode: a.episode } });
     return o.code === 0;   // its own card written: no refusal card beside it (else the actuator's, retried by ready())
   },
 };
