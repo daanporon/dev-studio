@@ -279,7 +279,7 @@ stateDiagram-v2
 - **Running.** The episode state is `running`. A slow action (a merge, a
   cleanup) runs in the background, up to `DS_LOOP_BG_SLOTS` (6) at once. The
   slots are shared so a clean-up never holds up messages: a message (`chat`,
-  `poke`, `send-role`, `send-peer`) may take any free slot; all other kinds
+  `poke`) may take any free slot; all other kinds
   together take at most slots − floor(slots / 3) (4 of 6); and of those, agent
   closes and worktree removals (`member.close`, `worktree.remove`) take at most
   max(1, floor(slots / 2)) (3 of 6). So 2 slots stay free for messages and 1

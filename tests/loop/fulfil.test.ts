@@ -46,6 +46,7 @@ function imported(): Store {
 //   ok           prints "did <args>"
 //   fail         "boom" on stderr, exit 1 (retried)
 //   wait <epoch> "WAIT <epoch>", exit 3 (nothing free until then)
+//   refuse       "no" on stderr, exit 2 (not retried)
 function child(s: Store): string {
   const f = join(s.root, "child.sh");
   writeFileSync(f, `#!/usr/bin/env bash
@@ -54,6 +55,7 @@ case "$1" in
   ok) echo "did $*" ;;
   fail) echo "boom" >&2; exit 1 ;;
   wait) echo "WAIT $2: no account free"; exit 3 ;;
+  refuse) echo "no" >&2; exit 2 ;;
 esac
 `);
   chmodSync(f, 0o755);
@@ -222,6 +224,16 @@ describe("finish requests", () => {
     expect(runs(s)).toHaveLength(2);
     // Given up, the same key asks again.
     expect(s.request("finish-unit", replay(s, "finish-unit", "finish-unit:fx/demo/u1@abc", "ok"), { key: "finish-unit:fx/demo/u1@abc", project: "fx", squad: "demo" }).created).toBe(true);
+  });
+
+  test("a refused finish fails at once and is not run again", async () => {
+    const s = imported(), a = rig(s);
+    const { row } = s.request("finish-unit", replay(s, "finish-unit", "finish-unit:fx/demo/u1@abc", "refuse"), { key: "finish-unit:fx/demo/u1@abc", project: "fx", squad: "demo" });
+    await a.tick(T);
+    const r = s.db.query("SELECT * FROM requests WHERE id = ?").get(Number(row.id)) as Row;
+    expect(r.done_at).toBe(T);
+    expect(JSON.parse(String(r.result))).toEqual({ ok: false, error: "child.sh exit 2: no" });
+    expect(runs(s)).toHaveLength(1);
   });
 
   describe("U11: a finish-unit for a unit already finished", () => {
