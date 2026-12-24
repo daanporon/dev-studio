@@ -275,7 +275,7 @@ describe("the loop asks the PR questions", () => {
   });
 });
 
-// feedback-notes-159-163 U1: the open question blocks its unit, so it closes once nothing on it is open any more.
+// five-notes-plan U1: the open question blocks its unit, so it closes once nothing on it is open any more.
 describe("the loop's open question closes once its gates clear", () => {
   const PQ = { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" };
   const lastAnswer = (s: Store) => s.db.query("SELECT answer, answered_via FROM questions WHERE id = 'pr-7' ORDER BY seq DESC LIMIT 1").get() as Row;

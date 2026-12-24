@@ -43,7 +43,7 @@
 //   review-thread-gate-routing U3: answered bot threads go to the squad Thinker first (threadGatesFor, squad/thread-route.ts;
 //           thinker_threads, thinker_rule_min): the gate counts only the operator's threads, and the question waits
 //           while any is pending, routed or returned (not settling).
-//   feedback-notes-159-163 U1: the open question closes once a full read of the PR shows no gate, blocker or wait left,
+//   five-notes-plan U1: the open question closes once a full read of the PR shows no gate, blocker or wait left,
 //           no thread settling and every check it named passed, whoever cleared them; a gate that comes back asks again.
 //   KTD17   a dispatched unit's PR into its repo's default branch that is ready and mergeable: a "merge it" poke to the
 //           Lead, a second after merge_ready_nudge_min (15) if still open, then one Studio alert and, with auto_merge
