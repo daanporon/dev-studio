@@ -86,7 +86,7 @@ function setup() {
 
 describe("U64: a standing role that settles or exits soon after a start crashed", () => {
   const iso = (t: number) => new Date(t * 1000).toISOString();
-  // A restart stamps members.started (squad-state set-member-model); since stays the first spawn, long before.
+  // A restart stamps members.started; since stays the first spawn, long before.
   const restart = (t: ReturnType<typeof setup>, wt: string, at: number) =>
     t.s.db.run("UPDATE members SET since = ?, started = ? WHERE project = 'fx' AND wt = ?", [iso(T - 3 * 3600), iso(at), wt]);
   const member = (t: ReturnType<typeof setup>, wt: string) => t.s.db.query("SELECT agent, model FROM members WHERE project = 'fx' AND wt = ?").get(wt) as Row;
@@ -195,7 +195,7 @@ describe("U64: a standing role that settles or exits soon after a start crashed"
     await t.tick(T + 5 * MIN);
     expect(t.reqs("_studio")).toEqual([]);
     expect(crashRow(t, "demo.lead")).toBeNull();
-    // set-member-model stamps the new start: the old stop is before it, so still no crash.
+    // the restart stamps the new start: the old stop is before it, so still no crash.
     restart(t, LEAD, T + 6 * MIN);
     await t.tick(T + 7 * MIN);
     expect(t.reqs("_studio")).toEqual([]);

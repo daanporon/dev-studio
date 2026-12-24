@@ -70,11 +70,6 @@ check "missing file -> valid json" "ok" "$("$SS" "$f" get | jq -e . >/dev/null 2
 check "missing file -> default status running" "running" "$("$SS" "$f" get | jq -r '.status')"
 check "missing file -> empty queue" "0" "$("$SS" "$f" get | jq '.waiting_on_you | length')"
 
-# 2. set-task records the task id.
-f="$(tmp)"
-"$SS" "$f" set-task "task-123" >/dev/null
-check "set-task records id" "task-123" "$("$SS" "$f" get | jq -r '.task_id')"
-
 # 3. set-status then get returns the new status.
 f="$(tmp)"
 "$SS" "$f" set-status "blocked" >/dev/null
@@ -270,17 +265,10 @@ f="$(tmp)"
 check "assumptions append" "2" "$("$SS" "$f" get | jq '.lfg_assumptions | length')"
 check "first assumption kept" "chose pg" "$("$SS" "$f" get | jq -r '.lfg_assumptions[0].decision')"
 
-# 5b. type defaults to feature and set-type round-trips.
+# 5b. type and autonomy defaults.
 f="$(tmp)"; rm -f "$f"
 check "type defaults to feature" "feature" "$("$SS" "$f" get | jq -r '.type')"
-"$SS" "$f" set-type "testing" >/dev/null
-check "set-type round-trips" "testing" "$("$SS" "$f" get | jq -r '.type')"
-
-# 5c. autonomy round-trips and defaults to checkpoints.
-f="$(tmp)"; rm -f "$f"
 check "autonomy defaults to checkpoints" "checkpoints" "$("$SS" "$f" get | jq -r '.autonomy')"
-"$SS" "$f" set-autonomy "lfg" >/dev/null
-check "set-autonomy round-trips" "lfg" "$("$SS" "$f" get | jq -r '.autonomy')"
 
 # 5d. units: add-unit is an idempotent upsert; set-unit-status transitions + records builder.
 f="$(tmp)"; rm -f "$f"
@@ -652,21 +640,18 @@ check "unknown unit refuses" "1" "$("$SS" "$u" set-unit-urgent nope on >/dev/nul
 check "bad mode refuses" "2" "$("$SS" "$u" set-unit-urgent "$us" maybe >/dev/null 2>&1; echo $?)"
 rm -f "$u.plan"
 
-# 5d-ter. unit tiers: --tier on add-unit, unit-tier reads it (missing = hard), set-unit-tier
+# 5d-ter. unit tiers: --tier on add-unit, set-unit-tier
 # raising standard -> hard marks the unit escalated.
 t="$(tmp)"
 "$SS" "$t" add-unit u1 --tier standard >/dev/null 2>&1
 check "add-unit --tier stores the tier" "standard" "$("$SS" "$t" get | jq -r '.units[]|select(.slug=="u1").tier')"
-check "unit-tier prints the stored tier" "standard" "$("$SS" "$t" unit-tier u1)"
 "$SS" "$t" add-unit u2 "" "plans/p.md" "u1" >/dev/null 2>&1
-check "untagged unit reads as hard" "hard" "$("$SS" "$t" unit-tier u2)"
-check "unknown unit reads as hard" "hard" "$("$SS" "$t" unit-tier nope)"
 before="$(cat "$t")"
 "$SS" "$t" add-unit u3 --tier easy >/dev/null 2>&1; rc=$?
 check "add-unit with an invalid tier exits 2" "2" "$rc"
 check "add-unit with an invalid tier writes nothing" "$before" "$(cat "$t")"
 "$SS" "$t" set-unit-tier u1 hard >/dev/null
-check "set-unit-tier changes the tier" "hard" "$("$SS" "$t" unit-tier u1)"
+check "set-unit-tier changes the tier" "hard" "$("$SS" "$t" get | jq -r '.units[]|select(.slug=="u1").tier')"
 check "raising standard -> hard sets escalated" "true" "$("$SS" "$t" get | jq -r '.units[]|select(.slug=="u1").escalated')"
 "$SS" "$t" add-unit u4 --tier hard >/dev/null 2>&1
 "$SS" "$t" set-unit-tier u4 hard >/dev/null
@@ -677,22 +662,6 @@ check "set-unit-tier with an invalid tier exits 2" "2" "$rc"
 check "setting a unit back to standard clears escalated" "null" "$("$SS" "$t" get | jq -r '.units[]|select(.slug=="u1").escalated')"
 "$SS" "$t" add-unit u5 --tier >/dev/null 2>&1; rc=$?
 check "add-unit --tier without a value exits 2" "2" "$rc"
-
-# set-member-model updates a member's stored model in place (restart keeps the board true).
-"$SS" "$t" add-member builder u1 wt_m1 --owns u1 --model sonnet >/dev/null
-m1_before="$("$SS" "$t" get)"
-"$SS" "$t" set-member-model wt_m1 opus >/dev/null
-check "set-member-model changes .model" "opus" "$("$SS" "$t" get | jq -r '.members[]|select(.wt=="wt_m1").model')"
-check "set-member-model keeps .owns" "u1" "$("$SS" "$t" get | jq -r '.members[]|select(.wt=="wt_m1").owns[0]')"
-# ...and stamps .started, the start a crash window and spawn grace date from (U64); .since stays the first spawn.
-"$SS" "$t" mark-member-restarting wt_m1 >/dev/null
-check "mark-member-restarting stamps .restarting (U64)" "1" "$("$SS" "$t" get | jq -r '[.members[]|select(.wt=="wt_m1").restarting | fromdateiso8601? | select(. > now - 120)] | length')"
-check "set-member-model stamps .started" "1" "$("$SS" "$t" get | jq -r '[.members[]|select(.wt=="wt_m1").started | fromdateiso8601? | select(. > now - 120)] | length')"
-check "set-member-model keeps .since" "$(jq -r '.members[]|select(.wt=="wt_m1").since // "none"' <<<"$m1_before")" "$("$SS" "$t" get | jq -r '.members[]|select(.wt=="wt_m1").since // "none"')"
-"$SS" "$t" set-member-model wt_m1 opus high >/dev/null
-check "set-member-model sets effort when given" "high" "$("$SS" "$t" get | jq -r '.members[]|select(.wt=="wt_m1").effort')"
-"$SS" "$t" set-member-model wt_nope opus >/dev/null 2>&1; rc=$?
-check "set-member-model on an unknown wt fails" "1" "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
 
 # 5e. load() fails LOUD on a corrupt file (never silently resets, which would lose units).
 f="$(tmp)"; printf 'not json{' > "$f"
@@ -714,43 +683,19 @@ check "assignments derived (builder->thinker)" "onboarding" "$("$SS" "$f" get | 
 "$SS" "$f" add-member builder checkout wt_b1 --owns checkout --owns login --for onboarding >/dev/null
 check "add-member upserts by wt (no dup)" "3" "$("$SS" "$f" get | jq '.members | length')"
 check "builder owns updated to 2" "2" "$("$SS" "$f" get | jq '.members[]|select(.role=="builder")|.owns|length')"
-# add-member-owns appends a plan to a thinker
-"$SS" "$f" add-member-owns wt_t1 planC.md >/dev/null
-check "add-member-owns appends" "3" "$("$SS" "$f" get | jq '.members[]|select(.wt=="wt_t1")|.owns|length')"
-# set-member-for fixes a builder's routing in place, without wiping other fields
-"$SS" "$f" set-member-for wt_b1 structures >/dev/null
-check "set-member-for updates .for" "structures" "$("$SS" "$f" get | jq -r '.members[]|select(.wt=="wt_b1")|.for')"
-check "set-member-for keeps .suffix" "checkout" "$("$SS" "$f" get | jq -r '.members[]|select(.wt=="wt_b1")|.suffix')"
-check "set-member-for keeps .owns" "2" "$("$SS" "$f" get | jq '.members[]|select(.wt=="wt_b1")|.owns|length')"
-check "set-member-for re-derives assignments" "structures" "$("$SS" "$f" get | jq -r '.assignments[0].thinker')"
-# remove-member drops it and re-derives worktrees
-"$SS" "$f" remove-member wt_b1 >/dev/null
-check "remove-member drops it" "2" "$("$SS" "$f" get | jq '.members | length')"
-check "worktrees re-derived after remove" "wt_lead wt_t1" "$("$SS" "$f" get | jq -r '.worktrees|sort|join(" ")')"
-check "assignments empty after builder removed" "0" "$("$SS" "$f" get | jq '.assignments | length')"
-
 # 5f-bis. RESTART dedup: a restarted member keeps its LABEL (role-suffix) but gets a NEW wt. add-member
 # must upsert by LABEL (not wt) — one row per label — else a stale GONE twin lingers and close-role
 # retires the wrong worker. owns is carried forward when the restart doesn't re-supply it.
 "$SS" "$f" add-member builder u4 wt_old --owns u4 --for onboarding >/dev/null
-check "builder added (pre-restart)" "3" "$("$SS" "$f" get | jq '.members | length')"
+check "builder added (pre-restart)" "4" "$("$SS" "$f" get | jq '.members | length')"
 "$SS" "$f" add-member builder u4 wt_new >/dev/null   # restart: same label, new wt, no owns re-supplied
-check "restart upserts by label (no twin)"   "3"      "$("$SS" "$f" get | jq '.members | length')"
-check "restart points to the NEW worktree"   "wt_new" "$("$SS" "$f" get | jq -r '.members[]|select(.role=="builder")|.wt')"
-check "restart carries owns forward"          "u4"    "$("$SS" "$f" get | jq -r '.members[]|select(.role=="builder")|.owns[0]')"
+check "restart upserts by label (no twin)"   "4"      "$("$SS" "$f" get | jq '.members | length')"
+check "restart points to the NEW worktree"   "wt_new" "$("$SS" "$f" get | jq -r '.members[]|select(.suffix=="u4")|.wt')"
+check "restart carries owns forward"          "u4"    "$("$SS" "$f" get | jq -r '.members[]|select(.suffix=="u4")|.owns[0]')"
 check "old builder worktree is gone"          "0"     "$("$SS" "$f" get | jq '[.worktrees[]|select(.=="wt_old")]|length')"
-"$SS" "$f" remove-member wt_new >/dev/null
-
-# 5g. spawn params for replication.
-f="$(tmp)"; rm -f "$f"
-"$SS" "$f" set-spawn name:acme saved:env1 "manual testing" >/dev/null
-check "repo recorded" "name:acme" "$("$SS" "$f" get | jq -r '.repo')"
-check "host recorded" "saved:env1" "$("$SS" "$f" get | jq -r '.host')"
-check "framing recorded" "manual testing" "$("$SS" "$f" get | jq -r '.framing')"
-"$SS" "$f" set-host "" >/dev/null
-check "empty host -> null" "null" "$("$SS" "$f" get | jq -r '.host')"
 
 # 5g2. set-name (rename-squads-option U1): a display name, trimmed; "" clears; a bad name or a squad with no doc is refused and writes nothing.
+"$SS" "$f" set-framing "manual testing" >/dev/null
 "$SS" "$f" set-name "  Squad rename  " >/dev/null
 check "set-name stores the trimmed name" "Squad rename" "$("$SS" "$f" get | jq -r '.name')"
 check "set-name leaves the framing" "manual testing" "$("$SS" "$f" get | jq -r '.framing')"
@@ -768,7 +713,7 @@ check "and writes no default doc" "no" "$([ -e "$fn" ] && echo yes || echo no)"
 
 # 5g3. keep-researchers (researcher-retire U1): on sets keep_researchers, off removes it; any other value exits 2 and writes nothing.
 f="$(tmp)"; rm -f "$f"
-"$SS" "$f" set-autonomy checkpoints >/dev/null
+"$SS" "$f" set-framing x >/dev/null
 check "keep_researchers is absent by default" "null" "$("$SS" "$f" get | jq -r '.keep_researchers // "null"')"
 "$SS" "$f" keep-researchers on >/dev/null
 check "keep-researchers on sets it" "true" "$("$SS" "$f" get | jq -r '.keep_researchers')"
@@ -794,23 +739,6 @@ check "add-cleanup appends unique" "2" "$("$SS" "$f" get | jq '.cleanup | length
 f="$(tmp)"; rm -f "$f"
 "$SS" "$f" add-unit deposit wt_b1 planA.md >/dev/null 2>&1
 check "unit records its plan" "$(cd "$(dirname "${DS_STATE_ROOT:-$DS_STATE_ROOT}")" && pwd -P)/planA.md" "$("$SS" "$f" get | jq -r '.units[0].plan')"
-
-# 5i. rekey-member: Orca rotated a worktree id — repoint the member in place, preserving its
-# role/suffix/owns/for, and follow the id through lead_wt, units[].builder_wt, worktrees[].
-f="$(tmp)"; rm -f "$f"
-"$SS" "$f" set-lead wtLead >/dev/null
-"$SS" "$f" add-member lead "" wtLead >/dev/null
-"$SS" "$f" add-member builder checkout wtB --owns checkout --for structures >/dev/null
-"$SS" "$f" add-unit checkout wtB planA.md >/dev/null 2>&1
-"$SS" "$f" rekey-member wtB wtB2 >/dev/null
-check "rekey repoints the member wt"        "wtB2" "$("$SS" "$f" get | jq -r '.members[]|select(.suffix=="checkout").wt')"
-check "rekey preserves the member for"      "structures" "$("$SS" "$f" get | jq -r '.members[]|select(.wt=="wtB2").for')"
-check "rekey preserves the member owns"     "checkout" "$("$SS" "$f" get | jq -r '.members[]|select(.wt=="wtB2").owns[0]')"
-check "rekey follows units.builder_wt"      "wtB2" "$("$SS" "$f" get | jq -r '.units[]|select(.slug=="checkout").builder_wt')"
-check "rekey rebuilds worktrees[]"          "wtB2,wtLead" "$("$SS" "$f" get | jq -r '.worktrees|sort|join(",")')"
-check "rekey leaves other members alone"    "wtLead" "$("$SS" "$f" get | jq -r '.members[]|select(.role=="lead").wt')"
-"$SS" "$f" rekey-member wtLead wtLead2 >/dev/null
-check "rekey follows lead_wt"               "wtLead2" "$("$SS" "$f" get | jq -r '.lead_wt')"
 
 # 6. Writes always leave valid JSON and no stray temp file.
 f="$(tmp)"
@@ -867,16 +795,13 @@ a="$(tmp)"; rm -f "$a"
 check "member account recorded"            "b/true" "$("$SS" "$a" get | jq -r '.members[]|select(.wt=="wtA")|"\(.account)/\(.fallback)"')"
 check "no account: key absent (default)"   "null/null" "$("$SS" "$a" get | jq -r '.members[]|select(.wt=="wtB")|"\(.account)/\(.fallback)"')"
 "$SS" "$a" add-unit u1 >/dev/null; "$SS" "$a" add-unit u2 >/dev/null 2>&1
-"$SS" "$a" set-unit-wait u1 "$(( $(date +%s) + 3600 ))" >/dev/null
+hand "$a" --argjson t "$(( $(date +%s) + 3600 ))" '(.units[]|select(.slug=="u1")).wait_until = $t'
 check "waiting unit skipped by ready-units" "u2" "$("$SS" "$a" ready-units | tr '\n' ' ' | sed 's/ $//')"
-"$SS" "$a" set-unit-wait u1 "$(( $(date +%s) - 5 ))" >/dev/null
+hand "$a" --argjson t "$(( $(date +%s) - 5 ))" '(.units[]|select(.slug=="u1")).wait_until = $t'
 check "wait passed: ready again"           "u1 u2" "$("$SS" "$a" ready-units | tr '\n' ' ' | sed 's/ $//')"
-"$SS" "$a" set-unit-wait u1 "$(( $(date +%s) + 3600 ))" >/dev/null
+hand "$a" --argjson t "$(( $(date +%s) + 3600 ))" '(.units[]|select(.slug=="u1")).wait_until = $t'
 "$SS" "$a" set-unit-status u1 dispatched wtA >/dev/null
 check "dispatching clears wait_until"      "null" "$("$SS" "$a" get | jq -r '.units[]|select(.slug=="u1")|.wait_until')"
-"$SS" "$a" set-unit-wait u2 100 >/dev/null; "$SS" "$a" set-unit-wait u2 "" >/dev/null
-check "set-unit-wait '' clears"            "null" "$("$SS" "$a" get | jq -r '.units[]|select(.slug=="u2")|.wait_until')"
-check "set-unit-wait rejects non-digits"   "2" "$("$SS" "$a" set-unit-wait u1 soon >/dev/null 2>&1; echo $?)"
 
 # ext_deps: a unit waits on another squad's unit (<squad>/<slug>), resolved against the sibling
 # state files and archives of the same label dir. Fail-closed: a missing peer blocks.
@@ -972,7 +897,7 @@ schema_errors() { # schema_errors <state-file> -> one line per violation
 "$SS" "$A" set-unit-tier x hard >/dev/null
 "$SS" "$A" set-unit-pr x 12 >/dev/null
 "$SS" "$A" add-ext-dep x b/y >/dev/null
-"$SS" "$A" set-unit-wait w 100 >/dev/null
+hand "$A" '(.units[]|select(.slug=="w")).wait_until = 100'
 "$SS" "$A" add-member builder x wtX --owns x --for t --account acc --fallback >/dev/null
 "$SS" "$A" enqueue-question q1 lead true "?" wtX "yes" "why" "A|B" "title" '[{"label":"A","does":"a"}]' >/dev/null
 "$SS" "$A" approve-plan p.md >/dev/null
@@ -1000,7 +925,7 @@ check "schema check catches an unknown lane" "1" "$(schema_errors "$L/lane-bad.j
 
 # squad-proposal-handoff U1: any squad files a proposal, with the Start dialog's fields.
 P="$(fixdir squad-state-propose)/p.json"
-"$SS" "$P" set-type feature >/dev/null; "$SS" "$P" set-repo "path:/own" >/dev/null
+"$SS" "$P" set-framing x >/dev/null; hand "$P" '.repo = "path:/own"'
 "$SS" "$P" enqueue-question q-next thinker false "start it?" >/dev/null
 out="$("$SS" "$P" propose-squad p1 parity-fix "path:/other" "## Brief
 - fix it" --type feature --start investigate --autonomy lfg --from thinker-2 --answers q-next)"
@@ -1050,7 +975,7 @@ else
     if (sql.startsWith("SELECT")) for (const r of s.db.query(sql).values()) console.log(r.map((v) => v ?? "").join("|")); else s.db.run(sql); s.close();' "$ROOT" "$1"; }
   FD="$(fixdir squad-state-far)"; F="$FD/src.json"; FP="$(basename "$(dirname "$FD")")"
   far "INSERT INTO projects (label, home_repo, observed_at) VALUES ('far', 'path:/far-home', 1), ('$FP', 'path:/own-home', 1)"
-  "$SS" "$F" set-repo "path:/own-home" >/dev/null
+  "$SS" "$F" set-framing x >/dev/null; far "UPDATE squads SET repo = 'path:/own-home', doc = json_set(doc, '\$.repo', 'path:/own-home') WHERE topic = 'src'"
   rows() { far "SELECT id, \"from\", slug, framing, status FROM project_proposals WHERE project = 'far' ORDER BY id"; }
   check "another project's home repo routes there" "squad-state: proposal c1 (squad far-fix) is on far's board" "$("$SS" "$F" propose-squad p1 far-fix /far-home/ "first" --from thinker)"
   check "..stored with the squad as its source" "c1|squad:$FP/src:thinker|far-fix|first|proposed" "$(rows)"
@@ -1299,7 +1224,7 @@ check "cancel without --into leaves superseded_by absent" "false" "$("$SS" "$c" 
 check "a dropped dep prints work dropped" "dependent u8: now blocked by u7 (cancelled, work dropped — drop the dep or replan)" "$(sed -n 2p <<< "$out")"
 check "no member row -> no state-only note" "" "$(cat "$C/err7")"
 "$SS" "$c" add-unit u9 --tier standard >/dev/null 2>&1
-"$SS" "$c" set-unit-wait u9 9999999999 >/dev/null
+hand "$c" '(.units[]|select(.slug=="u9")).wait_until = 9999999999'
 "$SS" "$c" cancel-unit u9 >/dev/null 2>&1
 check "cancel clears wait_until" "false" "$("$SS" "$c" get | jq '.units[]|select(.slug=="u9")|has("wait_until")')"
 
@@ -1436,7 +1361,7 @@ out="$("$SS" "$d" cancel-unit uh1 --into u3 2>/dev/null)"
 check "a held dependent reports blocked (held)" "dependent uh2: now blocked (held)" "$(sed -n 2p <<< "$out")"
 "$SS" "$d" add-unit uw1 --tier standard >/dev/null 2>&1
 "$SS" "$d" add-unit uw2 "" "" uw1 --tier standard >/dev/null 2>&1
-"$SS" "$d" set-unit-wait uw2 9999999999 >/dev/null
+hand "$d" '(.units[]|select(.slug=="uw2")).wait_until = 9999999999'
 out="$("$SS" "$d" cancel-unit uw1 --into u3 2>/dev/null)"
 check "a waiting dependent reports blocked (waiting)" "dependent uw2: now blocked (waiting)" "$(sed -n 2p <<< "$out")"
 "$SS" "$d" add-unit ux1 --tier standard >/dev/null 2>&1
@@ -1483,34 +1408,23 @@ check "the set-into-merged refusal writes nothing" "$pre" "$(cat "$e")"
 "$SS" "$e" set-into-merged ghost >/dev/null 2>&1; rc=$?
 check "set-into-merged refuses an unknown unit" "1" "$rc"
 
-# 7i. leftovers round-trip: add (upsert by wt) / list / drop.
+# 7i. leftovers: list / drop. The records are older data: no command writes them any more.
 L="$(fixdir squad-state-leftovers)"
 l="$L/mt.json"
-"$SS" "$l" add-leftover 'u1::/tmp/wt1' /tmp/wt1 feat 'uncommitted changes' 'PR#41' --unit u2 --file a.txt --file b.txt --n-files 2 --unpushed 1 >/dev/null
-check "leftovers lists the record" "$(printf 'u1::/tmp/wt1\t/tmp/wt1\tfeat\t2\t1\tPR#41')" "$("$SS" "$l" leftovers)"
-check "leftover records the unit + files" "u2 2" "$("$SS" "$l" get | jq -r '.leftovers[0] | "\(.unit) \(.files|length)"')"
-check "leftover stamps recorded_at" "true" "$("$SS" "$l" get | jq -r '.leftovers[0].recorded_at | test("^[0-9]{4}")')"
-"$SS" "$l" add-leftover 'u1::/tmp/wt1' /tmp/wt1 feat 'both' 'PR#41' --unit u2 >/dev/null
-check "add-leftover upserts by wt" "1 both" "$("$SS" "$l" get | jq -r '.leftovers | "\(length) \(.[0].reason)"')"
-"$SS" "$l" add-leftover wt2 /tmp/wt2 main 'unpushed commits' 'u3' >/dev/null
-check "a bare add-leftover defaults files/n_files/unpushed" "0 0 0" "$("$SS" "$l" get | jq -r '.leftovers[]|select(.wt=="wt2") | "\(.files|length) \(.n_files) \(.unpushed)"')"
-check "two records list as two lines" "2" "$("$SS" "$l" leftovers | wc -l | tr -d ' ')"
+"$SS" "$l" set-framing x >/dev/null
+hand "$l" '.leftovers = [
+  {wt: "u1::/tmp/wt1", path: "/tmp/wt1", branch: "feat", unit: "u2", files: ["a.txt", "b.txt"], n_files: 2, unpushed: 1, waits_on: "PR#41"},
+  {wt: "wt2", path: "/tmp/wt2", branch: "main", files: [], n_files: 0, unpushed: 0, waits_on: "u3"},
+  {wt: "wt3", path: "/p", branch: "b", files: [], n_files: 0, unpushed: 0, waits_on: "w"}]'
+check "leftovers lists the record" "$(printf 'u1::/tmp/wt1\t/tmp/wt1\tfeat\t2\t1\tPR#41')" "$("$SS" "$l" leftovers | head -n 1)"
 "$SS" "$l" drop-leftover 'u1::/tmp/wt1' >/dev/null
-check "drop-leftover removes it" "wt2" "$("$SS" "$l" get | jq -r '.leftovers[].wt')"
+check "drop-leftover removes it" "wt2 wt3" "$("$SS" "$l" get | jq -r '[.leftovers[].wt] | join(" ")')"
 "$SS" "$l" drop-leftover wt-missing >/dev/null; rc=$?
 check "drop-leftover on an unknown wt is a silent no-op" "0" "$rc"
-fargs=(); for i in $(seq 1 25); do fargs+=(--file "f$i.txt"); done
-"$SS" "$l" add-leftover wt3 /p b r w "${fargs[@]}" >/dev/null
-check "files keeps the first 20" "20 f1.txt f20.txt" "$("$SS" "$l" get | jq -r '.leftovers[]|select(.wt=="wt3") | "\(.files|length) \(.files[0]) \(.files[19])"')"
-check "n_files defaults to the full count" "25" "$("$SS" "$l" get | jq -r '.leftovers[]|select(.wt=="wt3").n_files')"
-"$SS" "$l" add-leftover wtX /p b r w --n-files soon >/dev/null 2>&1; rc=$?
-check "add-leftover rejects a non-numeric --n-files" "2" "$rc"
 
-# 7j. add-member clears a leftover its wt reuses; rekey-member follows it.
+# 7j. add-member clears a leftover its wt reuses.
 "$SS" "$l" add-member builder u2 wt2 --owns u2 >/dev/null
 check "add-member drops the leftover on its wt" "wt3" "$("$SS" "$l" get | jq -r '.leftovers[].wt')"
-"$SS" "$l" rekey-member wt3 wt3new >/dev/null
-check "rekey-member repoints the leftover wt" "wt3new" "$("$SS" "$l" get | jq -r '.leftovers[].wt')"
 
 # 7k. wt_probe: dirty/unpushed counts for one worktree, ours-files excluded, unsafe on failure.
 W="$(mktemp -d "${TMPDIR:-/tmp}/wt-probe.XXXXXX")"
@@ -1563,7 +1477,7 @@ VS="$(tmp)"
 "$SS" "$VS" add-unit u3 "" "" u2 --tier standard >/dev/null 2>&1
 "$SS" "$VS" cancel-unit u2 --into PR#7 --why "folded" >/dev/null 2>&1
 "$SS" "$VS" set-into-merged u2 >/dev/null
-"$SS" "$VS" add-leftover 'u1::/tmp/wt' /tmp/wt feat 'uncommitted changes' 'PR#7' --unit u2 --file a.txt --n-files 3 --unpushed 1 >/dev/null
+hand "$VS" '.leftovers = [{wt: "u1::/tmp/wt", path: "/tmp/wt", branch: "feat", reason: "uncommitted changes", waits_on: "PR#7", unit: "u2", files: ["a.txt"], n_files: 3, unpushed: 1, recorded_at: "2026-11-01T00:00:00Z"}]'
 check "cancelled + leftover fixture validates against SCHEMA.json" "" "$(schema_errors "$VS")"
 rm -f "$VS"
 
@@ -1686,7 +1600,7 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   sql() { "${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); const d = openDb(process.argv[1], { readonly: true });
     for (const r of d.query(process.argv[2]).values()) console.log(r.map((v) => v ?? "").join("\t"))' "$MK/loop.db" "$1"; }
   steps() { # steps <file> — one sequence of writes, run on the marked and the unmarked root
-    "$SS" "$1" set-task t-1 && "$SS" "$1" set-lead wt-l && "$SS" "$1" add-member lead "" wt-l \
+    "$SS" "$1" set-framing t-1 && "$SS" "$1" add-member lead "" wt-l \
       && "$SS" "$1" add-member builder u1 wt-b --owns u1 --for thinker \
       && "$SS" "$1" add-unit u1 wt-b /p.md --tier standard && "$SS" "$1" add-unit u2 "" /p.md u1 --tier hard \
       && "$SS" "$1" set-unit-status u1 dispatched && "$SS" "$1" enqueue-question q1 lead true "Ship?" wt-b "" "" "" "Ship it" \
@@ -1697,17 +1611,17 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   UM="$(mktemp -d "${TMPDIR:-/tmp}/squad-state-unmarked.XXXXXX")"; mkdir -p "$UM/p/squads"
   S="$MK/p/squads/s.json"; U="$UM/p/squads/s.json"
   export DS_STATE_ROOT="$MK"; steps "$S"; DS_STATE_ROOT="$UM" steps "$U"
-  check "marked: the write is a fact in loop.db"   "t-1	wt-l" "$(sql "SELECT task_id, lead_wt FROM squads WHERE project = 'p' AND topic = 's'")"
+  check "marked: the write is a fact in loop.db"   "t-1" "$(sql "SELECT json_extract(doc, '$.framing') FROM squads WHERE project = 'p' AND topic = 's'")"
   check "marked: the units are rows"              "u1	dispatched,u2	planned" "$(sql "SELECT slug, status FROM units WHERE squad = 's' ORDER BY ord" | paste -sd, -)"
-  check "marked: one events row per write"        "10" "$(sql "SELECT COUNT(*) FROM events WHERE kind = 'squad_state' AND squad = 's'")"
+  check "marked: one events row per write"        "9" "$(sql "SELECT COUNT(*) FROM events WHERE kind = 'squad_state' AND squad = 's'")"
   check "marked: the export equals the unmarked JSON" "$(stamp "$U")" "$(stamp "$S")"
   check "unmarked: no loop.db"                    "no" "$([ -e "$UM/loop.db" ] && echo yes || echo no)"
   "$SS" "$S" set-unit-hold u2 on --why freeze >/dev/null 2>&1
   check "marked: hold and reason reach loop.db" "1	freeze" "$(sql "SELECT hold, json_extract(doc, '$.hold_reason') FROM units WHERE squad = 's' AND slug = 'u2'")"
   "$SS" "$S" set-unit-hold u2 off >/dev/null 2>&1
   check "marked: release reaches loop.db" "0	" "$(sql "SELECT hold, json_extract(doc, '$.hold_reason') FROM units WHERE squad = 's' AND slug = 'u2'")"
-  jq '.task_id = "hand" | .waiting_on_you = []' "$S" > "$S.new" && mv "$S.new" "$S"
-  check "marked: reads come from SQLite, not the file" "t-1 q1,q2" "$("$SS" "$S" get | jq -r '"\(.task_id) \([.waiting_on_you[].id] | join(","))"')"
+  jq '.framing = "hand" | .waiting_on_you = []' "$S" > "$S.new" && mv "$S.new" "$S"
+  check "marked: reads come from SQLite, not the file" "t-1 q1,q2" "$("$SS" "$S" get | jq -r '"\(.framing) \([.waiting_on_you[].id] | join(","))"')"
   "$SS" "$S" resolve-question q1 --answer yes --via board >/dev/null 2>&1
   check "marked: resolve leaves no waiting_on_you entry" "q2" "$(jq -r '[.waiting_on_you[].id] | join(",")' "$S")"
   check "marked: the question row is answered"   "answered	yes	board	1" "$(sql "SELECT status, answer, answered_via, answered_at IS NOT NULL FROM questions WHERE id = 'q1'")"
@@ -1717,7 +1631,7 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   check "marked: a bad --via exits 2"            "2" "$("$SS" "$S" resolve-question q2 --via nope >/dev/null 2>&1; echo $?)"
   # U146: ready-units hands out only the unit a free Builder slot goes to (max_builders). s's Builder u1
   # is live (running, not observed yet), so limit 2 leaves one slot: only the older of t's two units.
-  T2="$MK/p/squads/t.json"; "$SS" "$T2" set-type feature >/dev/null 2>&1
+  T2="$MK/p/squads/t.json"; "$SS" "$T2" set-framing x >/dev/null 2>&1
   "$SS" "$T2" add-unit ta "" /p.md >/dev/null 2>&1; "$SS" "$T2" add-unit tb "" /p.md >/dev/null 2>&1
   check "max_builders unset: every unblocked unit is ready" "ta tb" "$("$SS" "$T2" ready-units | paste -sd' ' -)"
   sqlw() { "${bun:-bun}" -e 'const { openDb } = require(process.env.OPEN_DB); openDb(process.argv[1]).run(process.argv[2]);' "$MK/loop.db" "$1"; }
@@ -1744,8 +1658,8 @@ if [ -z "${SQUAD_STATE_MARKED:-}" ]; then
   check "marked: the plan's URL is stored short"  '["acme/app#12"]' "$("$SS" "$E" get | jq -c '.units[]|select(.plan_unit=="U1").ext_deps')"
   sqlw "UPDATE observed_prs SET state = 'MERGED', detail = NULL WHERE ref = 'acme/app#12'"
   check "marked: a merged PR -> ready"            "merged x" "$(prs | grep -v needs-the-api | paste -sd' ' -)"
-  rm -f "$S"; "$SS" "$S" set-type testing >/dev/null 2>&1   # close-squad.sh removes the file; a re-spawn reuses the topic
-  check "marked: a removed file starts from the default" "testing null 0 0" "$(jq -r '"\(.type) \(.task_id) \(.units | length) \(.waiting_on_you | length)"' "$S")"
+  rm -f "$S"; "$SS" "$S" set-framing x >/dev/null 2>&1   # close-squad.sh removes the file; a re-spawn reuses the topic
+  check "marked: a removed file starts from the default" "feature null 0 0" "$(jq -r '"\(.type) \(.task_id) \(.units | length) \(.waiting_on_you | length)"' "$S")"
   check "marked: its open question is answered via reality" "reality" "$(sql "SELECT answered_via FROM questions WHERE id = 'q2'")"
   unset DS_STATE_ROOT
   check "unmarked: resolve-question --answer exits 0" "0" "$("$SS" "$U" resolve-question q1 --answer x >/dev/null 2>&1; echo $?)"

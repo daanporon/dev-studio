@@ -20,7 +20,7 @@ import { onContract } from "./backend.ts";
 import { finishOf } from "./finish-read.ts";
 import type { Row, Store } from "../core/store.ts";
 
-export const LOCK_KINDS = ["member", "member.close", "role", "request-restart", "request-switch",
+export const LOCK_KINDS = ["member", "member.close", "role",
   "pause-control", "cancel.stop", "rebind", "unbind", "duplicate"].map((k) => `action:${k}`);
 export const LOCK_OPS = ["worker-start", "worker-resume", "role-start", "terminal-create", "terminal-close",
   "terminal-close-worktree", "pause-close", "pause-release", "dispatch-abandon", "worker-stop", "worker-release",

@@ -12,7 +12,6 @@ import { DIRS, load, type Observer, type TickCtx } from "../../bin/loop/core/plu
 import { Loop } from "../../bin/loop/core/tick.ts";
 import { listNotes, noteLine } from "../../bin/loop/feedback/notes.ts";
 import { repoOf } from "../../bin/loop/settings/projects.ts";
-import * as timers from "../../bin/loop/core/timers.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { fakeGithub, fromFixture, loadPrs, type FakeGithub } from "../../bin/loop/fakes/github.ts";
 import { buildQuery, carrySince, expectedChecks, failedChecks, FULL_PER_POST, githubObserver, prHealth, problemKey, MAX_INTERVAL_S, MERGE_BACKFILL_S, poll, type Gh, storedDoc } from "../../bin/loop/observers/github.ts";
@@ -48,8 +47,9 @@ function imported(): Store {
 }
 function fake(): FakeGithub { return fakeGithub(loadPrs(join(ROOT, "tests", "fixtures", "loop", "prs.json"))); }
 function observer(gh: Gh, budgetMs = 1000): Observer { return githubObserver({ gh, resolve: () => APP, budgetMs }); }
-const ctx = (s: Store, at: number, fired: string[] = []): TickCtx =>
-  ({ store: s, project: "", tick: 1, now: at, fired: fired.map((key) => ({ key, due_at: at, payload: null })), poked: new Set() });
+const ctx = (s: Store, at: number): TickCtx => ({ store: s, project: "", tick: 1, now: at, poked: new Set() });
+// Makes the next read due at `at`, ahead of its schedule.
+const due = (s: Store, at: number) => s.db.run("UPDATE observed_github SET next_at = ? WHERE repo = ''", [at]);
 const pr = (s: Store, ref: string, project = "fx") => s.get("observed_prs", { project, ref }) as Row;
 const sched = (s: Store) => s.get("observed_github", { repo: "" }) as Row;
 const reasons = (r: Row) => JSON.parse(String(r.reasons));
@@ -161,11 +161,13 @@ describe("expected checks", () => {
     await observer(gh.run).run(ctx(s, T));
     expect(pr(s, "acme/lib#7")).toMatchObject({ verdict: "ready", merge_blocked: 0 });
     s.upsert("config", { project: "other", file: "limits.conf", key: "expected_checks" }, { value: "tests", observed_at: T });
-    await observer(gh.run).run(ctx(s, T + 400, ["prs:refresh"]));
+    due(s, T + 400);
+    await observer(gh.run).run(ctx(s, T + 400));
     expect(pr(s, "acme/lib#7")).toMatchObject({ verdict: "ready" });
     s.upsert("config", { project: "", file: "limits.conf", key: "expected_checks" }, { value: "-", observed_at: T });
     s.upsert("config", { project: "fx", file: "limits.conf", key: "expected_checks" }, { value: "tests", observed_at: T });
-    await observer(gh.run).run(ctx(s, T + 800, ["prs:refresh"]));
+    due(s, T + 800);
+    await observer(gh.run).run(ctx(s, T + 800));
     expect(pr(s, "acme/lib#7")).toMatchObject({ verdict: "waiting", ci: "pending", merge_blocked: 0 });
     expect(reasons(pr(s, "acme/lib#7"))).toBe("required:tests");
     expect(expectedChecks(s, "fx")).toEqual(["tests"]);
@@ -251,16 +253,16 @@ describe("the github observer", () => {
     expect(sched(s)).toMatchObject({ next_at: T + 30, interval_s: 30, posts: 1, cost: 1, remaining: 4999 });
   });
 
-  test("asks again every 30 s, or at once when prs:refresh fires; a merge is not asked again", async () => {
+  test("asks again every 30 s; a merge is not asked again", async () => {
     const s = imported(), gh = fake(), o = observer(gh.run);
     await o.run(ctx(s, T));
     await o.run(ctx(s, T + 5));
     expect(gh.calls).toHaveLength(1);
-    await o.run(ctx(s, T + 10, ["prs:refresh"]));
+    await o.run(ctx(s, T + 30));
     expect(gh.calls).toHaveLength(2);
-    await o.run(ctx(s, T + 39));
+    await o.run(ctx(s, T + 59));
     expect(gh.calls).toHaveLength(2);
-    await o.run(ctx(s, T + 40));
+    await o.run(ctx(s, T + 60));
     expect(gh.calls).toHaveLength(3);
     expect(gh.calls[2]).not.toContain("pr92:");
     expect(gh.calls[2]).toContain("pr93:");
@@ -343,7 +345,7 @@ describe("the github observer", () => {
     expect(sched(s)).toMatchObject({ interval_s: 144, next_at: T + 144, cost: 100, remaining: 4000, rate_limit: 5000, reset_at: T + 3000 });
     await o.run(ctx(s, T + 143));
     expect(gh.calls).toHaveLength(1);
-    await o.run(ctx(s, T + 60, ["prs:refresh"]));   // a refresh reads at once while there is budget
+    await o.run(ctx(s, T + 144));
     expect(gh.calls).toHaveLength(2);
     // The budget is the one gh user's: the smallest share any project sets wins, the env var over all.
     s.upsert("config", { project: "fx", file: "limits.conf", key: "github_budget_share" }, { value: "0.25", observed_at: T });
@@ -357,12 +359,11 @@ describe("the github observer", () => {
     expect(sched(s)).toMatchObject({ interval_s: 30, next_at: T + 730 });
   });
 
-  test("U286: with fewer than two reads' cost left the next read waits for the reset; a refresh does not read", async () => {
+  test("U286: with fewer than two reads' cost left the next read waits for the reset", async () => {
     const s = imported(), gh = fake(), o = observer(gh.run);
     gh.budget = { limit: 5000, cost: 100, remaining: 150, resetAt: iso(T + 1000) };
     await o.run(ctx(s, T));
     expect(sched(s)).toMatchObject({ next_at: T + 1030, remaining: 150, reset_at: T + 1000 });
-    await o.run(ctx(s, T + 10, ["prs:refresh"]));
     await o.run(ctx(s, T + 1029));
     expect(gh.calls).toHaveLength(1);
     gh.budget = { limit: 5000, cost: 100, remaining: 4900, resetAt: iso(T + 4600) };
@@ -378,7 +379,6 @@ describe("the github observer", () => {
     gh.rateLimit = 1;
     await o.run(ctx(s, T + 30));
     expect(sched(s)).toMatchObject({ remaining: 0, reset_at: T + 900, next_at: T + 930, error: expect.stringContaining("rate limit") });
-    await o.run(ctx(s, T + 60, ["prs:refresh"]));
     await o.run(ctx(s, T + 929));
     expect(gh.calls).toHaveLength(2);
     await o.run(ctx(s, T + 930));
@@ -476,7 +476,8 @@ describe("the github observer", () => {
         expect(alerts(s)).toEqual([]);
         expect(pr(s, REF)).toEqual(before);
       }
-      await o.run(ctx(s, F + 600, ["prs:refresh"]));
+      due(s, F + 600);
+      await o.run(ctx(s, F + 600));
       expect(alerts(s)).toHaveLength(1);
       const first = alerts(s)[0];
       expect(first).toMatchObject({ title: "PR read failing" });
@@ -502,7 +503,8 @@ describe("the github observer", () => {
       expect(episode(s)).toMatchObject({ started_at: G, ended_at: null, state: "failing" });
       await o.run(ctx(s, G + 599));
       expect(alerts(s)).toEqual([]);
-      await o.run(ctx(s, G + 600, ["prs:refresh"]));
+      due(s, G + 600);
+      await o.run(ctx(s, G + 600));
       expect(alerts(s)).toHaveLength(1);
       expect(alerts(s)[0].id).not.toBe(first.id);
       expect(pr(s, REF)).toEqual(after);
@@ -698,7 +700,8 @@ describe("the github observer", () => {
           expect(String(episode(s).result)).toContain(why);
           await o.run(ctx(s, F + 599));
           expect(alerts(s)).toEqual([]);
-          await o.run(ctx(s, F + 600, ["prs:refresh"]));
+          due(s, F + 600);
+          await o.run(ctx(s, F + 600));
           expect(alerts(s)).toHaveLength(1);
           expect(pr(s, REF)).toEqual(before);
 
@@ -826,7 +829,7 @@ describe("the github observer", () => {
     const o = observer(async (q) => { await gate; return gh.run(q); }, 10);
     await o.run(ctx(s, T));
     expect(pr(s, "acme/app#101")).toBeNull();
-    await o.run(ctx(s, T + 60, ["prs:refresh"]));
+    await o.run(ctx(s, T + 60));
     release();
     await Bun.sleep(5);
     expect(gh.calls).toHaveLength(1);
@@ -868,7 +871,7 @@ describe("repos", () => {
   });
 });
 
-test("runs as a discovered plugin in the loop's tick; a prs:refresh timer forces a poll on the tick it fires", async () => {
+test("runs as a discovered plugin in the loop's tick", async () => {
   const s = imported(), gh = fake();
   expect((await load<Observer>(DIRS.observers)).map((o) => o.name)).toContain("github");
   const l = new Loop(s, { observers: [observer(gh.run)], reconcilers: [] }, { act: () => {} }, { projects: () => ["fx"] });
@@ -876,11 +879,8 @@ test("runs as a discovered plugin in the loop's tick; a prs:refresh timer forces
   await l.tick(T);
   expect(since(s, 0, { kinds: ["plugin_error"] })).toHaveLength(0);
   expect(pr(s, "acme/app#93").verdict).toBe("blocked");
-  timers.set(s, "prs:refresh", T + 10);
   await l.tick(T + 5);
   expect(gh.calls).toHaveLength(1);
-  await l.tick(T + 10);
-  expect(gh.calls).toHaveLength(2);
 });
 
 // U275: every thread selection (open page, full PR, later thread pages) names the thread's place and

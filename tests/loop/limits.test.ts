@@ -22,7 +22,7 @@ import { wake } from "../../bin/loop/pause/wake.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { dialog, LIMIT_RE, limitReset, scan, type Gate } from "../../bin/loop/capacity/fingerprints.ts";
 import memberFulfiller from "../../bin/loop/fulfil/member.ts";
-import pending, { retireCapacityFacts } from "../../bin/loop/fulfil/pending.ts";
+import pending from "../../bin/loop/fulfil/pending.ts";
 import request from "../../bin/loop/fulfil/request.ts";
 import { accountBlock, pick as pickAccount } from "../../bin/loop/capacity/pick.ts";
 import alertsReconciler, { dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
@@ -211,7 +211,7 @@ type Picker = { calls: PickArgs[]; next: Pick | ((a: PickArgs) => Pick) };
 function picker(next: Pick | ((a: PickArgs) => Pick) = null): Picker { return { calls: [], next }; }
 const OTHER: Pick = { agent: "claude", model: "sonnet", effort: "-", account: "acct-b", fallback: false };
 const SAME: Pick = { agent: "claude", model: "sonnet", effort: "-", account: ACCT, fallback: false };
-function ctx(s: Store, at = T, poked = new Set<string>()): TickCtx { return { store: s, project: "fx", tick: 1, now: at, fired: [], poked }; }
+function ctx(s: Store, at = T, poked = new Set<string>()): TickCtx { return { store: s, project: "fx", tick: 1, now: at, poked }; }
 async function limitsOnly(s: Store, p: Picker, at = T): Promise<Action[]> {
   const r = makeLimits({ pick: (a) => { p.calls.push(a); return typeof p.next === "function" ? p.next(a) : p.next; } });
   return (await r.run(ctx(s, at))) ?? [];
@@ -223,7 +223,7 @@ const listed = (s: Store) => { const f = join(s.root, "fx", "loop", "limited.jso
 const kinds = (a: Action[]) => a.map((x) => x.kind);
 // U154: the move is the decider's, not the reconciler's. These helpers run it directly: `stops`
 // are its stop acts (payload.stop), `tells` its limit-recovery pokes.
-const decided = (s: Store, at = T) => decide({ store: s, project: "fx", tick: 1, now: at, fired: [], poked: new Set<string>() });
+const decided = (s: Store, at = T) => decide({ store: s, project: "fx", tick: 1, now: at, poked: new Set<string>() });
 const stops = (a: Action[]) => a.filter((x) => x.kind === "member" && (x.payload as Row)?.stop);
 const tells = (a: Action[]) => a.filter((x) => x.kind === "poke");
 // A live agent on the member (presence running) and a standing acted wish (a start happened, so
@@ -812,16 +812,6 @@ describe("sweep parity", () => {
     } finally { delete process.env.DS_SWEEP_LIMIT_PCT; }
   });
 
-  test("host switch: obsolete capacity parks are retired", async () => {
-    const s = imported();
-    s.upsert("episodes", { project: "fx", subject: "demo.builder-u1-spike-loop-as-coordinator", kind: "park" }, { started_at: T - 60, ended_at: T + 7200, episode_key: "123456", state: "parked", source: "sweep", observed_at: T });
-    s.db.run("UPDATE units SET wait_until = ? WHERE slug = 'u1-spike-loop-as-coordinator'", [T + 7200]);
-    worker(s, BUILDER, "idle", { tail: screen("weekly-notice.txt") });
-    retireCapacityFacts(s);
-    await reconcile(s, picker({ wait: T + 9000 }));
-    expect(episode(s, "demo.builder-u1-spike-loop-as-coordinator", "park")).toBeNull();
-    expect((s.db.query("SELECT wait_until FROM units WHERE slug = 'u1-spike-loop-as-coordinator'").get() as Row).wait_until).toBeNull();
-  });
 });
 
 describe("usage below the limit", () => {

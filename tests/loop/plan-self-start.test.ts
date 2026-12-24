@@ -235,7 +235,7 @@ test("Stop it pauses a running Builder with its work kept and holds the open PRs
   expect(settled.code).not.toBe(0);
   expect(settled.err).toContain("is a plan that started by itself, not an AFK decision");
   expect(f.decisions()[0]!.settled_at).toBeNull();
-  expect(f.ss(["set-autonomy", "lfg"], "lead").code).toBe(0);
+  f.s.db.run("UPDATE squads SET autonomy = 'lfg', doc = json_set(doc, '$.autonomy', 'lfg') WHERE project = 'shop' AND topic = 'feat'");
   expect(JSON.parse(f.ss(["get"]).out).autonomy).toBe("lfg");
   expect((await f.prActions(T + 240)).filter((a) => a.startsWith("merge"))).toEqual([]);
   expect(heldUnits(f.s, "shop").map((h) => h.slug)).toEqual([U1, U2]);

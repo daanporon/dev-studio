@@ -1,9 +1,9 @@
 // replay.ts — the loop's side of a request a script wrote (U13b, KTD15, R35; U159: the wish
-// replay is gone). send-peer.sh, send-role.sh, finish-unit.sh and reassert-roles.sh check their
+// replay is gone). finish-unit.sh and reassert-roles.sh check their
 // arguments as before, write one request (`ds nudge`) whose payload is the script's replay, and
 // return (the old shell lib ds_loop_front):
 //   { kind, key, argv: [<script>, <args>…], cwd, from }
-// The fulfillers built here (fulfil/role.ts, message.ts, finish.ts) run the script again as a
+// The fulfillers built here (fulfil/role.ts, finish.ts) run the script again as a
 // child with DS_LOOP_CHILD=1, in cwd and as the terminal `from` that asked, so the script does
 // today's Orca mechanics as it did when it ran them. Which script runs is the loop's own choice
 // (SCRIPTS below, by the request's kind); argv[0] in the payload is never run. Member and squad
@@ -12,16 +12,12 @@
 // Exit 0 is done: the request's row is done, with the stdout tail as the result. Non-zero is
 // retried (the actuator's DS_LOOP_SEND_TRIES), the stderr tail in the request's result as
 // `retrying: …` and a `toast` event per failed try. Exit 2, and exit 3 without a WAIT, is the
-// script refusing what it was given (the state moved since the ask, no sender, a peer not
-// live) and is not retried; exit 3 "WAIT <epoch>" leaves the unfinished work idle for the next
-// tick's pipeline check. notify-squads is not re-runnable (a second run sends again), so its
-// first failure is final. A run a loop restart cut short is given up rather than run again (it
-// may have run). Given up: the request fails and one Studio alert (a message that ends failed
-// is told back to its sender instead, fulfil/message.ts).
+// script refusing what it was given (the state moved since the ask)
+// and is not retried; exit 3 "WAIT <epoch>" leaves the unfinished work idle for the next
+// tick's pipeline check. Given up: the request fails and one Studio alert.
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { alert, failRequest, finishRequest, requestActions, type Exec, type Fulfiller, type Result } from "../core/actuator.ts";
-import { gone } from "./coordinator.ts";
 import { spawn } from "../io/orca.ts";
 import { identityEnv } from "../core/whoami.ts";
 import type { Action } from "../core/plugins.ts";
@@ -49,13 +45,7 @@ const REPLAY = "COALESCE(CASE WHEN json_valid(want_payload) THEN json_type(want_
 const WISH_OPEN = "COALESCE(want_result, '') NOT LIKE 'done%' AND COALESCE(want_result, '') NOT LIKE 'failed%' AND COALESCE(want_result, '') NOT LIKE 'dropped%'";
 
 const tail = (s: string, n = 400) => { const t = s.trim(); return t.length > n ? `…${t.slice(-n)}` : t; };
-const ONCE = new Set(["notify-squads"]);
-const NOT_AFTER_RESTART = new Set([...ONCE]);
-
 const OWN: Record<string, string> = {
-  "send-peer": "bin/role/send-peer.sh",
-  "send-role": "bin/role/send-role.sh",
-  "notify-squads": "bin/commands/notify-squads.sh",
   "finish-unit": "bin/role/finish-unit.sh",
   "reassert-roles": "bin/hooks/reassert-roles.sh",
 };
@@ -76,92 +66,17 @@ const script = (kind: string) => basename(replayScript(kind) ?? kind);
 // bunfig.toml or .env from the payload's cwd; bin/ds's own flags alone stop only the first.
 const NO_CWD_CONFIG = "--config=/dev/null --no-env-file";
 
-function rerun(store: Store, path: string, r: Replay, from = r.from, env: Record<string, string | undefined> = {}) {
-  return spawn([path, ...r.argv.slice(1)], { DS_STATE_ROOT: store.root, ORCA_TERMINAL_HANDLE: from, ...identityEnv(r), ...env, BUN_OPTIONS: NO_CWD_CONFIG }, 600_000, r.cwd && existsSync(r.cwd) ? r.cwd : undefined);
-}
-
-// Request replays run as the terminal that asked (ORCA_TERMINAL_HANDLE says who sent it).
-
-// A send-peer goes out --from its asker's squad sender pane (U64). A standing Lead or Thinker never
-// calls worker_done, so its own dispatch stays active, and Orca pins an active dispatch's --run to its
-// own Run (dispatch_run_mismatch): from its own terminal it can't reach a peer's Run. The script still
-// runs as the asker (ORCA_TERMINAL_HANDLE says who sent it); only --from (DS_ORCA_FROM) moves. An
-// asker in no squad, or a squad with no sender yet, sends as itself, as before.
-async function peerFrom(x: Exec, a: Action, r: Replay): Promise<Record<string, string>> {
-  if (a.kind !== "send-peer" || !r.from) return {};
-  const m = x.store.db.query(`SELECT m.project, m.squad FROM observed_terminals t JOIN members m ON m.project = t.project AND m.wt = t.wt
-    WHERE t.handle = ? AND COALESCE(m.status, '') != 'gone' ORDER BY m.id DESC`).get(r.from) as Row | null;
-  if (!m) return {};
-  try { return { DS_ORCA_FROM: await x.act.senderOf(x.store, String(m.project), String(m.squad), x.now) }; } catch { return {}; }
-}
-
-// The positional words of a send-peer/send-role/notify-squads replay (squad, role, subject, body), as
-// the scripts parse them: --project and --from take a value, --ruling none.
-export function wordsOf(r: Replay): string[] {
-  const out: string[] = [], a = r.argv.slice(1);
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] === "--project" || a[i] === "--from") i++;
-    else if (a[i] === "--ruling") continue;
-    else if (a[i] === "--") { out.push(...a.slice(i + 1)); break; } else out.push(a[i]);
-  }
-  return out;
-}
-
-// The project a request belongs to: its own, else the sender's (U75): its cwd's worktree name, its
-// terminal, or the project of the squad's topic.
-export function projectOf(x: { store: Exec["store"] }, a: Action): string {
-  if (a.project) return a.project;
-  const { store } = x, r = replayOf(a.payload);
-  const labels = (store.db.query("SELECT label FROM projects").all() as Row[]).map((p) => String(p.label)).sort((p, q) => q.length - p.length);
-  const wt = r?.cwd ? basename(r.cwd) : "";
-  const named = labels.find((l) => wt.startsWith(`${process.env.DS_PREFIX ?? "ds-"}${l}-`));
-  if (named) return named;
-  const t = r?.from ? store.db.query("SELECT project FROM observed_terminals WHERE handle = ? ORDER BY (gone_at IS NULL) DESC, observed_at DESC").get(r.from) as Row | null : null;
-  if (t?.project) return String(t.project);
-  return String((store.db.query("SELECT project FROM squads WHERE topic = ? ORDER BY id DESC").get(a.squad ?? "") as Row | null)?.project ?? "");
-}
-
-// A send-peer Orca refused because its sender has an active dispatch (the pin to its own Run) is sent
-// once more from the target squad's pane, the ds-loop pane that holds that Run (U75). The asker stays
-// the terminal that sent it (ORCA_TERMINAL_HANDLE), so the from line still names it. null: the target
-// squad has no bound pane.
-const CROSS_RUN = /cross-run delivery needs|dispatch_run_mismatch/;
-function targetPane(x: Exec, a: Action, r: Replay): string | null {
-  const squad = wordsOf(r)[0], project = projectOf(x, a);
-  if (!squad || !project) return null;
-  const c = x.store.get("coordinators", { project, squad });
-  return c?.handle && c.run_id && !gone(x.store, project, String(c.handle)) ? String(c.handle) : null;
-}
-
-// A run of a NOT_AFTER_RESTART replay marks its episode before the child starts. The actuator's boot
-// puts an action that was running back to pending, so a marked one found again was cut short by a loop
-// restart and may have run: it is given up, not run a second time. Settling a wait or a retry writes
-// the action anew, unmarked, so only a run that never settled counts.
-function started(x: Exec, a: Action, mark = true): boolean {
-  const q = [a.project, a.subject, `action:${a.kind}`, a.episode];
-  const where = "project = ? AND subject = ? AND kind = ? AND episode_key = ?";
-  const row = x.store.db.query(`SELECT action FROM episodes WHERE ${where}`).get(...q) as Row | null;
-  const cur = row?.action ? JSON.parse(String(row.action)) : { action: a, tries: 0 };
-  if (cur.started) return true;
-  if (mark) x.store.db.run(`UPDATE episodes SET action = ? WHERE ${where}`, [JSON.stringify({ ...cur, started: true }), ...q]);
-  return false;
+function rerun(store: Store, path: string, r: Replay, env: Record<string, string | undefined>) {
+  return spawn([path, ...r.argv.slice(1)], { DS_STATE_ROOT: store.root, ORCA_TERMINAL_HANDLE: r.from, ...identityEnv(r), ...env, BUN_OPTIONS: NO_CWD_CONFIG }, 600_000, r.cwd && existsSync(r.cwd) ? r.cwd : undefined);
 }
 
 async function background(x: Exec, a: Action, path: string, r: Replay, ok: (out: string) => void, fail: (why: string) => void): Promise<Result> {
   const block = actionBlock(x.store, a);
   if (block) return block === "paused" ? { wait: block } : { dropped: block };
-  const once = NOT_AFTER_RESTART.has(a.kind);
-  if (once && started(x, a, false)) return { failed: `${script(a.kind)} was running when the loop restarted and may have run: check, then ask again` };
-  if (once) started(x, a);
   return {
     background: (async (): Promise<Result> => {
-      const peer = await peerFrom(x, a, r);
-      if (actionBlock(x.store, a)) return { wait: "activity changed before replay" };
-      let o = await rerun(x.store, path, r, r.from, { ...x.act.childActivity(x.store, a), ...peer });
-      if (o.code !== 0 && a.kind === "send-peer" && CROSS_RUN.test(o.err + o.out)) {
-        const pane = targetPane(x, a, r);
-        if (pane && !actionBlock(x.store, a)) o = await rerun(x.store, path, r, r.from, { ...x.act.childActivity(x.store, a), DS_ORCA_FROM: pane });
-      }
+      // The replay runs as the terminal that asked (ORCA_TERMINAL_HANDLE says who sent it).
+      const o = await rerun(x.store, path, r, x.act.childActivity(x.store, a));
       if (o.code === 0) {
         // The script ran: a bookkeeping error after it is not a reason to run it again.
         try { ok(tail(o.out)); } catch (e) { x.store.event("plugin_error", { project: a.project || null, payload: { kind: a.kind, error: (e as Error)?.message ?? String(e) } }); }
@@ -172,9 +87,7 @@ async function background(x: Exec, a: Action, path: string, r: Replay, ok: (out:
       if (until || (o.code === 3 && SLOT_WAIT.test(o.out))) return { idle: true };
       const why = `${script(a.kind)} exit ${o.code}: ${tail(o.err || o.out)}`;
       fail(why);
-      // The cross-run pin is no transient failure (and the pane retry above has already been tried).
-      const pinned = a.kind === "send-peer" && CROSS_RUN.test(o.err + o.out);
-      return o.code === 2 || o.code === 3 || pinned || ONCE.has(a.kind) ? { failed: why } : { retry: why };
+      return o.code === 2 || o.code === 3 ? { failed: why } : { retry: why };
     })(),
   };
 }
@@ -246,7 +159,7 @@ function alreadyFinished(x: Exec, a: Action, r: Replay): boolean {
   return pr?.state === "MERGED";
 }
 
-// The fulfiller of request kinds whose payload is a replay (finish, send, notify, reassert).
+// The fulfiller of request kinds whose payload is a replay (finish, reassert).
 export function requests(name: string, kinds: string[]): Fulfiller & { scope: "host" } {
   return {
     name,
@@ -270,7 +183,7 @@ export function requests(name: string, kinds: string[]): Fulfiller & { scope: "h
     },
     async giveUp(a, x, why) {
       failRequest(a, x, why);
-      // send-peer/send-role without --project: the squad's own project hears it.
+      // A request without a project: the squad's own project hears it.
       const project = a.project || String((x.store.db.query("SELECT project FROM squads WHERE topic = ? ORDER BY id DESC").get(a.squad ?? "") as Row | null)?.project ?? "");
       await alert(x.store, project, a.subject, a.episode, `The loop could not run ${a.kind}: ${why}`, { title: "Lifecycle failed", fields: { kind: "lifecycle_failed" } });
     },

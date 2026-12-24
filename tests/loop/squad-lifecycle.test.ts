@@ -265,6 +265,7 @@ describe("squad suspend and resume (U158)", () => {
     expect(lead?.prompt).not.toContain("revalidate after resume");
 
     // The Thinker finds the plan still valid and releases one hold: that unit is ready again.
+    s.db.run("UPDATE units SET wait_until = NULL WHERE project = 'fx' AND slug = 'u8-waits'");   // the fixture's far-future wait is not under test
     writeFileSync(join(s.root, ".loop-migrated"), "");
     const off = Bun.spawnSync([join(ROOT, "bin", "role", "squad-state.sh"), join(s.root, "fx", "squads", "demo.json"), "set-unit-hold", "u8-waits", "off"], { env: { ...process.env, DS_STATE_ROOT: s.root } });
     expect(off.exitCode).toBe(0);

@@ -28,7 +28,7 @@ function rig(value?: string) {
     const p = Bun.spawnSync([SS, ...args], { stdout: "pipe", stderr: "pipe", env });
     return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() };
   };
-  ss(file, "set-task", "t");
+  ss(file, "set-framing", "t");
   const units = (f = file): any[] => JSON.parse(readFileSync(f, "utf8")).units;
   return { root, file, plan, ss, units, write: (...lines: string[]) => writeFileSync(plan, lines.join("\n") + "\n") };
 }

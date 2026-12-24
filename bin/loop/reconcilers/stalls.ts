@@ -2,8 +2,7 @@
 //   - a pause still `pausing` PAUSE_STUCK_S (30 min) after it was asked, for the members the pause flow works on
 //     (fulfil/pause.ts skips the same rows). Kind `pause_stuck`; the card says the reason on the row.
 //   - a new agent (no worktree, never started) that has waited ACCOUNT_WAIT_S (2 h) for an account, by its `picks`
-//     row. Kind `account_wait`. The wait's start is an episode of its own (kind KIND), because pending.ts deletes the
-//     `park` and `acctwait` ones each tick. A tick that did not get as far as asking for an account (`queued: …`, a
+//     row. Kind `account_wait`. The wait's start is an episode of its own (kind KIND). A tick that did not get as far as asking for an account (`queued: …`, a
 //     start retry, a slot wait) neither ends the wait nor raises the card; GAP_S (10 min) of them ends it.
 // Neither blocks anyone. alerts.ts (alertGone) clears each once openPauses or waitOpen no longer lists it.
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";

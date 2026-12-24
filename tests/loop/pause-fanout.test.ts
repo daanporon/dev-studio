@@ -32,17 +32,14 @@ const fan = (kind: string, ...words: string[]): Action => ({ project: "p", subje
 const studio = (action: string, topic = "one"): Action => ({ project: "p", squad: topic, subject: action, kind: "studio", episode: "1", payload: { action, topic } });
 const builder = { scope: "member", project: "p", squad: "one", role: "builder", suffix: "task" } as const;
 
-test("one paused role does not hold back a project-wide notice or reassertion; a pause on the scope still does", () => {
+test("one paused role does not hold back a project-wide reassertion; a pause on the scope still does", () => {
   const { s } = fixture();
   s.pause(builder);
-  expect(actionBlock(s, fan("notify-squads", "p"))).toBeNull();
   expect(actionBlock(s, fan("reassert-roles", "p"))).toBeNull();
   expect(actionBlock(s, fan("reassert-roles", "p", "one"))).toBeNull();
   s.pause({ scope: "squad", project: "p", squad: "one" });
   expect(actionBlock(s, fan("reassert-roles", "p", "one"))).toBe("paused");
-  expect(actionBlock(s, fan("notify-squads", "p"))).toBeNull();
   s.pause({ scope: "project", project: "p" });
-  expect(actionBlock(s, fan("notify-squads", "p"))).toBe("paused");
   expect(actionBlock(s, fan("reassert-roles", "p"))).toBe("paused");
 });
 

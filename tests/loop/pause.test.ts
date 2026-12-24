@@ -42,7 +42,7 @@ function fixture() {
     }
   }
   s.upsert("members", { project: "p", squad: "studio", role: "studio", suffix: "" }, { wt: "wt-studio", status: "running", observed_at: T, updated_at: T });
-  const ctx = (at = T): TickCtx => ({ store: s, project: "p", tick: 1, now: at, fired: [], poked: new Set() });
+  const ctx = (at = T): TickCtx => ({ store: s, project: "p", tick: 1, now: at, poked: new Set() });
   return { s, root, ctx };
 }
 const role = { project: "p", squad: "one", role: "builder", suffix: "task" };
@@ -179,7 +179,7 @@ describe("pause fences across loop turns", () => {
     // U159: the `role` wish-replay kind is gone (member wishes are plain wishes now); the role
     // fulfiller's surviving kind, reassert-roles, is a project-scope fan-out, fenced by a pause on
     // its own scope, not by a member pause — so it is not in this member-pause list.
-    for (const kind of ["member", "member.close", "poke", "keys", "rebind", "unbind", "request-restart", "worktree.remove", "duplicate", "stray", "finish-unit"]) {
+    for (const kind of ["member", "member.close", "poke", "keys", "rebind", "unbind", "worktree.remove", "duplicate", "stray", "finish-unit"]) {
       const a: Action = { project: "p", squad: "one", member: "wt-one-builder", subject: kind, kind, episode: "before-pause",
         payload: { id: m.id, wt: "wt-one-builder", args: ["p", "one", "builder", "task"] } };
       expect(await act.act(a, ctx())).toMatchObject({ wait: "paused" });

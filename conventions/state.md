@@ -153,10 +153,9 @@ Carries only the gaps Orca leaves:
 - `members[].account` / `members[].fallback` — the account the member runs on (missing = its
   agent's default login) and whether it is on a fallback model (`add-member --account <id>
   --fallback`; stored because the picker decided it).
-- `units[].wait_until` — epoch seconds; `ready-units` skips the unit until it passes
-  (`set-unit-wait`). The loop no longer sets it: a Builder start with no account free stays
-  pending in the loop (`bin/loop/fulfil/pending.ts`, which clears any old value), and starting
-  the Builder clears it.
+- `units[].wait_until` — epoch seconds; `ready-units` skips the unit until it passes. Nothing
+  sets it any more (a Builder start with no account free stays pending in the loop); older
+  data may carry it, and starting the Builder clears it.
 - `units[].ext_deps` — what this unit waits on outside its squad: `"<squad>/<unit>"` for another squad's unit
   (same label), `"<owner>/<repo>#<n>"` for a GitHub PR or `"<service>:<ID>"` for a ticket (both below). `ready-units` holds the unit until each is `done` in the sibling squad
   state or its `archive/<squad>-*.json`; a missing squad or unit blocks fail-closed until
@@ -184,11 +183,11 @@ Carries only the gaps Orca leaves:
   followed, 10 hops), or into a PR that merged (`into_merged`, set by the loop). A
   cancelled dep with no `superseded_by` never counts — the dependent stays blocked until
   the Lead drops the dep or replans.
-- `leftovers[]` — worktrees kept because removing them would lose work (`add-leftover` /
-  `drop-leftover` / `leftovers`; upsert by `wt`). Each records path, branch, reason,
+- `leftovers[]` — worktrees kept because removing them would lose work (`drop-leftover` /
+  `leftovers`; keyed by `wt`; no command adds one any more). Each records path, branch, reason,
   `waits_on`, the unit, and the probe counts (`n_files`, `unpushed`, first 20 `files`).
   Nothing here is ever force-deleted by automation: the loop removes one only when clean
-  and pushed/merged, `rekey-member` follows its `wt`, and `add-member` clears the record
+  and pushed/merged, and `add-member` clears the record
   when a revived unit's Builder reuses the worktree.
 
 Does **not** carry activity, lineage, agent status, comments, or linked issues —
@@ -213,7 +212,7 @@ avoid.
 
 ## Helper
 
-`bin/role/squad-state.sh <file> <command>` exposes `get`, `set-task`, `set-status`,
+`bin/role/squad-state.sh <file> <command>` exposes `get`, `set-status`,
 `enqueue-question`, `resolve-question`, and `log-assumption`. Run
 `tests/squad-state.sh` to verify it round-trips every field.
 

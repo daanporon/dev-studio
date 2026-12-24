@@ -9,7 +9,6 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Store } from "./store.ts";
-import type { Timer } from "./timers.ts";
 import { SIDE_ONLY, SIDE_PLUGINS } from "./side-plugins.ts";
 
 export const DIRS = {
@@ -30,7 +29,6 @@ export type TickCtx = {
   project: string;        // "" for a host-scope plugin
   tick: number;           // health.tick_no of this tick
   now: number;            // epoch seconds the tick runs at
-  fired: Timer[];         // timers that came due this tick
   poked: Set<string>;     // members wake() sent to this tick (one poke per member per tick)
   facts?: TickFacts;      // what the Orca observer read this tick, for later steps to skip a read (U244)
 };

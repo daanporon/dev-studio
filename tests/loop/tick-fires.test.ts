@@ -181,10 +181,10 @@ describe("actions fire without the tick waiting", () => {
 
 // message-delivery-status-mismatch U3: the slots are shared, so a clean-up can never hold up messages.
 describe("background slots are shared by kind", () => {
-  const ALL = ["poke", "chat", "send-role", "send-peer", "member.close", "worktree.remove", "merge", "squad-start"];
+  const ALL = ["poke", "chat", "member.close", "worktree.remove", "merge", "squad-start"];
   const of = (project: string, kind: string, n: number | string): Action => ({ project, squad: "demo", member: `wt-${kind}-${n}`, subject: `${kind}:${n}`, kind, episode: "e1", payload: { wt: `wt-${kind}-${n}` } });
   const range = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
-  const ctx = (s: Store, now: number) => ({ store: s, project: "fx", tick: 1, now, fired: [], poked: new Set<string>() });
+  const ctx = (s: Store, now: number) => ({ store: s, project: "fx", tick: 1, now, poked: new Set<string>() });
 
   test("20 slow closes of an early project run at most 3 at once; a later project's chat and squad start run on the first tick", async () => {
     const actions = (p: string) => (p === "fa" ? range(20).map((n) => of(p, "member.close", n)) : [of(p, "chat", 1), of(p, "squad-start", 1)]);
@@ -200,7 +200,7 @@ describe("background slots are shared by kind", () => {
   });
 
   test("six message actions run at once when nothing else does", async () => {
-    const msgs = (p: string) => ["poke", "chat", "send-role", "send-peer", "poke", "chat"].map((k, i) => of(p, k, i));
+    const msgs = (p: string) => ["poke", "chat", "poke", "chat", "poke", "chat"].map((k, i) => of(p, k, i));
     const { started, act, loop } = rig(msgs, { kinds: ALL, ms: 60, bgSlots: 6 });
     await loop.tick(T);
     expect(started.length).toBe(6);

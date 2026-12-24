@@ -102,9 +102,9 @@ describe("a replayed request runs as its filer", () => {
     const s = imported();
     s.db.run("INSERT INTO observed_terminals (project, handle, observed_at) VALUES ('fx', 'term_asker', 100)");
     Object.assign(process.env, { DS_STATE_ROOT: s.root, DS_MEMBER: "fx/x/builder-u1", DS_GEN: "gen-42", DS_WT: "/wt/b1", ORCA_TERMINAL_HANDLE: "term_asker" });
-    const code = await dsLoopFront({ label: "fx", kind: "send-role", subject: "x", id: "", key: "send-role:fx:who", script: "bin/role/send-role.sh", argv: ["x", "lead", "s", "b"], wait: "" });
+    const code = await dsLoopFront({ label: "fx", kind: "finish-unit", subject: "x", id: "", key: "finish-unit:who", script: "bin/role/finish-unit.sh", argv: ["x", "lead", "s", "b"], wait: "" });
     expect(code).toBe(0);
-    const row = s.db.query("SELECT * FROM requests WHERE kind = 'send-role'").get() as Row;
+    const row = s.db.query("SELECT * FROM requests WHERE kind = 'finish-unit'").get() as Row;
     const p = JSON.parse(String(row.payload));
     expect(p).toMatchObject({ member: "fx/x/builder-u1", gen: "gen-42", wt: "/wt/b1", from: "term_asker" });
     // Replay it through the loop with the child in place of the real script (argv[0] only).

@@ -192,12 +192,12 @@ describe("stale script replays (U159)", () => {
   });
 });
 
-describe("message and finish requests", () => {
-  test("a send runs its replay once and the request is done with the output", async () => {
+describe("finish requests", () => {
+  test("a finish runs its replay once and the request is done with the output", async () => {
     const s = imported(), a = rig(s);
-    const { row } = s.request("send-role", replay(s, "send-role", "send-role:fx:k", "ok", "demo", "lead"), { key: "send-role:fx:k", project: "fx", squad: "demo" });
+    const { row } = s.request("finish-unit", replay(s, "finish-unit", "finish-unit:fx/demo/lead@k", "ok", "demo", "lead"), { key: "finish-unit:fx/demo/lead@k", project: "fx", squad: "demo" });
     await a.loop.tick(T);
-    expect(claim(s, `req:${row.id}`, "send-role")!.state).toBe("running");
+    expect(claim(s, `req:${row.id}`, "finish-unit")!.state).toBe("running");
     await a.act.drain();
     const r = s.db.query("SELECT * FROM requests WHERE id = ?").get(Number(row.id)) as Row;
     expect(r.done_at).toBe(T);
@@ -256,15 +256,12 @@ describe("message and finish requests", () => {
     });
   });
 
-  test("a send without --project alerts its squad's project when given up and its sender can't be told (U75: else it is poked)", async () => {
+  test("a finish without --project alerts its squad's project when given up", async () => {
     tries = process.env.DS_LOOP_SEND_TRIES;
     process.env.DS_LOOP_SEND_TRIES = "1";
     const s = imported(), a = rig(s);
-    s.db.run("INSERT INTO observed_terminals (project, handle, observed_at) VALUES ('fx', 'term_asker', 100)");
-    a.orca.fail("poke-terminal", { code: 1, out: "", err: "terminal send failed" });
-    s.request("send-peer", replay(s, "send-peer", "send-peer::k", "fail"), { key: "send-peer::k", squad: "demo" });
+    s.request("finish-unit", replay(s, "finish-unit", "finish-unit::k", "fail"), { key: "finish-unit::k", squad: "demo" });
     await a.tick(T);
-    const f = join(s.root, "fx", "alerts.json");
-    expect((JSON.parse(readFileSync(f, "utf8")).alerts as Row[]).filter((x) => x.title === "Message not delivered")).toHaveLength(1);
+    expect(alerts(s).map((x) => x.question)).toEqual(["The loop could not run finish-unit: child.sh exit 1: boom"]);
   });
 });

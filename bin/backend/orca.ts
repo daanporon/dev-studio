@@ -1150,7 +1150,7 @@ const INBOX: Record<string, Verb> = {
    *  WORKTREE, scoped to that Run (`--run <peer> --to @worktree:`); without --run, @worktree: misfiles to
    *  run:<own run>. Exit 3 = NOT delivered: the worktree has no live terminal in the run
    *  (terminal_not_found), the SENDER has an active dispatch (dispatch_run_mismatch pins --run to its own
-   *  run, so the loop replays send-peer from its squad's dispatch-less sender pane via DS_ORCA_FROM), or the
+   *  run; DS_ORCA_FROM names a dispatch-less sender pane instead), or the
    *  receipt shows a misfile (to_handle is run:* or empty, or run_id isn't the run). --to <handle> (U79):
    *  send to that terminal, not the worktree (`@worktree:` can resolve to a plain shell in it); the receipt
    *  must then name that handle, or `dispatch:<id>` of a dispatch assigned to it, else exit 3
@@ -1176,7 +1176,7 @@ const INBOX: Record<string, Verb> = {
         return 3;
       }
       if (said.includes("dispatch_run_mismatch")) {
-        ctx.err("orca adapter: send-run-worker NOT delivered — this terminal has an ACTIVE dispatch, which pins --run to its own run; cross-run delivery needs a sender with no dispatch (the loop sends send-peer from its squad's sender pane). Ask your Lead; it raises it to the Studio.\n");
+        ctx.err("orca adapter: send-run-worker NOT delivered — this terminal has an ACTIVE dispatch, which pins --run to its own run; cross-run delivery needs a sender with no dispatch (DS_ORCA_FROM names a sender pane with no dispatch). Ask your Lead; it raises it to the Studio.\n");
         return 3;
       }
       ctx.err(Buffer.concat([Buffer.from(`orca adapter: send-run-worker failed for worktree ${a[1]} in run ${a[0]}: `), head300(said), Buffer.from("\n")]));

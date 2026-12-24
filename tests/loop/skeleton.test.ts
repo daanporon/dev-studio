@@ -1,4 +1,4 @@
-// skeleton.test.ts — U3: the loop daemon's tick, plugins, timers, wake() and its health watchdog.
+// skeleton.test.ts — U3: the loop daemon's tick, plugins, wake() and its health watchdog.
 // Every test works on a copy of tests/fixtures/loop/state in a temp dir (a hermetic state root);
 // a loop process a test starts is stopped through its own pidfile, never by name.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
@@ -9,7 +9,6 @@ import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { load, type Action, type Actuator, type Observer, type Reconciler, type TickCtx } from "../../bin/loop/core/plugins.ts";
 import { Loop } from "../../bin/loop/core/tick.ts";
-import * as timers from "../../bin/loop/core/timers.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { pokeCap, wake } from "../../bin/loop/pause/wake.ts";
 
@@ -43,7 +42,7 @@ function recorder(): Actuator & { got: Action[] } {
 function loopOf(s: Store, plugins: { observers?: Observer[]; reconcilers?: Reconciler[] }, actuator: Actuator = recorder()) {
   return new Loop(s, { observers: plugins.observers ?? [], reconcilers: plugins.reconcilers ?? [] }, actuator, { projects: () => ["fx"] });
 }
-function ctx(s: Store, at = T, poked = new Set<string>()): TickCtx { return { store: s, project: "fx", tick: 1, now: at, fired: [], poked }; }
+function ctx(s: Store, at = T, poked = new Set<string>()): TickCtx { return { store: s, project: "fx", tick: 1, now: at, poked }; }
 function worker(s: Store, wt: string, state: string, limited: string | null = null) {
   s.upsert("observed_workers", { project: "fx", wt }, { state, limited, observed_at: T });
 }
@@ -183,21 +182,6 @@ describe("tick", () => {
     } finally {
       now.mockRestore();
     }
-  });
-});
-
-describe("timers", () => {
-  test("a timer due before boot fires on the first tick, once, as a `timer` event", async () => {
-    const s = imported(), seen: string[][] = [];
-    timers.set(s, "late", T - 100, { why: "x" });
-    timers.set(s, "later", T + 100);
-    const l = loopOf(s, { observers: [{ name: "o", run: (c) => { seen.push(c.fired.map((t) => t.key)); } }] });
-    l.boot(T);
-    expect((await l.tick(T)).fired).toEqual(["late"]);
-    expect((await l.tick(T + 5)).fired).toEqual([]);
-    expect(seen[0]).toEqual(["late"]);
-    expect(timers.all(s).map((t) => t.key)).toEqual(["later"]);
-    expect(events(s, "timer").map((e) => JSON.parse(String(e.payload)).key)).toEqual(["late"]);
   });
 });
 
@@ -374,7 +358,7 @@ describe("daemon", () => {
   }
   function health(root: string): Row | null { const s = open(root); try { return s.get("health", { id: 1 }); } finally { s.close(); } }
 
-  test("--ensure twice leaves one loop; a second loop.ts logs the line and exits 0; a killed loop comes back with its timers", async () => {
+  test("--ensure twice leaves one loop; a second loop.ts logs the line and exits 0; a killed loop comes back", async () => {
     const root = fixture();
     pidfiles.push(join(root, "loop.pid"));
     expect(sh(root, {}, "--ensure").code).toBe(0);
@@ -396,16 +380,16 @@ describe("daemon", () => {
     expect(await until(() => Number(health(root)?.tick_no ?? 0) >= 2, 15_000)).toBe(true);
     process.kill(pid, "SIGKILL");
     expect(await until(() => !alive(pid))).toBe(true);
-    timers.set(s, "after-restart", 1);
+    const ticked = Number(health(root)?.tick_no);
     expect(sh(root, {}, "--ensure").code).toBe(0);
     const next = pidOf(root);
     expect(next).not.toBe(pid);
-    expect(await until(() => events(s, "timer").some((e) => JSON.parse(String(e.payload)).key === "after-restart"))).toBe(true);
+    expect(await until(() => Number(health(root)?.tick_no ?? 0) !== ticked, 60_000)).toBe(true);
 
     expect(sh(root, {}, "--stop").code).toBe(0);
     expect(alive(next)).toBe(false);
     expect(sh(root, {}, "--status").code).toBe(3);
-  }, 30_000);
+  }, 90_000);
 
   test("a live loop that boots and hangs is restarted and logged, and raises no Studio alert", async () => {
     const root = fixture();

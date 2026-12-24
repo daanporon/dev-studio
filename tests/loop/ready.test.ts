@@ -203,9 +203,9 @@ describe("the loop dispatches a ready Builder (no poke)", () => {
     t.s.db.run("INSERT INTO units (project, squad, slug, status, deps, ext_deps, observed_at, updated_at) VALUES ('fx', 'demo', 'u11-also', 'planned', ?, ?, ?, ?)",
       [JSON.stringify([U2]), JSON.stringify([]), T, T]);
     await t.tick(T);
-    // u3, u6 and u9 are ready from the start; u8's obsolete capacity deadline is retired by the
-    // tick (retireCapacityFacts), so it is ready too: one wish each, no pokes.
-    for (const slug of [U3, "u6-takes-u5", "u8-waits", "u9-ext-archived"]) expect(t.wish(slug)?.want).toBe("running");
+    // u3, u6 and u9 are ready from the start: one wish each, no pokes.
+    for (const slug of [U3, "u6-takes-u5", "u9-ext-archived"]) expect(t.wish(slug)?.want).toBe("running");
+    expect(t.wish("u8-waits")).toBeNull();   // its wait_until is still ahead
     expect(t.wish("u11-also")).toBeNull();   // its dep is still dispatched
     expect(t.wish(U4)).toBeNull();
     expect(t.pokes()).toEqual([]);

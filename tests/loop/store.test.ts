@@ -151,9 +151,9 @@ describe("export", () => {
 
   test("a member the loop started (no squad-state call) is exported with its worktree and assignment; an unowned recorded worktree stays", () => {
     const root = fixture();
-    // A worktree recorded with add-worktree and owned by no member.
-    const added = Bun.spawnSync([join(ROOT, "bin", "role", "squad-state.sh"), join(root, SQUAD), "add-worktree", "wtRecorded::/x"], { stdout: "pipe", stderr: "pipe" });
-    expect(added.exitCode).toBe(0);
+    // An older squad doc records a worktree that no member owns.
+    const file = join(root, SQUAD), old = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...old, worktrees: [...old.worktrees, "wtRecorded::/x"] }));
     const s = store(root);
     importAll(s);
     const at = 1793000001;

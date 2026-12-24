@@ -327,7 +327,7 @@ describe("alert-clear", () => {
 });
 
 describe("obsolete queued early actions", () => {
-  for (const kind of ["request-switch", "alert"]) {
+  for (const kind of ["alert"]) {
     test(`a saved early ${kind} is dropped before replay writes a file or card`, async () => {
       const r = rig(), subject = kind === "alert" ? "studio.early" : "t1.builder-u1";
       const a: Action = { project: "fx", squad: null, subject, kind, episode: "early|wtb|claude/a|-#1",
@@ -339,64 +339,6 @@ describe("obsolete queued early actions", () => {
       expect(alerts(r.s)).toEqual([]);
     });
   }
-});
-
-describe("withdraw", () => {
-  const key = "t1.builder-u1", ep = "limit|wtb|claude/a|-#1";
-  const ask = (episode = ep): Action => ({ project: "fx", squad: "t1", member: "wtb", subject: key, kind: "request-switch", episode,
-    payload: { target: "t1", key, what: "builder-u1 of t1 (limited)", command: "restart-role.sh", quiet: true } });
-  const take = (episode = ep): Action => ({ project: "fx", squad: "t1", member: "wtb", subject: key, kind: "withdraw", episode, payload: { of: "request-switch", key, episode } });
-  const requests = (s: Store) => { const d = join(s.root, "fx", "requests", "t1"); return existsSync(d) ? readdirSync(d) : []; };
-
-  test("deletes the file its request-switch wrote", async () => {
-    const r = rig();
-    await r.send(ask());
-    expect(requests(r.s)).toHaveLength(1);
-    await r.send(take());
-    expect(requests(r.s)).toEqual([]);
-    expect(claim(r.s, key, "withdraw")!.state).toBe("done");
-  });
-
-  test("is done when the file is already gone", async () => {
-    const r = rig();
-    await r.send(ask());
-    rmSync(join(r.s.root, "fx", "requests", "t1"), { recursive: true });
-    await r.send(take());
-    expect(claim(r.s, key, "withdraw")!.state).toBe("done");
-    expect(events(r.s, "action_failed")).toEqual([]);
-  });
-
-  test("is done when no request was made", async () => {
-    const r = rig();
-    await r.send(take());
-    expect(doneResult(r.s, "withdraw")).toEqual(["no file"]);
-  });
-
-  test("leaves a later episode's request alone", async () => {
-    const r = rig();
-    await r.send(ask("limit|wtb|claude/a|-#2"));
-    await r.send(take());
-    expect(requests(r.s)).toHaveLength(1);
-  });
-
-  test("ends a request not written yet, so it never is", async () => {
-    const r = rig();
-    r.s.upsert("episodes", { project: "fx", subject: key, kind: "action:request-switch" }, { squad: "t1", episode_key: ep, state: "pending", next_at: T + 100, action: JSON.stringify({ action: ask(), tries: 1 }), count: 1, source: "loop", observed_at: T });
-    await r.send(take());
-    expect(claim(r.s, key, "request-switch")!.state).toBe("dropped");
-    await r.tick();
-    expect(requests(r.s)).toEqual([]);
-  });
-
-  test("deletes a request the sweep wrote, and forgets its marker so the next quiet point asks again", async () => {
-    const r = rig(), d = join(r.s.root, "fx", "requests", "t1"), f = join(d, `${key}-${T}.txt`);
-    mkdirSync(d, { recursive: true });
-    writeFileSync(f, "switch: restart\n");
-    r.s.upsert("episodes", { project: "fx", subject: key, kind: "switch" }, { squad: "t1", episode_key: "limit|wtb|claude/a|-", state: `request ${f}`, source: "sweep", observed_at: T });
-    await r.send(take());
-    expect(existsSync(f)).toBe(false);
-    expect(r.s.get("episodes", { project: "fx", subject: key, kind: "switch" })).toBeNull();
-  });
 });
 
 describe("a kind with no fulfiller", () => {

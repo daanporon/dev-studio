@@ -43,7 +43,7 @@
     },
     "worktrees": {
       "type": "array",
-      "description": "DERIVED from members[].wt (every worktree id this squad created). Kept so bin/commands/close-squad.sh and other readers that just need the ids don't have to walk members[]. Do not write directly on a squad that uses members[] — add-member/remove-member maintain it.",
+      "description": "DERIVED from members[].wt (every worktree id this squad created). Kept so bin/commands/close-squad.sh and other readers that just need the ids don't have to walk members[]. Do not write directly on a squad that uses members[] — add-member maintains it.",
       "items": { "type": "string" }
     },
     "repo": { "type": ["string", "null"], "description": "Repo selector the squad was spawned with (replication input for respawn)." },
@@ -89,7 +89,7 @@
           "lane_rule": { "type": "string", "description": "The shared lane rule id from `Lane: light (rule: <id>)`. Absent when the plan line names none." },
           "wait_on": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Waits recorded by wait-on / a plan's `— blocks:` line: dep (a same-squad slug, or an ext dep as ext_deps stores it, a red main included) -> why. The dep is also in deps/ext_deps; the loop pauses the Builder of a dispatched unit until each is done. register-plan keeps these deps; wait-off removes the entry. Absent = none." },
           "main_since": { "type": "object", "additionalProperties": { "type": "number" }, "description": "A `main:<owner>/<repo>` ref of ext_deps -> epoch seconds its wait began (stamped by squad-state.sh). Only a reading of main from after it ends the wait; the loop then removes the ref from ext_deps, wait_on and here. Absent = none." },
-          "wait_until": { "type": "number", "description": "Epoch seconds. Set (set-unit-wait) when no account/model is free for the unit's Builder; ready-units skips the unit until it passes; cleared when the Builder starts (set-unit-status dispatched)." },
+          "wait_until": { "type": "number", "description": "Epoch seconds, from older data (nothing sets it any more); ready-units skips the unit until it passes; cleared when the Builder starts (set-unit-status dispatched)." },
           "deps": { "type": "array", "items": { "type": "string" }, "description": "Same-squad unit slugs this unit waits on (the Thinker's DAG); ready-units holds it until each is `done`." },
           "ext_deps": { "type": "array", "items": { "type": "string", "pattern": "^([^/]+/[^/]+|[a-z][a-z0-9_-]*:[^/\\s:#,]+)$" }, "description": "What this unit waits on outside its squad: another squad's unit in the same label as `<squad>/<slug>`, a GitHub PR as `<owner>/<repo>#<n>` (a PR's URL is stored in this form), a ticket as `<service>:<ID>` (`linear:ABC-12`; a bare id or the ticket's URL is stored in this form), or a red main as `main:<owner>/<repo>` (`main` is stored in this form for the squad's repo). ready-units holds it until each unit is `done` in squads/<squad>.json or an archive/<squad>-*.json, each PR is merged (the loop's observed_prs) each ticket was read as completed (the loop's ticket-state episodes) and each main was read as green (its main-health episodes). A missing squad, unit, PR or ticket, a closed PR, a cancelled ticket and one the loop has not read yet all block (fail-closed); the Lead can run drop-ext-dep. Absent = none." },
           "tier": { "type": "string", "enum": ["standard", "hard"], "description": "The Thinker's Builder tier (add-unit --tier); absent reads as hard." },
@@ -107,7 +107,7 @@
         "required": ["wt", "path", "branch", "reason", "waits_on", "files", "n_files", "unpushed", "recorded_at"],
         "additionalProperties": false,
         "properties": {
-          "wt": { "type": "string", "description": "The worktree id (upsert key; rekey-member follows it, add-member clears it when the worktree is reused)." },
+          "wt": { "type": "string", "description": "The worktree id (key; add-member clears the record when the worktree is reused)." },
           "path": { "type": "string", "description": "The worktree's local path." },
           "branch": { "type": "string", "description": "The branch the worktree was on." },
           "reason": { "type": "string", "description": "Why it was kept (e.g. `uncommitted changes`, `unpushed commits`, `unknown (probe failed)`)." },
@@ -131,7 +131,7 @@
     },
     "assignments": {
       "type": "array",
-      "description": "DERIVED from members[] (each Builder with a `for`): which worker, on what unit, owned by which Thinker. Makes Builder->Thinker routing durable, which matters once a squad has more than one Thinker. Maintained by add-member/remove-member; don't write directly.",
+      "description": "DERIVED from members[] (each Builder with a `for`): which worker, on what unit, owned by which Thinker. Makes Builder->Thinker routing durable, which matters once a squad has more than one Thinker. Maintained by add-member; don't write directly.",
       "items": {
         "type": "object",
         "required": ["builder", "unit", "thinker"],

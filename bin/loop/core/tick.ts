@@ -1,18 +1,17 @@
-// tick.ts — one turn of the loop (Bun). A tick, in the order of the removed sweep's steps:
-//   1. fire the timers that came due (timers.ts), into ctx.fired
-//   2. observers whose `every` ran out, per project (or once, host scope): facts into rows
-//   3. reconcilers, then fulfillers, per project: rows into actions
-//   4. the actuator's seats (each Run held by the loop's own pane), then each action whose episode
+// tick.ts — one turn of the loop (Bun). A tick:
+//   1. observers whose `every` ran out, per project (or once, host scope): facts into rows
+//   2. reconcilers, then fulfillers, per project: rows into actions
+//   3. the actuator's seats (each Run held by the loop's own pane), then each action whose episode
 //      is new: one `action` event, then the actuator
-//   5. every squad whose squad/members/units rows changed: its JSON snapshot (R4)
-//   6. health: tick_at, tick_no, tick_ms; on a tick over its interval, a `tick_slow` event at most
+//   4. every squad whose squad/members/units rows changed: its JSON snapshot (R4)
+//   5. health: tick_at, tick_no, tick_ms; on a tick over its interval, a `tick_slow` event at most
 //      every DS_LOOP_SLOW_EVERY_S (600 s): the slow ticks since the last one, their average and
 //      longest, and the step that cost the most (U57) and the top 5 steps, with the actuator's time per action kind (U239)
 // A plugin that throws is logged as a `plugin_error` event and the tick goes on; so is a squad
 // whose export fails, which is tried again next tick; a step that fails for 10 minutes gets a card (step-alarm.ts). Health is written even when a step throws,
 // and completed steps refresh progress_at so a long batch does not look stalled to the watchdog.
 // A side host's loop (opts.role `side`) ticks the projects in its own `projects` rows, and leaves out what
-// is main's alone: retiring capacity facts and the squad JSON snapshots (5) (side-loop-host U3).
+// is main's alone: the squad JSON snapshots (4) (side-loop-host U3).
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportJson, render, squadDoc } from "../db/export-json.ts";
@@ -20,9 +19,8 @@ import type { Action, Actuator, Plugins, Role, Scope, TickCtx, TickFacts } from 
 import { sideProjects } from "./side-plugins.ts";
 import { loopProjects } from "../settings/projects.ts";
 import { now, type Row, type Store } from "./store.ts";
-import { isReplay, retireCapacityFacts } from "../fulfil/pending.ts";
+import { isReplay } from "../fulfil/pending.ts";
 import { StepAlarm } from "./step-alarm.ts";
-import { fire } from "./timers.ts";
 import { actionBlock, actionVersion } from "../pause/pause.ts";
 import { clearKept, harvest, seedKept, type Seeded, type Signals } from "../io/run-keep.ts";
 
@@ -64,7 +62,7 @@ export async function pmap<T, R>(items: T[], limit: number, fn: (x: T) => Promis
 }
 export const readSlots = () => envInt("DS_LOOP_READ_SLOTS", 6);
 
-export type TickReport = { tick: number; fired: string[]; actions: Action[]; acted: Action[]; exported: string[]; ms: number };
+export type TickReport = { tick: number; actions: Action[]; acted: Action[]; exported: string[]; ms: number };
 type Squad = { project: string; topic: string; text: string };
 
 export class Loop {
@@ -99,17 +97,15 @@ export class Loop {
 
   async tick(at = now()): Promise<TickReport> {
     const start = performance.now(), store = this.store, tick = ++this.tickNo;
-    const report: TickReport = { tick, fired: [], actions: [], acted: [], exported: [], ms: 0 };
+    const report: TickReport = { tick, actions: [], acted: [], exported: [], ms: 0 };
     this.stepMs.clear();
     const orcaTick = await this.orcaTickStart(at);
     let exportedAll = false;
     try {
-      const fired = fire(store, at);
-      report.fired = fired.map((t) => t.key);
       const projects = this.opts.projects?.() ?? (this.side ? sideProjects(store) : loopProjects(store.root));
       const poked = new Set<string>();
       const facts: TickFacts = {};
-      const ctx = (project: string): TickCtx => ({ store, project, tick, now: at, fired, poked, facts, role: this.opts.role });
+      const ctx = (project: string): TickCtx => ({ store, project, tick, now: at, poked, facts, role: this.opts.role });
       const each = (scope?: Scope) => (scope === "host" ? [""] : projects).map(ctx);
 
       for (const o of this.plugins.observers) {
@@ -117,7 +113,6 @@ export class Loop {
         this.due.set(o.name, at + (o.every ?? 0));
         await pmap(each(o.scope), readSlots(), (c) => this.guard(o.name, c.project, () => o.run(c)));
       }
-      if (!this.side) await this.guard("retire", "", () => retireCapacityFacts(store));
       for (const r of this.plugins.reconcilers) {
         // Projects run side by side, but their actions join in project order, as when they ran in a row.
         const got = await pmap(each(r.scope), readSlots(), async (c) => {
