@@ -206,9 +206,9 @@ function hostName(h: string | null): string {
 
 const text = (status: number, body: string) =>
   new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
+const JSON_HEADERS = { "Content-Type": "application/json", "Cache-Control": "no-store" };
 const json = (status: number, body: unknown) =>
-  new Response(typeof body === "string" ? body : JSON.stringify(body),
-    { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+  new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers: JSON_HEADERS });
 const NO_DB = { error: "no loop.db yet — start the loop: bin/loop/loop.sh --ensure" };
 // A whole-number query parameter, or undefined.
 const intParam = (q: URLSearchParams, k: string) => (/^\d+$/.test(q.get(k) ?? "") ? Number(q.get(k)) : undefined);
@@ -2023,7 +2023,7 @@ async function get(req: Request, url: URL, server: Server<any>) {
   const icon = /^\/icon-(\d+)\.png$/.exec(path)?.[1];
   if (icon && ICON_SIZES.map(String).includes(icon)) return iconGet(icon);
   if (path === "/board.json") { if (url.searchParams.has("fresh")) cache.at = 0; const r = render();
-    return compressed(req, "board", r.status === 200 ? withVersionField(r.body) : r.body, r.status, { "Content-Type": "application/json", "Cache-Control": "no-store" }); }
+    return compressed(req, "board", r.status === 200 ? withVersionField(r.body) : r.body, r.status, JSON_HEADERS); }
   // The loop's liveness ping (U16): cheap, no db read, so a slow render is never a dead board.
   if (path === "/healthz") return json(200, { ok: true, pid: process.pid, port });
   if (path.startsWith("/lavish/")) return lavish(path.slice(8));
