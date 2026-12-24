@@ -178,10 +178,8 @@ that Orca does natively. Decisions (Oct 2026):
    an Orca task up front, so the Thinker would have to materialize all Builders at plan
    time. That fights lazy dispatch (spawn a Builder only when its deps are green, to stay
    under the long-poll cap). Our jq level-derivation on the board stays.
-2. **`worker-list` fleet projection / studio-scoped capacity** — **done.** The board's
-   capacity signal scopes to this studio: `bin/backend/orca.sh capacity <name-prefix>`
-   joins `worktree ps` (displayName startswith `ds-<label>-` → path) against terminals'
-   `worktreePath`. No prefix = machine-wide totalCount.
+2. **`worker-list` fleet projection / studio-scoped capacity** — **built, then removed.** The
+   adapter's `capacity` verb counted this studio's terminals; nothing called it any more.
 3. **Native decision gates** (`orchestration gate-*`) — **deferred.** Our plan-approval
    gate is bespoke but holds no long-poll and works. Revisit only if it misbehaves.
 4. **Worktree metadata** — **deferred.** We encode role/topic in the worktree *name* and
@@ -235,18 +233,18 @@ itself that way (`env -i HOME PATH`, `cd /`) and printed works/fails per call.
 | terminal-activity (terminal list `lastOutputAt`) | works | output times per worktree |
 | gh pr view 3 | works | state=MERGED |
 | inbox-peek (`check --run … --peek`) | **fails** | `consumer_fenced` — only the Run's coordinator may `check` its inbox |
-| inbox-unread (`orchestration inbox`) | works | the host-wide listing is not fenced; has `read`, `run_id`, `to_handle`, `created_at` |
+| `orchestration inbox` | works | the host-wide listing is not fenced; has `read`, `run_id`, `to_handle`, `created_at` |
 | worktree-rm (close-role) | works | reached Orca: a fake id is rejected as `selector_not_found` |
 | terminal-close-worktree, worker-release (close-role) | n/a | best-effort in close-role; the adapter swallows their errors |
 | notify | osascript available | a candidate for `DS_NOTIFY_CMD` |
 
 **Linux host (dev-host), 2026-10-19:** same result. worker-states works (25 worktrees),
-terminal-activity works (24), `gh pr view 17660` works (MERGED), inbox-peek fails, inbox-unread
-works, worktree-rm reaches Orca (`selector_not_found` on a fake id). `orca` and `gh` live in
+terminal-activity works (24), `gh pr view 17660` works (MERGED), inbox-peek fails, `orchestration
+inbox` works, worktree-rm reaches Orca (`selector_not_found` on a fake id). `orca` and `gh` live in
 `~/.local/bin`, which is not on cron's default PATH; the crontab line carries it.
 
-So "not responding" (unread mail older than 10 minutes) uses `inbox-unread`, not a peek. It
-covers a Lead only: a Lead's mail is addressed `run:<run_id>`; other roles' mail goes to
+So "not responding" (unread mail older than 10 minutes) reads `orchestration inbox`
+(`inbox-unread-all`), not a peek. It covers a Lead only: a Lead's mail is addressed `run:<run_id>`; other roles' mail goes to
 dispatch/terminal handles the state file does not record. `worker-start` (so `restart-role.sh`)
 still needs a sender terminal, so the sweep never restarts anything — it writes a request file.
 Cron's PATH is minimal, so `install.sh` writes the install-time PATH into the crontab line.

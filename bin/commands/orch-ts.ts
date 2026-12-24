@@ -42,8 +42,6 @@ const HELP = [
   "  run-workers <run>                   <worktree_id>\\t<live yes|no>\\t<dispatch|->\\t<terminal|->\\t<task|-> per worker",
   "  inbox-all <run> | inbox-all-self    every message (read too) without marking read",
   "  inbox-wait <run> <timeout_ms>       block until a message or timeout",
-  "  gate-create <task> <question>       create a checkpoint gate -> prints gate id",
-  "  gate-resolve <gate> <resolution>    resolve a checkpoint gate",
   "",
   "U159: only the loop talks to Orca for lifecycle, in Bun through bin/backend/orca.sh —",
   "scripts (and slash commands) only write wishes. So this entry point refuses the lifecycle",
@@ -99,7 +97,7 @@ function squadFileOfRun(run: string): string {
 
 export async function run(argv: string[]): Promise<number> {
   const BACKEND = backendPath();
-  if (argv.length < 1) { writeErr("usage: orch.sh <op> [args...] (send|send-worker|reply|ask|ping|inbox-wait|gate-create|gate-resolve|…)\n"); return 2; }
+  if (argv.length < 1) { writeErr("usage: orch.sh <op> [args...] (send|send-worker|reply|ask|ping|inbox-wait|…)\n"); return 2; }
   const op = argv[0];
   if (op === "-h" || op === "--help" || op === "help") {
     writeOut(HELP);

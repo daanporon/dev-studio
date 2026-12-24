@@ -151,7 +151,7 @@ Orca brief says — you stay running between turns and report through `ds` and `
    (`.autonomy == "lfg"` in the state file): skip the operator approval but **still run
    `approve-handoff.sh`** (the auto nod) so the Lead's check is uniform, then hand
    straight over; fire-and-forget means no operator prompt, not an unrecorded plan.
-   (Don't use an Orca gate (`orch.sh gate-create`) for this: the board does not read gates.)
+   (Don't use an Orca gate for this: the board does not read gates.)
    **A small plan may start by itself** where the project's `plan_self_start` is on (`~/.dev-studio/bin/ds config get <project> limits.conf plan_self_start`; `conventions/autonomy.md`). Use it only when the
    plan does exactly what the operator picked on the board, adds nothing they have not seen, and touches nothing under "Never decide alone"
    (`conventions/escalation.md`); in doubt, ask. Add to the approval call above `--direction <id of the question they answered>` and

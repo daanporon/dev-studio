@@ -225,7 +225,7 @@ export class Loop {
     if (t.keep) harvest(t.dir, t.keep);
     rmSync(t.dir, { recursive: true, force: true });
     try {
-      let bun = 0, client = 0;
+      let bun = 0;
       const dropped = new Map<string, number>(), peeks = new Map<string, number>();
       const add = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
       for (const l of readFileSync(t.log, "utf8").split("\n")) {
@@ -234,8 +234,6 @@ export class Loop {
         else if (l.startsWith("drop ")) add(dropped, l.slice(5).trim());
         // U264: `peek <gate>` is why the relay peeked a Run's inbox (actuator.seats): unread, due, safety, nofacts.
         else if (l.startsWith("peek ")) add(peeks, l.slice(5).trim());
-        // U254: `client <verb>` is a read the long-lived helper served (DS_ORCA_CLIENT=1), not a spawn.
-        else if (l.startsWith("client ")) client++;
         else {
           const [verb = "", caller = "", kind = ""] = l.split("\t").map((x) => x.trim()), who = `${caller || "-"}\t${verb}\t${kind || "-"}`;
           this.spawns.set(verb, (this.spawns.get(verb) ?? 0) + 1);
@@ -253,7 +251,7 @@ export class Loop {
       // U252: who made them: the backend verb, the Orca call, and whether it was a shared read no copy answered
       // yet (keyed), a read with no shared copy (past) or a write.
       const by_caller = topCallers(this.callers, 10);
-      writeFileSync(join(this.store.root, "loop", "orca-spawns.json"), JSON.stringify({ tick, at, total, bun, ...(client ? { client } : {}), runs, top, by_caller, dropped_by: Object.fromEntries(dropped), peek_why: Object.fromEntries(peeks) }) + "\n");
+      writeFileSync(join(this.store.root, "loop", "orca-spawns.json"), JSON.stringify({ tick, at, total, bun, runs, top, by_caller, dropped_by: Object.fromEntries(dropped), peek_why: Object.fromEntries(peeks) }) + "\n");
     } catch { /* a count is never worth a failed tick */ }
   }
 

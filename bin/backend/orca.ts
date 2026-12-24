@@ -10,7 +10,6 @@ import { accessSync, appendFileSync, chmodSync, constants, copyFileSync, existsS
   realpathSync, renameSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { cachedRead, canonRead, countDrop, countSpawn, dropCached, runsOfWrite, type SpawnKind } from "./orca-cache.ts";
-import { clientRead, orcaClientOn, streams } from "./orca-client.ts";
 import { agentLine, trustFolder } from "../loop/drivers/agent-launch.ts";
 import { bashQ, claudeLine, claudeModelArgs, claudeResumeArgs, claudeSettings, markTrusted, orcaData, systemJsonDir, utf8Locale, type ClaudeConfig, type LaunchLine } from "../loop/drivers/claude-launch.ts";
 import { defaultAccount, knownFolders } from "../lib/account-dirs.ts";
@@ -126,7 +125,7 @@ export function resolveOrcaCli(ctx: Ctx): string | null {
 const READS = new Set(["worktree ps", "worktree show", "terminal list", "terminal show", "terminal output", "terminal outputs",
   "account list", "account usage", "account show", "orchestration run-show", "orchestration worker-show",
   "orchestration task-show", "orchestration request-show", "orchestration inbox", "orchestration worker-list",
-  "worktree current", "terminal read", "orchestration gate-list", "orchestration task-list", "project list"]);
+  "worktree current", "terminal read", "orchestration task-list", "project list"]);
 export function isRead(args: string[]): boolean {
   const sub = `${args[0] ?? ""} ${args[1] ?? ""}`;
   return READS.has(sub) || args[0] === "status" || sub.startsWith("terminal wait") || sub.startsWith("agent-context ");
@@ -190,17 +189,6 @@ async function orcaSpawnRaw(ctx: Ctx, args: string[], stderr: Stderr, kind: Spaw
     if (!cli) return fail(1, Buffer.concat(msgs));
     ctx.cli = cli;
   }
-  // U254 spike (off by default): a read served by the long-lived helper that keeps Orca's CLI loaded.
-  if (orcaClientOn()) {
-    const r = await clientRead(cli, args, ctx.env);
-    if (r) {
-      countSpawn(ctx.env, ["client", ...args], ctx.op ?? "", kind);
-      const s = streams(r);
-      if (stderr === "pass") ctx.err(s.err);
-      const out = stderr === "merge" ? s.merged : s.out;
-      return { code: r.code, out, outBytes: new TextEncoder().encode(out), err: stderr === "keep" ? s.err : "" };
-    }
-  }
   countSpawn(ctx.env, args, ctx.op ?? "", kind);
   const r = await spawn(ctx, stderr === "merge" ? ["/bin/sh", "-c", 'exec "$@" 2>&1', "sh", cli, ...args] : [cli, ...args]);
   if (stderr === "pass") ctx.err(r.err);
@@ -209,9 +197,8 @@ async function orcaSpawnRaw(ctx: Ctx, args: string[], stderr: Stderr, kind: Spaw
 
 // --- shared readers (the jq defs later groups reuse) ----------------------------------------------
 /** entity_id: the entity id of an orca answer. Accepts both the --full shapes (.result.run.id,
- *  .task.id, .gate.id, …) and the COMPACT ones Orca 1.4.246 prints by default for --json (.result.runId,
- *  .taskId, .gateId). Compact order is most-specific first: a gate also carries its taskId, and a task
- *  may name its runId. Prints what `jq -r` printed (one line per document; nothing when absent). */
+ *  .task.id, …) and the COMPACT ones Orca 1.4.246 prints by default for --json (.result.runId, .taskId).
+ *  Compact order is most-specific first: a task may name its runId. Prints what `jq -r` printed (one line per document; nothing when absent). */
 export function entityId(text: string): string[] {
   const out: string[] = [];
   for (const d of docs(text)) {
@@ -224,7 +211,7 @@ export function entityId(text: string): string[] {
 export function entityOf(d: unknown): any {
   const r = idx(d, "result");
   return or(() => idx(idx(r, "run"), "id"), () => idx(idx(r, "task"), "id"), () => idx(idx(r, "worktree"), "id"),
-    () => idx(idx(r, "resource"), "worktreeId"), () => idx(r, "worktreeId"), () => idx(idx(r, "gate"), "id"), () => idx(r, "gateId"),
+    () => idx(idx(r, "resource"), "worktreeId"), () => idx(r, "worktreeId"),
     () => idx(r, "taskId"), () => idx(r, "runId"), () => idx(r, "id"));
 }
 
@@ -1018,7 +1005,7 @@ async function inboxWaitDrain(ctx: Ctx, tmo: string, ack: string, extra: string[
   }
 }
 
-/** One run's or every run's unread mail from the host-wide inbox listing (`check --run` is fenced to the
+/** Every Run's unread mail from the host-wide inbox listing (`check --run` is fenced to the
  *  Run's coordinator; the listing is not). One line per unread real message, as `line` makes it. Exit 1 when
  *  Orca can't be read, so a caller never takes "no answer" for "no mail".
  *  shortcut: reads the newest 1000 messages host-wide; raise --limit if a host outgrows it. */
@@ -1262,32 +1249,6 @@ const INBOX: Record<string, Verb> = {
     ctx.err(`orca adapter: ask failed for run ${a[0]} (see error above)\n`);
     return 1;
   },
-  /** <task_id> <question> -> create a checkpoint gate on the task; prints the gate id. */
-  async "gate-create"(ctx, a) {
-    if (!need(ctx, a, 2)) return 1;
-    const r = await orca(ctx, ["orchestration", "gate-create", "--task", a[0], "--question", a[1], ...fromArgs(ctx.env), "--json", "--full"]);
-    if (r.code !== 0) { ctx.err(`orca adapter: gate-create failed for task ${a[0]} (see error above)\n`); return 1; }
-    const j = jq(chomp(r.out), (d, emit) => some(emit, entityOf(d)));
-    ctx.out(rawLines(j.vals)); jqErrs(ctx, j);
-    return j.code;
-  },
-  /** <gate_id> <resolution> -> resolve a pending checkpoint gate. */
-  async "gate-resolve"(ctx, a) {
-    if (!need(ctx, a, 2)) return 1;
-    const r = await orca(ctx, ["orchestration", "gate-resolve", "--id", a[0], "--resolution", a[1], ...fromArgs(ctx.env), "--json", "--full"]);
-    if (r.code === 0) return 0;
-    ctx.err(`orca adapter: gate-resolve failed for gate ${a[0]} (see error above)\n`);
-    return 1;
-  },
-  /** <run_id> -> count of pending checkpoint gates, exactly one integer (best-effort); a result with no
-   *  .gates counts 0 (not the object's key count). */
-  async "gate-list"(ctx, a) {
-    if (!need(ctx, a, 1)) return 1;
-    const r = await orca(ctx, ["orchestration", "gate-list", "--run", a[0], ...fromArgs(ctx.env), "--json", "--full"], "drop");
-    const n = jqr(chomp(r.out), (d, emit) => emit(jqLength(or(() => idx(idx(d, "result"), "gates"), () => []))));
-    ctx.out(`${/^[0-9]+$/.test(n) ? n : "0"}\n`);
-    return 0;
-  },
   /** <run_id> <timeout_ms> [ack_delivery_id] -> ack the PRIOR batch (so it isn't replayed), then block until
    *  a REAL message lands or the timeout, draining keepalives transparently. Prints the batch JSON (empty on
    *  timeout). A rejected --ack surfaces on stderr (only 'keepalive' noise is dropped), so a bad ack-id
@@ -1315,19 +1276,9 @@ const INBOX: Record<string, Verb> = {
   "inbox-all": peekVerb("--all", true),
   /** -> inbox-all on the CALLER's own worktree inbox (no --run). */
   "inbox-all-self": peekVerb("--all", false),
-  /** <run_id> -> "<created epoch s>\t<message id>" per UNREAD real message to the Run. `check --run` is
-   *  fenced to the Run's coordinator; the host-wide listing is not, so a reader outside the Run sees it. */
-  async "inbox-unread"(ctx, a) {
-    const r = a[0];
-    const code = await unread(ctx,
-      (m) => idx(m, "read") === 0 && r !== undefined && idx(m, "run_id") === r && idx(m, "to_handle") === `run:${r}`,
-      (m) => `${interp(isoSec(idx(m, "created_at")))}\t${interp(idx(m, "id"))}`);
-    if (code === 0 && r === undefined) ctx.err("orca.sh: $1: unbound variable\n"); // bash: in the jq pipe's subshell, after the read
-    return code;
-  },
   /** -> "<to_handle>\t<run_id>\t<created epoch s>\t<message id>" per UNREAD real message host-wide: every
    *  Run's and every worker's mail from ONE inbox read (the loop's per-tick read,
-   *  bin/loop/observers/orca.ts). Same listing and filter as inbox-unread. */
+   *  bin/loop/observers/orca.ts). */
   async "inbox-unread-all"(ctx) {
     return unread(ctx, (m) => idx(m, "read") === 0,
       (m) => `${interp(or(() => idx(m, "to_handle"), () => ""))}\t${interp(or(() => idx(m, "run_id"), () => ""))}\t${interp(isoSec(idx(m, "created_at")))}\t${interp(idx(m, "id"))}`);
@@ -1764,47 +1715,6 @@ const TERMINALS: Record<string, Verb> = {
     ctx.out(`${n}\n`);
     return 0;
   },
-  /** [<worktree-name-prefix>] -> "<count>\tterminals" : a live-resource count for the board. Orca's real
-   *  constraint is concurrent long-polls (cap 16), but since the push-on-idle wake landed, agents hold ~0
-   *  long-polls at rest — so the live TERMINAL count is no longer a long-poll gauge, just "how many live
-   *  terminals". Useful next to "live worktrees": terminals >> worktrees means a tab leak. With a name-prefix
-   *  (e.g. "ds-myproj-"), counts ONLY this studio's terminals — join worktree ps (displayName startswith
-   *  prefix -> path) against terminals' worktreePath; without, machine-wide totalCount. A backend with
-   *  nothing to report prints nothing. */
-  async capacity(ctx, a) {
-    const pref = a[0] ?? "";
-    let tc = "";
-    if (!pref) {
-      const l = await orca(ctx, ["terminal", "list", "--limit", "100", "--json"], "drop");
-      tc = jqr(l.out, (d, emit) => some(emit, idx(idx(d, "result"), "totalCount")));
-    } else {
-      // `{ merged_ps; orca terminal list … || echo '{}'; } | jq -s`: merged_ps's own jq error reaches stderr.
-      const ins: unknown[] = [];
-      try { ins.push(await mergedPs(ctx)); } catch (e) {
-        if (!(e instanceof JqError)) throw e;
-        ctx.err(e.message.startsWith("parse error") ? `jq: ${e.message}\n` : `jq: error: ${e.message}\n`);
-      }
-      const l = await orca(ctx, ["terminal", "list", "--limit", "100", "--json"], "drop");
-      const s = scan(l.out + (l.code !== 0 ? "{}\n" : ""));
-      if (!s.bad) {
-        ins.push(...s.vals);
-        try {
-          const paths = each(idx(idx(ins[0] ?? null, "result"), "worktrees")).filter((w) => {
-            const n = or(() => idx(w, "displayName"), () => "");
-            if (typeof n !== "string") throw new JqError("startswith() requires string inputs");
-            return n.startsWith(pref);
-          }).map((w) => idx(w, "path"));
-          const n = terminalsOf(ins[1] ?? null).filter((t) => {
-            const w = or(() => idx(t, "worktreePath"), () => "");
-            return jqCmp(jqLength(w), 0) > 0 && jqIndex(paths, w) !== null;
-          }).length;
-          tc = String(n);
-        } catch (e) { if (!(e instanceof JqError)) throw e; tc = ""; }
-      }
-    }
-    if (isNum(tc)) ctx.out(`${tc}\tterminals`);
-    return 0;
-  },
   /** -> "<worktreeId>\t<newest lastOutputAt, epoch ms>" per worktree with a terminal. worker-states can't tell
    *  a hung `working` agent from a busy one; output age can (the removed sweep). A short RPC — no sender
    *  terminal needed. */
@@ -1997,17 +1907,6 @@ const TERMINALS: Record<string, Verb> = {
         const s = agentStates(w);
         if (truthy(jqIndex(s, "working"))) emit(`${interp(idx(w, "worktreeId"))}\tactive`);
         else if (truthy(jqIndex(s, "waiting"))) emit(`${interp(idx(w, "worktreeId"))}\twaiting`);
-      }
-    })));
-    return 0;
-  },
-  /** -> displayNames (one per line) of worktrees whose agent is WAITING for input. The backend owns what
-   *  "waiting" means (Orca: agents[].state=="waiting"), so the board stays backend-agnostic. Merged across
-   *  hosts. */
-  async attention(ctx) {
-    ctx.out(rawLines(jqVals(await psIns(ctx), (d, emit) => {
-      for (const w of each(idx(idx(d, "result"), "worktrees"))) {
-        if (truthy(jqIndex(each(idx(w, "agents")).map((x) => idx(x, "state")), "waiting"))) emit(idx(w, "displayName"));
       }
     })));
     return 0;

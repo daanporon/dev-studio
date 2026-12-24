@@ -18,7 +18,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 command -v tmux >/dev/null || { echo "skip: no tmux on PATH, a side host is not tested"; exit 0; }
 # An agent's terminal sets these; ds join refuses an agent, and both state roots are this test's own.
 unset DS_ROOT DS_MEMBER DS_GEN DS_WT DS_MAIN_URL DS_STATE_ROOT DS_PREFIX DS_BACKEND TMUX TMUX_PANE
-unset DS_HERDR_BIN XDG_DATA_HOME DS_ORCA_CLIENT
+unset DS_HERDR_BIN XDG_DATA_HOME
 # shellcheck source=tests/lib/install-setup.sh
 . "$ROOT/tests/lib/install-setup.sh"
 cp "$ROOT/systemd/ds-side-loop.service" "$REPO/systemd/"

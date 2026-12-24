@@ -86,7 +86,6 @@ check "orch: lifecycle op"             $O adopt run_t1
 check "orch: lifecycle studio-start"   $O studio-start x
 check "orch: send passthrough"         $O send run_t1 "a subject" "a body"
 check "orch: reply passthrough, rc 7"  $O reply msg_1 run_t1 "an answer"
-check "orch: gate-create passthrough"  $O gate-create task_1 "ok?"
 FAKE_ASK=open check "orch: ask open dispatch"  $O ask run_t1 "Which store?"
 export FAKE_ASK=closed
 check "orch: ask closed, falls back"   $O ask run_t1 "Which store?"
