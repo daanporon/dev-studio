@@ -876,7 +876,7 @@ stay, however old:
 
 | Card | When | Goes when |
 |---|---|---|
-| **Start failed**, or an agent that keeps crashing | the loop gave up starting a member, or its agent crashed again | the agent runs, the member is closed, or it gets a newer start |
+| **Start failed**, or an agent that keeps crashing | the loop gave up starting a member, or its agent crashed again | the agent runs (when the loop could not stop or switch an agent: a newer one runs), the member is closed, or it gets a newer start |
 | **Pause not finished** | a pause is still open after 30 minutes; the card gives the reason | the role is paused, or the pause is lifted |
 | **Waiting for an account** | a new agent has waited two hours for an account | it gets one, starts, or is closed |
 | **Loop step keeps failing** | one step of the loop has failed for 10 minutes; the card names the step and the error | the step works again |

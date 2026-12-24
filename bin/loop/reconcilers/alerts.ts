@@ -74,8 +74,8 @@
 //            gone once the spell closed (the list holds a word, Feedback is off, or no note is due).
 //   Main is red   (kind main_red, reconcilers/main-red.ts): gone once a run of its workflow passed on the default branch,
 //            or its red spell was answered; until then it stays however old.
-//   A failed start or a crash   (kinds start_failed and agent_broken with a member_id): gone once the member's agent runs,
-//            its row is closed or it got a newer start (memberCardGone); until then it stays however old.
+//   A failed start or a crash   (kinds start_failed and agent_broken with a member_id): gone once the member's agent runs
+//            (after a stop or switch that was given up: an agent that started after the card), its row is closed or it got a newer start (memberCardGone); until then it stays however old.
 //   A pause not finished, a wait for an account   (kinds pause_stuck and account_wait, reconcilers/stalls.ts): gone once
 //            that pause is no longer pausing, or that wait ended.
 //   A failing loop step   (kind step_failing, core/step-alarm.ts, which also clears it): gone once the step works again.
