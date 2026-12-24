@@ -66,13 +66,21 @@ export function projectSideHosts(root: string, project: string): { host: string;
      ORDER BY host, backend`).all(project) as { host: string; backend: string }[])) ?? [];
 }
 
-/** The backend a project runs on when no part of it is on Orca (U58): its Studio runs off Orca and none of its
- *  open squads is on Orca. null when the project uses Orca, or when loop.db can't say (read as Orca, as today). */
+/** A row when a project's squads still use Orca (`?1` = project), for the loop and the host commands alike: an open
+ *  squad on Orca, or a member on main's Orca that is not gone (a close still in progress). A closed squad's gone
+ *  members keep their rows for good and do not count. */
+export const SQUADS_ON_ORCA = `SELECT 1 FROM squads WHERE project = ?1 AND COALESCE(backend, 'orca') = 'orca' AND COALESCE(status, '') NOT IN ('closed', 'gone')
+  UNION ALL SELECT 1 FROM members m LEFT JOIN squads s ON s.project = m.project AND s.topic = m.squad
+   WHERE m.project = ?1 AND m.wt IS NOT NULL AND m.wt NOT LIKE 'local::%' AND COALESCE(m.status, '') != 'gone' AND COALESCE(s.backend, 'orca') = 'orca'
+     AND COALESCE(m.host, 'local') IN ('', 'local') AND NOT EXISTS (SELECT 1 FROM hosts h WHERE h.name != 'local' AND m.wt LIKE h.name || '::%')
+  LIMIT 1`;
+
+/** The backend a project runs on when no part of it is on Orca (U58): its Studio runs off Orca and its squads
+ *  do not use it (SQUADS_ON_ORCA). null when the project uses Orca, or when loop.db can't say (read as Orca). */
 export function projectOffOrca(root: string, project: string): string | null {
   const studio = studioContract(root, project);
   if (!studio) return null;
-  const orcaSquad = db(root, (d) => !!d.query("SELECT 1 FROM squads WHERE project = ? AND COALESCE(backend, 'orca') = 'orca' AND COALESCE(status, '') NOT IN ('closed', 'gone') LIMIT 1").get(project));
-  return orcaSquad === false ? studio : null;
+  return db(root, (d) => !!d.query(SQUADS_ON_ORCA).get(project)) === false ? studio : null;
 }
 
 /** The contract backend this process belongs to, else null: DS_BACKEND (on every terminal the loop starts

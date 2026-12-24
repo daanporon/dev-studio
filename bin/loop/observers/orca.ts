@@ -12,9 +12,10 @@
 // (kept, not deleted); seen again, gone_at clears. An empty `ps` while rows are live is an Orca hiccup, not a mass exit:
 // the tick throws (plugin_error) and nothing is marked gone.
 //
-// A project whose squads, members and Studio are all off Orca (projectOnOrca, squad/backend.ts) is skipped before any
-// call: no ps, directory, inbox or terminal read, no write, nothing marked gone, and the host-wide reads are not started
-// for it. One squad, member or Studio on Orca reads it as before, and a missing CLI there is still a plugin_error.
+// A project whose Studio, open squads and not-gone members are all off Orca (projectOnOrca, squad/backend.ts) is skipped
+// before any call: no ps, directory, inbox or terminal read, and the host-wide reads are not started for it. Its only
+// write marks the rows nothing reads any more as gone (retireUnread), once. One open squad, member or Studio on Orca
+// reads it as before, and a missing CLI there is still a plugin_error.
 import { join } from "node:path";
 import type { Observer, TickCtx } from "../core/plugins.ts";
 import { ROOT, type Row, type Store } from "../core/store.ts";
@@ -28,7 +29,7 @@ import { backendOp, backendPath, inProcess } from "../io/orca.ts";
 import { redact } from "../core/redact.ts";
 import { adoptStudio, STUDIO_SQUAD, studioAgent, studioHeld } from "../squad/studio.ts";
 import { loopProjects } from "../settings/projects.ts";
-import { offOrca, projectOnOrca, studioContract, wtHost } from "../squad/backend.ts";
+import { offOrca, projectOnOrca, retireUnread, studioContract, wtHost } from "../squad/backend.ts";
 import { KEYS_STALE_S } from "../chat/keys.ts";
 import { runningHold } from "../squad/running-hold.ts";
 
@@ -370,7 +371,7 @@ export function orcaObserver(adapter: OrcaAdapter = shellAdapter()): Observer {
     name: "orca",
     async run(ctx: TickCtx) {
       const { store, project, now } = ctx;
-      if (!projectOnOrca(store, project)) return; // nothing of it is on Orca: no call, no write, nothing marked gone
+      if (!projectOnOrca(store, project)) return retireUnread(store, project, now);
       const h = host(store, ctx.tick, now);
       const [dir, ps, unread, procs, terminals] = await Promise.all([adapter.directory(project, store.root), h.ps, h.unread, h.accounts, h.terminals]);
       if (ctx.facts) {
