@@ -195,7 +195,8 @@ The board's loop-down banner means the watchdog must restore the loop before coo
   not start a fix: the operator picks who fixes it. A unit that is red only because of main waits for it:
   `squad-state.sh <state> wait-on <unit> main --why "<text>"` (also before any card or message). The loop pauses its
   Builder, frees the seat and starts it again once main is green, whoever has the fix. The wait ends with that: a
-  later break needs a new `wait-on`.
+  later break needs a new `wait-on`. It follows the workflows on main only: for a break in checks that run only on
+  pull requests, wait on the PR that repairs it instead (`wait-on <unit> --ext-dep <owner>/<repo>#<n>`).
   A squad started to fix main gets no such message; its start brief names the workflow, the run and the first bad commit.
 - **Between `worker_done` and the merge the Builder stays**: it fixes failing checks, conflicts and review
   threads the loop pokes it about. After the merge the loop marks the unit done, closes the Builder (its

@@ -37,7 +37,7 @@ import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, s
 import { limit } from "../settings/limits.ts";
 import { holdOf, localTime, prRef, untilOf } from "./running-hold.ts";
 import { EXT_REF_FORMS, extStatusDone, NO_REPO, parseExtRef, prRefState, prState, ticketStatus } from "./ext-ref.ts";
-import { mainRepo, mainState, stampMainWaits } from "./main-wait.ts";
+import { mainRead, mainRepo, mainState, redWorkflows, stampMainWaits } from "./main-wait.ts";
 import { defaultTicketService, ticketService } from "../../tracker/source.ts";
 import { approvalOf } from "./approval.ts";
 import { type MemberId, parseMember, whoAmI } from "../core/whoami.ts";
@@ -636,6 +636,19 @@ function registerPlan(st: Doc, planText: string, P: string, ticketFor: string | 
   };
 }
 
+// What `wait-on <unit> main` follows: the workflows the loop reads red there, and the break it does not see.
+function mainFollows(b: Backend, file: string, slug: string, repo: string): string {
+  const store = b instanceof StoreBackend ? b.store : null, red = store ? redWorkflows(store, repo) : [];
+  const reads = !store || !mainRead(store, repo)
+    ? `the loop has not read main of ${repo} yet, so it cannot say which workflows are red there.`
+    : red.length
+      ? `the loop reads these workflows red on main of ${repo}: ${red.join(", ")}.`
+      : `the loop reads no workflow red on main of ${repo}, so its next reading ends this wait unless a run has failed by then.`;
+  return `squad-state: wait-on: ${reads}\n`
+    + "A break in checks that run only on pull requests is not seen by this wait: wait on the PR that repairs it instead, with "
+    + `\`~/.dev-studio/bin/role/squad-state.sh ${file} wait-on ${slug} --ext-dep <owner/repo#n> --why "<why>"\`.`;
+}
+
 // Status of an ext dep. A GitHub PR: its state as the loop read it (a plain file state has no loop, so it reads
 // "not read yet"). Another squad's unit: from the sibling squad and that squad's archives (close-squad
 // writes archive/<squad>-<ts>.json with .topic). Fail-closed: absent = missing. done in the live
@@ -1013,7 +1026,11 @@ function main(argv: string[]): void {
         die(1, kind === "unit" ? `squad-state: wait-on: no unit '${x}' in another squad` : `squad-state: wait-on: ${kind === "pr" ? `GitHub does not find PR '${x}'` : `ticket '${x}' is not found`} (the loop's last reading; if it is there now, add-ext-dep takes it and the loop looks again)`);
       }
       if (cmd === "wait-on") warnTicketKeys(deps.map((ref) => ({ slug: a[0], ref })));
-      return set((d) => {
+      // What this wait follows, printed for a repeated wait-on too, which writes nothing.
+      const follows = () => {
+        for (const repo of cmd === "wait-on" ? deps.flatMap((x) => mainRepo(x) ?? []) : []) say(mainFollows(b, file, a[0], repo));
+      };
+      set((d) => {
         let us = unitsOf(d), changed = false;
         if (!firstUnit(us, a[0])) die(1, `squad-state: ${cmd}: no unit '${a[0]}'`);
         for (const dep of deps) {
@@ -1022,9 +1039,10 @@ function main(argv: string[]): void {
             if (next) { us = next; changed = true; }
           } else if (arr(firstUnit(us, a[0])?.deps).includes(dep) || arr(firstUnit(us, a[0])?.ext_deps).includes(dep)) { us = waitOff(us, a[0], dep); changed = true; }
         }
-        if (!changed) die(0);
+        if (!changed) { follows(); die(0); }
         d.units = us;
       });
+      return follows();
     }
     case "add-ext-dep":
     case "drop-ext-dep":

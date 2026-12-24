@@ -29,7 +29,9 @@ For example a fix-first ruling, or a red PR blocked by another bug. Run
 `bin/role/squad-state.sh <state> wait-on <slug> <dep-slug> --why "<reason>"`
 (`--ext-dep <squad>/<slug>` for another squad's unit, `--ext-dep <owner>/<repo>#<n>` for a GitHub PR, `--ext-dep ABC-12` for a ticket, `main` in place of `<dep-slug>` for a red main of this squad's repo). Do **not** tell its Builder to hold in chat: it
 would sit idle on a Builder slot. The loop pauses that Builder (its slot frees, `waiting on <dep>`) and
-restarts it from its journal when the dep merges or main is green again. `wait-off` undoes it. A fix-first unit's plan line may
+restarts it from its journal when the dep merges or main is green again. A wait on `main` follows the workflows on
+main only: for a break in checks that run only on pull requests, wait on the PR that repairs it instead
+(`--ext-dep <owner>/<repo>#<n>`). `wait-off` undoes it. A fix-first unit's plan line may
 say `— blocks: <units>`, and then `register-plan` runs `wait-on` for you.
 
 ## A started unit that waits on something outside the squad
