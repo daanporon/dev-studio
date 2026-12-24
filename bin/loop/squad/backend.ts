@@ -81,11 +81,11 @@ export function projectOnOrca(store: Store, project: string): boolean {
 // (as the contract observer reads them, observers/contract.ts) and the Studio's are left alone, as are a side host's
 // uploaded rows. A second run finds nothing, so a steady state writes nothing.
 export function retireUnread(store: Store, project: string, now: number): void {
-  const held = new Set((store.db.query(`SELECT m.wt FROM members m LEFT JOIN squads s ON s.project = m.project AND s.topic = m.squad
+  let held: Set<string> | undefined; // read once, and only when a row could be stale: the usual tick has none
+  const holds = (wt: string) => (held ??= new Set([...(store.db.query(`SELECT m.wt FROM members m LEFT JOIN squads s ON s.project = m.project AND s.topic = m.squad
       WHERE m.project = ? AND m.wt IS NOT NULL AND (COALESCE(m.status, '') != 'gone' OR (m.want = 'running' AND COALESCE(s.status, '') NOT IN ('closed', 'gone')))`)
-    .all(project) as { wt: string }[]).map((r) => r.wt));
-  held.add(String(store.get("projects", { label: project })?.studio_wt ?? ""));
-  const stale = (wt: string) => !held.has(wt) && (!wt.startsWith("local::") || !existsSync(wt.slice(7)));
+    .all(project) as { wt: string }[]).map((r) => r.wt), String(store.get("projects", { label: project })?.studio_wt ?? "")])).has(wt);
+  const stale = (wt: string) => (!wt.startsWith("local::") || !existsSync(wt.slice(7))) && !holds(wt);
   store.tx(() => {
     for (const [table, key] of [["observed_worktrees", "wt"], ["observed_workers", "wt"], ["observed_terminals", "handle"]] as const) {
       const rows = store.db.query(`SELECT ${key} AS k, wt FROM ${table} WHERE project = ? AND gone_at IS NULL AND wt IS NOT NULL AND COALESCE(host, 'local') = 'local'`)
