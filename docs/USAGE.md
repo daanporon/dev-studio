@@ -1922,6 +1922,8 @@ as you unless you saw it. A client that only reports (a phone, a daily summary) 
 - `--autonomy checkpoints` (default): the squad stops at checkpoints and waits for your
   answer. The Lead and Thinker ask their own questions (plan approval included), and the
   loop asks the PR questions (review, sign-off or waiver). They show under **Needs you**.
+  A PR question closes by itself once everything on it is cleared on GitHub (you or anyone else resolved the thread,
+  the check passed), and the PR goes on to its merge; one that still needs your approval stays.
   With `plan_self_start` on, a small plan that does what you already picked starts without its approval question ([Small plans that start by themselves](#small-plans-that-start-by-themselves)).
 - `--autonomy lfg`: fire-and-forget — the squad decides, logs the assumption, and
   keeps going; assumptions show on the board. See `conventions/autonomy.md`.

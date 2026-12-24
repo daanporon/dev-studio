@@ -372,12 +372,17 @@ const qprOf = (byNum: Map<string, Row>, slug: string, v: unknown) => {
   return { num, url: slug ? `https://github.com/${slug}/pull/${num}` : null, state: p ? prWord(p) : null };
 };
 
+// The project's PR rows, read once per render: every squad, closed ones too, asks for the same list.
+const repoPrs = (db: Db, label: string, slug: string): Row[] => slug
+  ? db.memo(`prs ${label} ${slug}`, () => db.all("SELECT * FROM observed_prs WHERE project = ? AND repo = ? AND pr IS NOT NULL ORDER BY pr", label, slug))
+  : [];
+
 // [{num, status, url}] per PR the squad touches: branch-matched PRs first (open + merged), then
 // recorded unit PRs and #NNNN in owns/framing. A free-text #NN (owns/framing) is only a PR row
 // when the repo has that PR — otherwise a stray "#123" in prose would render as a phantom PR.
 // A unit-recorded PR the observer hasn't seen yet renders with no status.
 function squadPrs(db: Db, label: string, st: any, slug: string) {
-  const prs = slug ? db.all("SELECT * FROM observed_prs WHERE project = ? AND repo = ? AND pr IS NOT NULL ORDER BY pr", label, slug) : [];
+  const prs = repoPrs(db, label, slug);
   const byNum = new Map(prs.map((p) => [String(p.pr), p]));
   const found: [string, string][] = [];
   const branches = prs.length ? squadBranches(db, label, st) : [];
@@ -2413,7 +2418,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
   };
   const prmap = Object.fromEntries(prs.map((p) => [p.num, p]));
   const prref = (n: string) => prmap[n] ?? { num: n, status: null, url: slug ? `https://github.com/${slug}/pull/${n}` : null };
-  const obByNum = new Map((slug ? db.all("SELECT * FROM observed_prs WHERE project = ? AND repo = ? AND pr IS NOT NULL", label, slug) : []).map((p) => [String(p.pr), p]));
+  const obByNum = new Map(repoPrs(db, label, slug).map((p) => [String(p.pr), p]));
   const qpr = (v: unknown) => qprOf(obByNum, slug, v);
   // A Builder's wait for CI: its unit's PR is open and its checks run (the reason activeAt reads).
   const checksOf = (x: any): Waiting | null => {
