@@ -2417,6 +2417,7 @@ describe("an idle Builder on a seat a ready unit waits for", () => {
     expect(text).toContain(`squad-state.sh ${sf} wait-on u1 <unit> --why`);
     expect(text).toContain(`squad-state.sh ${sf} wait-on u1 --ext-dep <owner/repo#n or ticket> --why`);
     expect(text).toContain(`squad-state.sh ${sf} set-unit-hold u1 on --why`);
+    expect(text).toContain("for a break in checks that run only on pull requests, wait on the repair PR with `--ext-dep` instead");
     for (const at of [T + 60, T + 3600, T + 86400]) expect(told(await l.tick(at)).length).toBe(0);
     worker(s, B, "idle", null, T + 86400);              // it worked, then sat down again
     expect(told(await l.tick(T + 86400 + 3599)).length).toBe(0);
