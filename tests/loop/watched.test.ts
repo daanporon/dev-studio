@@ -27,7 +27,7 @@ function insert(s: Store, table: string, row: Record<string, unknown>) {
 }
 
 // The fake: the answers by path, `since` and paging taken out of the key. A list, or a commit's files,
-// comes back one page at a time. A missing path is a 404; a string answer is a failure with that message.
+// comes back one page at a time; a commit asked without a page gives its first 300 files. A missing path is a 404; a string answer is a failure with that message.
 const FAKE = `const [, , answers, log, , path] = process.argv;
 import { appendFileSync, readFileSync } from "node:fs";
 appendFileSync(log, path + "\\n");
@@ -36,7 +36,7 @@ const all = JSON.parse(readFileSync(answers, "utf8"));
 if (!(key in all)) { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }
 if (typeof all[key] === "string") { console.error(all[key]); process.exit(1); }
 const per = Number(/per_page=(\\d+)/.exec(path)?.[1]), page = Number(/[?&]page=(\\d+)/.exec(path)?.[1]);
-const onePage = (v) => (!page ? v : Array.isArray(v) ? v.slice((page - 1) * per, page * per) : v.files ? { ...v, files: onePage(v.files) } : v);
+const onePage = (v) => (!page ? (v.files ? { ...v, files: v.files.slice(0, 300) } : v) : Array.isArray(v) ? v.slice((page - 1) * per, page * per) : v.files ? { ...v, files: onePage(v.files) } : v);
 console.log(JSON.stringify(onePage(all[key])));
 `;
 
@@ -231,7 +231,7 @@ describe("ds watched", () => {
   });
 
   test("a commit without a PR: a watched file on page two is found", () => {
-    const w = world({ [listing("contracts")]: [commit("a1", "direct", MON + H)], ...direct("a1", [...outside(100), file("contracts/late.sol")]) }, { folders: "contracts" });
+    const w = world({ [listing("contracts")]: [commit("a1", "direct", MON + H)], ...direct("a1", [...outside(300), file("contracts/late.sol")]) }, { folders: "contracts" });
     const out = w.watched().out;
     expect(ids(out)).toEqual([`${REPO}@a1`]);
     expect(out).toContain("| contracts/late.sol: modified, +1 -1");
