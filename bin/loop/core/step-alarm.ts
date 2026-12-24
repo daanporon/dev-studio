@@ -8,8 +8,8 @@
 //     on every project for a host-wide step. It is tried again next tick if it could not be written.
 //   - a tick where the step ran and did not fail ends the spell and resolves the card. So does IDLE_S without a run
 //     (the step is gone, or the loop was down). alerts.ts (alertGone) clears a card this could not.
-// actuator.ts is loaded only when a card is written or cleared: it reaches the board's data, which reaches tick.ts, and
-// a static import would close that circle.
+// actuator.ts is loaded only when a card is written or cleared: it imports tick.ts, which imports this file, and with a
+// static import here the board's data module was read before messages.ts had set the values it needs.
 // Open spells are read from the db once per process, so a healthy tick reads and writes nothing.
 import { redact } from "./redact.ts";
 import type { Row, Store } from "./store.ts";
@@ -19,11 +19,14 @@ type Spell = { step: string; project: string; since: number; last: number; fails
 const subject = (step: string) => `step:${step}`;
 const keyOf = (project: string, step: string) => `${project}\t${step}`;
 
-/** Is the failing spell of this step that began at `since` still open? */
-export function stepFailing(store: Store, project: string, step: string, since: number): boolean {
-  const e = store.get("episodes", { project, subject: subject(step), kind: KIND });
+/** Is the episode of this subject and kind that began at `since` still open? */
+export function spellOpen(store: Store, project: string, subject: string, kind: string, since: number): boolean {
+  const e = store.get("episodes", { project, subject, kind });
   return !!e && e.ended_at == null && Number(e.started_at) === since;
 }
+
+/** Is the failing spell of this step that began at `since` still open? */
+export const stepFailing = (store: Store, project: string, step: string, since: number) => spellOpen(store, project, subject(step), KIND, since);
 
 export class StepAlarm {
   private ran = new Map<string, { step: string; project: string; error: string | null }>();   // this tick

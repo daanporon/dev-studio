@@ -8,12 +8,14 @@
 // Neither blocks anyone. alerts.ts (alertGone) clears each once openPauses or waitOpen no longer lists it.
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
+import { spellOpen } from "../core/step-alarm.ts";
+import { roleName } from "../messages/messages.ts";
 import { alertAction } from "./alerts.ts";
 
 export const PAUSE_STUCK_S = 1800, ACCOUNT_WAIT_S = 7200, GAP_S = 600;
 export const KIND = "account_wait";
 const who = (m: Row) => `${m.role}${m.suffix ? ` ${m.suffix}` : ""}`;
-const key = (m: Row) => `${m.squad}.${m.role}${m.suffix ? `-${m.suffix}` : ""}`;
+const key = (m: Row) => `${m.squad}.${roleName(String(m.role), String(m.suffix ?? ""))}`;
 
 /** The members whose pause is not finished yet, each with its pause_members row's generation, reason and requested_at. */
 export function openPauses(store: Store, project: string): Row[] {
@@ -25,10 +27,7 @@ export function openPauses(store: Store, project: string): Row[] {
 }
 
 /** Is the wait for an account that began at `since` still on for this member? */
-export function waitOpen(store: Store, project: string, member: number, since: number): boolean {
-  const e = store.get("episodes", { project, subject: `member:${member}`, kind: KIND });
-  return !!e && e.ended_at == null && Number(e.started_at) === since;
-}
+export const waitOpen = (store: Store, project: string, member: number, since: number) => spellOpen(store, project, `member:${member}`, KIND, since);
 
 function pauses({ store, project, now }: TickCtx): Action[] {
   return openPauses(store, project).filter((p) => p.requested_at != null && now - Number(p.requested_at) >= PAUSE_STUCK_S).flatMap((p) => alertAction(store, {
