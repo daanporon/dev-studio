@@ -14,6 +14,8 @@
 //   GET /                      the page file, its Home Screen app title filled with the project's name
 //   GET /manifest.webmanifest  the web-app manifest (Add to Home Screen), named after the board's project
 //   GET /icon-180.png, /icon-192.png, /icon-512.png   the app icons beside the page file, cached a day; no other file there
+//   GET /api/closed-squad      one closed squad's debrief, plans and Try it page (?project=&file=)
+//   GET /api/prerequisites     every unit and PR a dependency wait can name
 //   GET /board.json            bin/board/board-data.ts's board, reused ~2s after its build so several open tabs share one; it and / go out gzipped
 //                              render (`?fresh=1`: render now); a failed render is 500 with the error ("stale since ...")
 //   GET /api/events?before=<id>|after=<id>|until=<epoch>&limit=50[&project=<label>][&squad=<slug|_studio>[&member=<worktree>]|&nosquad=1]
@@ -139,7 +141,7 @@ import { compressed, reuse } from "./http-reply.ts";
 import { closeSync, constants as fsc, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { nameProblem as clientNameProblem, removeClient } from "../mcp/clients.ts";
-import { briefingJson, buildBoard, loginOffer, chatJson, teamJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, doctorCutoff, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
+import { briefingJson, buildBoard, loginOffer, chatJson, teamJson, closedSquadJson, prerequisitesJson, feedbackJson, chatMember, messagesJson, askedJson, dsLabel, eventsAfter, eventsLists, eventsPage, lavishUrl, reviewTarget, doctorCutoff, FILE_ONLY_LIMITS, hostsJson, mcpClientsJson, limitsJson, questionsPage, rolesJson } from "./board-data.ts";
 import { isHostKey } from "../lib/host-settings.ts";
 import { knownHost } from "../loop/settings/host-settings.ts";
 import { isTestProject } from "../loop/settings/projects.ts";
@@ -254,9 +256,6 @@ function refused(check: () => unknown): Response | null {
 // The board's own uploads (chat-files/<topic>/): files ride only on a board chat or start.
 const FILES = { fileAt: (project: string, topic: string, name: string) => !!chatFileAt(project, topic, name) };
 const one = (s: Store, sql: string, ...a: (string | number | null)[]) => (s.db.query(sql).get(...a) as Row | null) ?? null;
-const pendingReq = (s: Store, kind: string, project: string, squad: string | null, field: string, value: string) =>
-  one(s, `SELECT id FROM requests WHERE kind = ? AND project = ? AND squad IS ? AND done_at IS NULL AND json_extract(payload, '$.' || ?) = ?`,
-    kind, project, squad, field, value);
 const squadRow = (s: Store, project: string, topic: string) =>
   one(s, "SELECT * FROM squads WHERE project = ? AND topic = ?", project, topic) ?? no(409, `no squad ${project}/${topic}`);
 const board = (s: Store, kind: string, payload: unknown, o: { project: string; squad?: string | null; member?: string | null }) =>
@@ -276,7 +275,6 @@ const pendingMember = (m: Row, kind: "restart" | "reload") => kind === "restart"
 // Newest row per (squad, role, suffix), as a Restart / Reload of the squad picks it.
 function wishAction(s: Store, project: string, action: string, topic: string, role: string): Response {
   const why = `board ${action}`;
-  if (pendingReq(s, "studio", project, topic || null, "action", action)) no(409, "already requested — waiting for the Studio");
   const ok = (wishes: number) => json(202, { ok: true, action, wishes });
   const live = "COALESCE(want,'') != 'gone' AND COALESCE(status,'') != 'gone'";
   if (action === "reload") {
@@ -400,8 +398,7 @@ async function request(req: Request) {
   if (Object.hasOwn(WISH_ACTIONS, action)) return write((s) => wishAction(s, project, action, topic, role));
   // update: bin/loop/fulfil/update.ts runs it.
   return write((s) => {
-    if (one(s, "SELECT id FROM requests WHERE kind = 'update' AND project = ? AND done_at IS NULL", project)
-      || pendingReq(s, "studio", project, null, "action", "update")) no(409, "already requested — an update is running");
+    if (one(s, "SELECT id FROM requests WHERE kind = 'update' AND project = ? AND done_at IS NULL", project)) no(409, "already requested — an update is running");
     return board(s, "update", { by: "board" }, { project });
   });
 }
@@ -1630,6 +1627,18 @@ function briefingGet(url: URL) {
   return json(200, { project, date, markdown: b.markdown, prs: b.prs });
 }
 
+function closedSquadGet(req: Request, url: URL) {
+  const project = url.searchParams.get("project") ?? "", file = url.searchParams.get("file") ?? "";
+  if (!NAME.test(project) || !file) return json(400, { error: "need project and file" });
+  if (scope.project && scope.project !== project) return json(403, { error: "project is outside this board's scope" });
+  const r = closedSquadJson(project, file);
+  return r ? compressed(req, "closed", JSON.stringify(r), 200, JSON_HEADERS) : json(404, { error: "no such closed squad" });
+}
+function prerequisitesGet(req: Request) {
+  const r = prerequisitesJson(scope.project);
+  return r ? compressed(req, "prerequisites", JSON.stringify(r), 200, JSON_HEADERS) : json(503, NO_DB);
+}
+
 function skillsGet(url: URL) {
   const project = url.searchParams.get("project") ?? "";
   if (!NAME.test(project)) return json(400, { error: "need project" });
@@ -2002,6 +2011,8 @@ async function get(req: Request, url: URL, server: Server<any>) {
   if (path === "/api/settings-export") return settingsExportGet(url);
   if (path === "/api/settings-import") return settingsImportGet(url);
   if (path === "/api/briefing") return briefingGet(url);
+  if (path === "/api/closed-squad") return closedSquadGet(req, url);
+  if (path === "/api/prerequisites") return prerequisitesGet(req);
   if (path === "/api/remove-project") return removalGet(url);
   if (path === "/api/close-check") return closeCheckGet(url);
   if (path === "/api/events") return eventsGet(url);
