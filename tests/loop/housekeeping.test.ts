@@ -1375,6 +1375,14 @@ describe("U1: the default token scan never reads the real session logs from a te
     expect(existsSync(join(s.root, "tokens.tsv.lock"))).toBe(false);
     expect(existsSync(join(s.root, "tokens.tsv"))).toBe(false);
   });
+  test("DS_TOKEN_DIR set to a missing folder and a temp root: no scan starts and no lock is left", async () => {
+    const { s } = root();
+    setEnv("DS_TOKEN_DIR", join(s.root, "no-such-folder"));
+    await run(s);
+    expect(existsSync(join(s.root, "tokens.tsv.lock"))).toBe(false);
+    await Bun.sleep(300);
+    expect(existsSync(join(s.root, "tokens.tsv"))).toBe(false);
+  });
   test("DS_TOKEN_DIR set to a fixture and a temp root: the scan runs over it", async () => {
     const { s, tok } = root(), tf = join(s.root, "tokens.tsv");
     const tw = join(tok, mangle(BUILDER.split("::")[1]));

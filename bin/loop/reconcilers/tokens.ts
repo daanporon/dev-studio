@@ -40,9 +40,10 @@ export function realLogScanAllowed(root: string, hostRoot = join(ROOT, "state"))
   if (process.env.DS_TOKEN_DIR) return true;
   try { return realpathSync(root) === realpathSync(hostRoot); } catch { return false; }
 }
-// Background scan: mkdir the lock or leave it to whoever holds it.
+// Background scan: mkdir the lock or leave it to whoever holds it. No log folder, no scan: the detached
+// script would outlive a test and recreate its removed temp root for the token cache.
 function refreshTokens(root: string, days: number, dir: string): void {
-  if (!realLogScanAllowed(root)) return;
+  if (!realLogScanAllowed(root) || !existsSync(dir)) return;
   const out = join(root, "tokens.tsv"), lock = `${out}.lock`;
   if (existsSync(lock) && Date.now() / 1000 - mtime(lock) > LOCK_STALE_S) { try { rmdirSync(lock); } catch { /* taken meanwhile */ } }
   try { mkdirSync(lock); } catch { return; }
