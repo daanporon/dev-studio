@@ -64,7 +64,7 @@ for sig in TERM INT HUP; do
   set +m
   for _ in $(seq 1 600); do [ -s "$TMP/stub-pid" ] && break; sleep 0.1; done
   check "$sig: the reviewer and what it started run" "4" "$(started)"
-  kill -"$sig" "$rp"; wait "$rp"; rc=$?
+  kill -s "$sig" "$rp"; wait "$rp"; rc=$?
   check "$sig: the script exits on it" "$((128 + $(kill -l "$sig")))" "$rc"
   check "$sig: no process is left" "0" "$(left)"
   stop_left
