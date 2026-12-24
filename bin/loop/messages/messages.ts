@@ -3,7 +3,7 @@
 // acks through `ds msg`; Orca only wakes the receiver (reconcilers/messages.ts → wake() → poke, and
 // fulfil/poke.ts marks the rows sending before that poke and delivered when it went out). A message
 // whose receiver is gone, or sent while Orca is down, stays undelivered and unread until the receiver
-// lives again; one a crash left sending is settled delivered, so it is never poked twice.
+// lives again (its sender is told once when the receiver is closed for good: reconcilers/messages.ts); one a crash left sending is settled delivered, so it is never poked twice.
 //
 // A receiver is `<project>/<squad>/<role>[-<suffix>]`: the role is the word before the first '-',
 // so the row outlives any one worker (a fresh Builder on the unit reads its predecessor's mail).

@@ -4,7 +4,8 @@
 // `seq` order (export-json.ts), the import and squad-state.sh turn the entries into rows (sync). An
 // answer marks the row answered and never deletes it:
 //   open(store, project, squad, entry)              a new open row (U15's board asks through it)
-//   answer(store, project, squad, id, text, via[, seq]) the open row answered + an events row question_answered
+//   answer(store, project, squad, id, text, via[, seq]) the open row answered + an events row question_answered;
+//                                                  the last open one also ends the squad's waiting-on-you
 // A question's id stays the same per asking (`plan-<short>` after a revision); two askings are told apart by
 // `since`, the entry's timestamp (the row's `asked_at`), which changes only when the question is asked again.
 // `seq` moves under unrelated questions (sync re-inserts rows), so it never names an asking across reads.
@@ -116,6 +117,12 @@ export function open(store: Store, project: string, squad: string, entry: Row): 
   return store.tx(() => insert(store, project, squad, columns(entry)));
 }
 
+// The squad's status follows its questions, whoever answers (board, terminal or loop): only `from` moves, so a blocked
+// or suspended squad stays as it is.
+function moveStatus(store: Store, project: string, squad: string, from: string, to: string): void {
+  store.db.run("UPDATE squads SET status = ? WHERE project = ? AND topic = ? AND status = ?", [to, project, squad, from]);
+}
+
 // Answer the open row(s) with this id, or only the open row `seq` when it is given (the board answers the
 // asking it chose; another open row with the same id stays open). An unknown or already answered id changes
 // nothing (null), so a second answer never overwrites the first.
@@ -130,6 +137,7 @@ export function answer(store: Store, project: string, squad: string, id: string,
     }
     const r = rows[rows.length - 1];
     store.event("question_answered", { project, squad, payload: { id, title: r.title ?? r.question ?? null, answer: answerText, via } });
+    if (!pending(store, project, squad).length) moveStatus(store, project, squad, "waiting-on-you", "running");
     return { ...r, status: "answered", answer: answerText, answered_via: via, answered_at: at };
   });
 }
@@ -152,14 +160,16 @@ export function drop(store: Store, project: string, squad: string, reason: strin
 // An operator answer (board or MCP) that never reached the agent (its `answer` request gave up): the question goes
 // back to open so the operator can answer it again. Only a row the operator answered is reopened: the row
 // `seq` (the one the board answered), else the newest with this id — never an earlier asking of a
-// re-asked id, whose answer is history.
+// re-asked id, whose answer is history. A blocking one puts the squad back on waiting-on-you, which the answer ended.
 export function reopen(store: Store, project: string, squad: string, id: string, seq?: number): boolean {
   return store.tx(() => {
     const row = seq ?? (store.db.query("SELECT MAX(seq) AS s FROM questions WHERE project = ? AND squad = ? AND id = ?").get(project, squad, id) as { s: number | null }).s;
     const n = row == null ? 0 : store.db.run("UPDATE questions SET status = 'open', answer = NULL, answered_via = NULL, answered_at = NULL "
       + "WHERE seq = ? AND project = ? AND squad = ? AND id = ? AND status = 'answered' AND (answered_via = 'board' OR answered_via LIKE 'mcp:%')", [row, project, squad, id]).changes;
-    if (n) store.event("question_reopened", { project, squad, payload: { id } });
-    return n > 0;
+    if (!n) return false;
+    store.event("question_reopened", { project, squad, payload: { id } });
+    if (store.get("questions", { seq: row })?.blocking === 1) moveStatus(store, project, squad, "running", "waiting-on-you");
+    return true;
   });
 }
 
