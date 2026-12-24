@@ -26,13 +26,14 @@ export function mainInterval(): number {
 /** When the loop last read the repo's runs (0: it never could). */
 export const mainRead = (store: Store, repo: string): number => Number(store.get("episodes", { project: "", subject: repo, kind: READ_KIND })?.observed_at ?? 0);
 
-function isRedNow(store: Store, repo: string): boolean {
-  const rows = store.db.query("SELECT subject, result FROM episodes WHERE project = '' AND kind = ?").all(HEALTH_KIND) as Row[];
-  return rows.some((r) => {
-    if (String(r.subject).split("|")[0] !== repo) return false;
+/** The workflows that hold a wait on the repo's main now, by name: green once, newest run failed, not ignored. */
+export function redWorkflows(store: Store, repo: string): string[] {
+  const rows = store.db.query("SELECT subject, result FROM episodes WHERE project = '' AND kind = ? ORDER BY subject").all(HEALTH_KIND) as Row[];
+  return rows.flatMap((r) => {
+    if (String(r.subject).split("|")[0] !== repo) return [];
     let h: Health | null = null;
     try { h = JSON.parse(String(r.result)); } catch { /* a torn row says nothing */ }
-    return !!h?.seen && !h.last.ok && h.spell?.stage !== "ignore";
+    return h?.seen && !h.last.ok && h.spell?.stage !== "ignore" ? [h.name] : [];
   });
 }
 
@@ -40,7 +41,7 @@ function isRedNow(store: Store, repo: string): boolean {
 export function mainState(store: Store, repo: string, since = 0): MainState {
   const read = mainRead(store, repo);
   if (!read) return "not read yet";
-  if (isRedNow(store, repo)) return "red";
+  if (redWorkflows(store, repo).length) return "red";
   return read > since ? "green" : "not read yet";
 }
 
