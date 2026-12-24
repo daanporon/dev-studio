@@ -83,12 +83,9 @@ unset DS_MEMBER DS_WT DS_GEN DS_START_MEMBER DS_START_GEN
 unset DS_STATE_ROOT
 
 OUT="$(mktemp -d)"
-# No test scans the host's real session logs: an unset DS_TOKEN_DIR becomes an empty temp dir (bun tests
-# get the same from tests/loop/preload-token-dir.ts).
-if [ -z "${DS_TOKEN_DIR:-}" ]; then
-  mkdir -p "$OUT/token-dir"
-  export DS_TOKEN_DIR="$OUT/token-dir"
-fi
+# No test scans the host's real session logs: an unset DS_TOKEN_DIR becomes a temp path (bun tests get the
+# same from tests/loop/preload-token-dir.ts). It is not created, so the loop starts no background scan.
+[ -n "${DS_TOKEN_DIR:-}" ] || export DS_TOKEN_DIR="$OUT/token-dir"
 # squad-cpu-usage U3: the bun tests' migrated template loop.db (tests/loop/preload-db-template.ts), built once
 # for the run and shared by every job; under $OUT so the temp-dirs guard below never sees it.
 [ -n "${DS_LOOP_DB_TEMPLATE_DIR:-}" ] || export DS_LOOP_DB_TEMPLATE_DIR="$OUT/db-template"

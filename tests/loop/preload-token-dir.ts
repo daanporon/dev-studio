@@ -1,7 +1,8 @@
-// bun test preload: DS_TOKEN_DIR defaults to an empty temp dir, so no test's tokens reconciler scans the
-// host's real ~/.claude/projects (KTD4). An explicit DS_TOKEN_DIR is kept.
+// bun test preload: DS_TOKEN_DIR defaults to a temp path, so no test's tokens reconciler scans the host's
+// real ~/.claude/projects (KTD4). The folder is not created, so no detached scan starts either. An explicit
+// DS_TOKEN_DIR is kept.
 import { setDefaultTimeout } from "bun:test";
-import { mkdirSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // A role terminal carries DS_STATE_ROOT set to the live state, and a test run by hand from it would read and
@@ -10,8 +11,8 @@ delete process.env.DS_STATE_ROOT;
 // U233: every test gets 30 s unless it sets its own limit (an explicit one still wins). Set here because
 // bun 1.4.4 ignores `[test] timeout` in bunfig.toml, while it does apply `preload`.
 setDefaultTimeout(30_000);
-// The dir is ours when we made it: each file makes it in beforeAll and removes it in afterAll (bun test never
-// fires process exit handlers), so a run leaves no temp dir behind.
+// The path is ours when we chose it: a test may create it, so each file removes it in afterAll (bun test never
+// fires process exit handlers) and a run leaves no temp dir behind.
 const ownToken = !process.env.DS_TOKEN_DIR;
 if (ownToken) process.env.DS_TOKEN_DIR = join(tmpdir(), `ds-token-dir-${process.pid}`);
 const tokenDir = process.env.DS_TOKEN_DIR as string;
@@ -24,8 +25,7 @@ installTempRootsHook();
 
 // tests/loop.sh runs bun with --isolate, so each file starts from the environment and working directory the
 // preloads set; nothing here compares or restores them per file.
-import { afterAll, beforeAll } from "bun:test";
-beforeAll(() => { if (ownToken) mkdirSync(tokenDir, { recursive: true }); });
+import { afterAll } from "bun:test";
 afterAll(() => {
   if (ownToken) rmSync(tokenDir, { recursive: true, force: true });
 });
