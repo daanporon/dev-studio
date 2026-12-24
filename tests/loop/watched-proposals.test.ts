@@ -28,10 +28,12 @@ const key = path.replace(/since=[^&]+/, "since").replace(/[?&](per_page=\\d+|pag
 const all = JSON.parse(readFileSync(answers, "utf8"));
 if (!(key in all)) { console.error("gh: Not Found (HTTP 404)"); process.exit(1); }
 const got = all[key];
-console.log(JSON.stringify(key.endsWith("since") ? got.filter((c) => Date.parse(c.commit.committer.date) >= since) : got));
+const per = Number(/per_page=(\\d+)/.exec(path)?.[1]), page = Number(/[?&]page=(\\d+)/.exec(path)?.[1]);
+const onePage = (v) => (!page ? v : Array.isArray(v) ? v.slice((page - 1) * per, page * per) : v.files ? { ...v, files: onePage(v.files) } : v);
+console.log(JSON.stringify(onePage(key.endsWith("since") ? got.filter((c) => Date.parse(c.commit.committer.date) >= since) : got)));
 `;
 
-type Change = { n: number; at: number; by?: string; title?: string; file?: string; merged?: boolean };
+type Change = { n: number; at: number; by?: string; title?: string; file?: string; merged?: boolean; outside?: number };
 const id = (n: number) => `${REPO}#${n}`;
 
 function world(changes: Change[], days = [1]) {
@@ -64,7 +66,7 @@ function world(changes: Change[], days = [1]) {
   for (const c of changes) {
     answers[`repos/${REPO}/pulls/${c.n}`] = { number: c.n, title: c.title ?? `change ${c.n}`, body: "", merged_at: c.merged === false ? null : iso(c.at),
       user: { login: c.by ?? "bo", type: "User" }, head: { ref: `topic/${c.n}` }, base: { ref: "main", repo: { default_branch: "main" } } };
-    answers[`repos/${REPO}/pulls/${c.n}/files`] = [{ filename: c.file ?? "contracts/a.sol", status: "modified", additions: 1, deletions: 1, patch: "+x" }];
+    answers[`repos/${REPO}/pulls/${c.n}/files`] = c.outside ? Array.from({ length: c.outside }, (_, i) => ({ filename: `web/${i}.ts` })) : [{ filename: c.file ?? "contracts/a.sol", status: "modified", additions: 1, deletions: 1, patch: "+x" }];
   }
   const fake = join(d, "gh.ts"), file = join(d, "answers.json");
   writeFileSync(fake, FAKE);
@@ -219,6 +221,14 @@ describe("filing", () => {
 });
 
 describe("skipping and catching up", () => {
+  test("a change cut at GitHub's 3000 files, none of them watched, can be proposed or skipped", () => {
+    const w = world([{ n: 1, at: MON + H, outside: 3000 }, { n: 2, at: MON + 2 * H, outside: 3000 }]);
+    expect(w.listed()).toEqual([1, 2]);
+    expect(w.propose("huge", [1]).out).toContain("Filed proposal c1 (huge) with 1 change.");
+    expect(w.skip(2).out.trim()).toBe(`Skipped ${id(2)}.`);
+    expect([w.rows(), w.listed()]).toEqual([["1 c1", "2 skipped: comments only"], []]);
+  }, 60_000);
+
   test("a skip records why and the change is not listed again; one in a proposal cannot be skipped", () => {
     const w = world(three);
     expect(w.skip(1).out.trim()).toBe(`Skipped ${id(1)}.`);
