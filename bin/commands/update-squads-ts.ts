@@ -65,7 +65,7 @@ export async function run(argv: string[]): Promise<number> {
 
   writeOut(`update-squads: [${label}] 1/2 — rewriting role briefs (CLAUDE.local.md) so every worktree is current…\n`);
   const failed: string[] = [];
-  if ((await inherit([join(ROOT, "bin", "hooks", "reassert-roles.sh"), label])) !== 0) { failed.push("the role briefs"); writeErr("update-squads: rewriting the role briefs FAILED (reassert-roles, see above)\n"); }
+  if ((await inherit([join(ROOT, "bin", "hooks", "reassert-roles.sh"), label, "--wait", "300"])) !== 0) { failed.push("the role briefs"); writeErr("update-squads: rewriting the role briefs FAILED (reassert-roles, see above)\n"); }
 
   let n = 0, studioWish = false;
   if (need !== "none") {

@@ -52,5 +52,12 @@ ok "studio's old rewake hook moved"   "grep -q 'bin/hooks/rewake-hook.sh' '$TMP/
 ok "old rewake hook moved to hooks/"  "grep -q 'bin/hooks/rewake-hook.sh' '$TMP/wtLead/.claude/settings.local.json'"
 ok "no old rewake hook path left"     "! grep -q 'bin/rewake-hook.sh' '$TMP/wtLead/.claude/settings.local.json'"
 
+# A brief that cannot be written (CLAUDE.local.md is a folder): exit 1, so update-squads keeps its marker.
+rm "$TMP/wtLead/CLAUDE.local.md"; mkdir "$TMP/wtLead/CLAUDE.local.md"
+rc=0; BACKEND="$TMP/fakeps" "$ROOT/bin/hooks/reassert-roles.sh" "$LABEL" >"$TMP/out" 2>&1 || rc=$?
+ok "unwritable brief: exits 1"       "[ $rc -eq 1 ]"
+ok "unwritable brief: named"         "grep -qF '$TMP/wtLead/CLAUDE.local.md: ' '$TMP/out'"
+ok "unwritable brief: counted"       "grep -qF '1 role brief(s) could not be written' '$TMP/out'"
+
 echo "reassert-roles: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

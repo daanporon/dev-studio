@@ -43,7 +43,8 @@ commit bin/something.ts
 upd proj --auto
 check rc 0 "$RC"; check wishes 0 "$(wishes)"; has summary "update-squads: [proj] none — code — 0 wish(es)" "$OUT"
 check "marker moved" "$(git -C "$FX" rev-parse HEAD)" "$(rev rev)"; check "marker need" none "$(rev need)"
-has "briefs rewritten" "reassert proj" "$(cat "$CALLS")"
+# --wait: on a migrated root the script only files a request, so its exit code says nothing without it.
+has "briefs rewritten, and waited for" "reassert proj --wait 300" "$(cat "$CALLS")"
 
 echo "3. instructions: a reload wish only for the members whose role file changed"
 commit roles/builder.md; commit bin/other.ts
