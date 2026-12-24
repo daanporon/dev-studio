@@ -2230,6 +2230,23 @@ describe("stall-checks U1: a squad at rest", () => {
     expect(at(await l.tick(T + 100 + 4000))).toEqual([]);
   });
 
+  test("a board answer to the last open question puts the squad back on running, and the stop is poked", async () => {
+    const { s } = rest(), l = loop(s);
+    s.db.run("UPDATE squads SET status = 'waiting-on-you' WHERE topic = 'lc'");
+    askOpen(s, "fx", "lc", { id: "q", blocking: true, question: "?", asker: "lead" });
+    expect(at(await l.tick(T)).length).toBe(0);
+    answer(s, "fx", "lc", "q", "go on", "board");
+    expect((s.get("squads", { project: "fx", topic: "lc" }) as Row).status).toBe("running");
+    expect(at(await l.tick(T + 5)).length).toBe(1);
+  });
+
+  test("a squad an older answer left on waiting-on-you is poked too; a blocked one is not", async () => {
+    const a = rest(); a.s.db.run("UPDATE squads SET status = 'waiting-on-you' WHERE topic = 'lc'");
+    expect(at(await loop(a.s).tick(T)).length).toBe(1);
+    const b = rest(); b.s.db.run("UPDATE squads SET status = 'blocked' WHERE topic = 'lc'");
+    expect(at(await loop(b.s).tick(T)).length).toBe(0);
+  });
+
   test("a working member, an open question, an open unit PR, a future wait_until, a pause, an idle episode or rest_min 0: no poke", async () => {
     const a = rest(); worker(a.s, LEAD, "working"); expect(at(await loop(a.s).tick(T))).toEqual([]);
     const b = rest(); askOpen(b.s, "fx", "lc", { id: "q", blocking: false, question: "?", asker: "lead" }); expect(at(await loop(b.s).tick(T))).toEqual([]);

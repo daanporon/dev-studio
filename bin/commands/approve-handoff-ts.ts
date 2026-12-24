@@ -66,7 +66,7 @@ export async function run(argv: string[]): Promise<number> {
       writeOut(sf.out); writeErr(sf.err);
       if (sf.rc !== 0) return sf.rc;
     }
-    // A board answer closes the question without ending waiting-on-you: with nothing left open, the squad runs.
+    // A squad still on waiting-on-you with nothing left open runs again (an answer outside `answer()`, or one from before it ended the wait).
     const now = readJson(STATE);
     if (now?.status === "waiting-on-you" && !(now.waiting_on_you ?? []).length) {
       const ss = await runCmd([SS, STATE, "set-status", "running"]);
