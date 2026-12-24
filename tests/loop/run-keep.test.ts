@@ -99,7 +99,7 @@ describe("U264: a write drops the Run it is about", () => {
   });
   test("a write that names no subject cannot be placed: every copy goes (and orca.ts counts `drop unplaced`)", () => {
     const k = kept();
-    expect(k.write(["orchestration", "gate-resolve", "--id", "gate_1", "--json"])).toBeNull();
+    expect(k.write(["orchestration", "reply", "--id", "msg_1", "--json"])).toBeNull();
     expect(k.left(k.tick)).toEqual([]);
     expect(k.left(k.keep)).toEqual([]);
     rmSync(k.r, { recursive: true, force: true });
@@ -110,7 +110,7 @@ describe("U264: a write drops the Run it is about", () => {
     expect(runsOfWrite(["orchestration", "run-use", "--id", "run_9", "--json"], [k.tick])).toEqual(["run_9"]);
     expect(runsOfWrite(["orchestration", "ask", "--question", "q", "--to", "run:run_9"], [k.tick])).toEqual(["run_9"]);
     expect(runsOfWrite(["terminal", "close", "--worktree", "id:wt_1", "--all", "--json"], [k.tick])).toEqual(["run_1"]);
-    expect(runsOfWrite(["orchestration", "gate-create", "--task", "task_3", "--json"], [k.tick])).toEqual(["run_3"]);
+    expect(runsOfWrite(["orchestration", "dispatch", "--task", "task_3", "--json"], [k.tick])).toEqual(["run_3"]);
     expect(runsOfWrite(["orchestration", "send", "--to", "@worktree:wt_2", "--from", "term_lead1", "--json"], [k.tick]).sort()).toEqual(["run_1", "run_2"]);
     rmSync(k.r, { recursive: true, force: true });
   });

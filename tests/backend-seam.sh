@@ -67,10 +67,7 @@ case "$op" in
   send-worker)    : ;;
   reply)          : ;;
   ask)            echo '{"answer":"stub"}' ;;
-  gate-create)    echo "gate_stub" ;;
-  gate-resolve)   : ;;
   current)        echo "${STUB_CURRENT:-}" ;;
-  attention)      if [ -n "${STUB_ATTENTION:-}" ]; then printf '%s\n' "$STUB_ATTENTION"; fi ;;
   activity)       if [ -n "${STUB_ACTIVITY:-}" ]; then printf '%b' "$STUB_ACTIVITY"; fi ;;
   inbox-wait)     if [ -n "${STUB_MSG:-}" ]; then printf '%s\n' "$STUB_MSG"; fi ;;
   worktree-rm)    : ;;
@@ -92,7 +89,6 @@ case "$op" in
                   # STUB_HOOK_FILE: note whether the rewake hook is armed at the moment the Studio starts.
                   [ -z "${STUB_HOOK_FILE:-}" ] || { [ -f "$STUB_HOOK_FILE" ] && echo "hook armed" || echo "hook missing"; } >> "$STUB_LOG"
                   echo "term_studio" ;;
-  gate-list)      echo 0 ;;
   ps)             if [ -n "${STUB_PS:-}" ]; then printf '%s' "$STUB_PS"; else echo '{"result":{"worktrees":[]}}'; fi ;;
   *) exit 2 ;;
 esac

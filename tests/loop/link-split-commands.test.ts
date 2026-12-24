@@ -272,7 +272,7 @@ describe("main's checks of a split or newly forwarded call", () => {
     expect(call(s, ["ship-mode-ts", "realp", "direct-PR"])).toMatchObject({ ok: false });
     expect(call(s, ["ship-mode-ts", "otherp"])).toMatchObject({ ok: false });
     for (const op of ["send", "send-worker", "reply", "ask"]) expect(call(s, ["orch-ts", op, "x"])).toMatchObject({ ok: true });
-    for (const op of ["worker-done", "gate-create"]) expect(call(s, ["orch-ts", op])).toMatchObject({ ok: false });
+    for (const op of ["worker-done", "run-create"]) expect(call(s, ["orch-ts", op])).toMatchObject({ ok: false });
     expect(call(s, ["ds-feedback-ts", "the board was slow"])).toMatchObject({ ok: true });
   });
 

@@ -157,10 +157,6 @@ case "$sub" in
     echo '{"result":{"messages":[{"id":"m1","run_id":"run_1","to_handle":"run:run_1","read":0,"type":"status","created_at":"2026-10-16T10:00:00Z"},{"id":"m2","run_id":"run_1","to_handle":"run:run_1","read":1,"created_at":"2026-10-16T10:01:00Z"},{"id":"m3","run_id":"run_1","to_handle":"run:run_1","read":0,"type":"heartbeat","created_at":"2026-10-16T10:02:00Z"},{"id":"m4","run_id":"run_2","to_handle":"run:run_2","read":0,"created_at":"2026-10-16T10:03:00Z"},{"id":"m5","run_id":"run_1","to_handle":"term_x","read":0,"created_at":"2026-10-16T10:04:00Z"}]}}' ;;
   "orchestration reply")        echo '{"result":{}}' ;;
   "orchestration ask")          echo '{"result":{"answer":"yes"}}' ;;
-  "orchestration gate-create")
-    if [ -n "${ORCA_CREATE_OUT:-}" ]; then echo "$ORCA_CREATE_OUT"; else echo '{"result":{"gate":{"id":"gate_1"}}}'; fi ;;
-  "orchestration gate-resolve") echo '{"result":{}}' ;;
-  "orchestration gate-list")    echo '{"result":{"gates":[{},{}]}}' ;;
   "orchestration worker-list")
     # The run-reclaim path filters server-side by --terminal-state and paginates. Model that:
     # reclaimable spans TWO pages (cursor c1) to exercise the loop; retained is one page.
@@ -345,9 +341,6 @@ compact() {
       if   $s == "run-create" or $s == "run-show" or $s == "run-use" then
         (if .run then {runId: .run.id, objective: .run.objective} else . end)
       elif $s == "task-create" then (if .task then {taskId: .task.id, status: .task.status} else . end)
-      elif $s == "gate-create" or $s == "gate-resolve" then
-        (if .gate then {gateId: .gate.id, taskId: .gate.task_id, status: .gate.status} else . end)
-      elif $s == "gate-list" then {gates: [.gates[]? | {id, taskId: .task_id, status}], runId}
       elif $s == "worker-list" then
         {workers: [.workers[]? | {dispatchId, taskId, state: .workerState, terminal: .agentTerminalHandle,
                                   terminalState, workspace: .resource.worktreeId}],
@@ -393,11 +386,9 @@ run() { : > "$ORCA_LOG"; "$ADAPTER" "$@"; }
 # --- entity_id extraction ----------------------------------------------------
 eq "run-create id"  "$(run run-create 'obj')"               "run_123"
 eq "task-create id" "$(run task-create run_1 spec title)"   "task_123"
-eq "gate-create id" "$(run gate-create task_1 'ok?')"       "gate_1"
 # Orca 1.4.246 (2026-11-02) prints a COMPACT result for --json unless --full is passed: the id
 # moved from .result.run.id to .result.runId (etc.). Both shapes must yield the entity id — and
-# a compact gate (which also carries its taskId) and task (whose envelope may name its runId)
-# must yield THEIR OWN id, not the parent's.
+# a compact task (whose envelope may name its runId) must yield ITS OWN id, not the parent's.
 eq "run-create id (compact)"  "$(ORCA_CREATE_OUT='{"ok":true,"result":{"runId":"run_57ffe13540e9","objective":"squad: x"}}' run run-create 'obj')" "run_57ffe13540e9"
 eq "task-create id (compact)" "$(ORCA_CREATE_OUT='{"ok":true,"result":{"taskId":"task_9","runId":"run_1","status":"ready"}}' run task-create run_1 spec title)" "task_9"
 # Every orchestration --json call must ask for --full (the compact view drops what we parse).
@@ -410,8 +401,6 @@ FAKE_WS_UNOBSERVED=1 DS_WORKER_START_RETRIES=1 "$ADAPTER" worker-start run_1 wtX
 eq "worker-start: a start not yet observed is not a failure" "$ws_rc" "0"
 : > "$ORCA_LOG"; "$ADAPTER" worker-start run_1 wtX spec claude opus >/dev/null 2>&1 || true
 hasnt "worker-start asks for the concise view" "$(grep 'worker-start' "$ORCA_LOG")" "--full"
-eq "gate-create id (compact)" "$(ORCA_CREATE_OUT='{"ok":true,"result":{"gateId":"gate_9","taskId":"task_1","status":"pending"}}' run gate-create task_1 'ok?')" "gate_9"
-eq "gate-list count" "$(run gate-list run_1)"               "2"
 
 # --- adopt binds the coordinator seat with a PLAIN run-use (so the Lead can start
 # workers). --takeover-legacy is invalid on this build (host-confirmed) and must NOT be
@@ -484,7 +473,6 @@ states="$(run worker-states)"
 has "waiting maps"  "$states" "wA	waiting"
 has "done maps"     "$states" "wB	done"
 has "no-agent=idle" "$states" "wC	idle"
-has "attention lists waiting" "$(run attention)" "a"
 # a long last message keeps its END (where a closing question sits), not its start
 long="$(printf 'x%.0s' $(seq 1 300))Ship it?"
 export ORCA_PS_PRIMARY="{\"result\":{\"worktrees\":[{\"worktreeId\":\"wL\",\"displayName\":\"l\",\"agents\":[{\"state\":\"idle\",\"lastAssistantMessage\":\"$long\"}]}]}}"
@@ -605,16 +593,6 @@ hasnt "inbox-peek does NOT block (--wait)"   "$(cat "$ORCA_LOG")" "--wait"
 has "inbox-peek-self uses --peek, no --run"  "$(cat "$ORCA_LOG")" "orchestration check --peek"
 hasnt "inbox-peek-self does NOT pass --unread" "$(cat "$ORCA_LOG")" "--unread"
 
-# capacity reports a live-resource count (terminals) — not a long-poll gauge (push-on-idle wake
-# means agents hold ~0 long-polls at rest, so terminal count no longer maps to the 16 cap).
-# No prefix -> machine-wide totalCount.
-eq "capacity reports the terminal count + label" "$("$ADAPTER" capacity 2>/dev/null || true)" "$(printf '3\tterminals')"
-# With a name-prefix -> scoped to THIS studio: join worktree ps (displayName startswith prefix -> path)
-# against terminals' worktreePath. Only tab_studio (/p/ds-foo-lead-bar) belongs to ds-foo- => count 1.
-eq "capacity scopes to the studio prefix" \
-  "$(ORCA_PS_PRIMARY='{"result":{"worktrees":[{"displayName":"ds-foo-lead-bar","path":"/p/ds-foo-lead-bar"},{"displayName":"main","path":"/p/main"}]}}' "$ADAPTER" capacity "ds-foo-" 2>/dev/null || true)" \
-  "$(printf '1\tterminals')"
-
 # worker-detail enriches/ acts via the LIVE terminal handle per worktree, keyed on
 # terminalState=="active" (NOT dispatch status — the two are separate accounting).
 det="$("$ADAPTER" worker-detail run_1 2>/dev/null || true)"
@@ -681,9 +659,7 @@ unset DS_WORKER_START_BACKOFF FAKE_WS_COUNTER
 # terminal-activity: the newest output time per worktree (the sweep's "hung" signal).
 eq "terminal-activity: max lastOutputAt per worktree" "$("$ADAPTER" terminal-activity 2>/dev/null || true)" "$(printf 'repo1::/p/lead\t250')"
 
-# inbox-unread: unread real messages to the Run, read from the unfenced host-wide inbox listing.
-eq "inbox-unread: only unread, non-heartbeat, to this Run" "$("$ADAPTER" inbox-unread run_1 2>/dev/null || true)" "$(printf '1792144800\tm1')"
-# inbox-unread-all: the same filter for every Run and worker, from one host-wide read.
+# inbox-unread-all: unread real messages for every Run and worker, from one unfenced host-wide inbox listing.
 eq "inbox-unread-all: every unread non-heartbeat message, with its handle and Run" "$("$ADAPTER" inbox-unread-all 2>/dev/null || true)" \
   "$(printf 'run:run_1\trun_1\t1792144800\tm1\nrun:run_2\trun_2\t1792144980\tm4\nterm_x\trun_1\t1792145040\tm5')"
 

@@ -168,7 +168,7 @@ describe("a squad on a contract backend (U11)", () => {
       expect(r.trustAtCreate[bp]).toBe(true);
       expect(JSON.parse(readFileSync(join(r.home, ".claude.json"), "utf8")).numStartups).toBe(3);
       // No Run, no task, no coordinator, no Orca call for this squad; the fake was asked for by name.
-      expect(r.s.db.query("SELECT COUNT(*) AS n FROM orca_runs WHERE project = 'fx' AND squad = ?").get(SQ)).toEqual({ n: 0 });
+      expect(r.s.db.query("SELECT COUNT(*) AS n FROM squads WHERE project = 'fx' AND topic = ? AND (run_id IS NOT NULL OR task_id IS NOT NULL)").get(SQ)).toEqual({ n: 0 });
       expect(orcaFor(r)).toEqual([]);
       expect(new Set(r.made)).toEqual(new Set(["tmux"]));
     });

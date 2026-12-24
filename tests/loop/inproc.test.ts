@@ -168,7 +168,7 @@ describe("a Run's reads across ticks", () => {
       if (mode === "send") await cli(["terminal", "send", "--terminal", "term_run_5_1", "--text", "hi", "--json"]);
       if (mode === "unknown") await cli(["terminal", "send", "--terminal", "term_nowhere", "--text", "hi", "--json"]);
       if (mode === "consume") await cli(["orchestration", "check", "--run", "run_9", "--terminal", "term_lead", "--json"]);
-      if (mode === "unplaced") await cli(["orchestration", "gate-resolve", "--id", "gate_1", "--json"]);
+      if (mode === "unplaced") await cli(["orchestration", "reply", "--id", "msg_1", "--json"]);
     });
     await f.tick(); await f.tick();
     mode = "send";
@@ -187,7 +187,7 @@ describe("a Run's reads across ticks", () => {
     expect(calls(/^orchestration worker-list/)).toBe(0);
     mode = "unplaced";
     t = await f.tick();
-    expect(t.dropped_by).toEqual({ "orchestration gate-resolve": 1, unplaced: 1 });
+    expect(t.dropped_by).toEqual({ "orchestration reply": 1, unplaced: 1 });
     expect(calls(/^orchestration worker-list/)).toBe(16);
     f.s.close();
   });
@@ -197,7 +197,7 @@ describe("a Run's reads across ticks", () => {
     const f = fixture(runs);
     await f.tick(); await f.tick();
     // a write goes out during the tick
-    const w = new Loop(f.s, { observers: [{ name: "w", scope: "host", async run() { await cli(["orchestration", "gate-resolve", "--id", "gate_1", "--json"]); } }], reconcilers: [] },
+    const w = new Loop(f.s, { observers: [{ name: "w", scope: "host", async run() { await cli(["orchestration", "reply", "--id", "msg_1", "--json"]); } }], reconcilers: [] },
       { act() {} }, { projects: () => ["p"], signals: async () => ({ terminals: readFileSync(join(data, "terminals.json"), "utf8"), unread: "" }) });
     await w.tick(T);
     expect(existsSync(join(f.s.root, "loop", "orca-keep")) ? readFileSync(join(f.s.root, "loop", "orca-keep", "state.json"), "utf8") : "").toBeTruthy();

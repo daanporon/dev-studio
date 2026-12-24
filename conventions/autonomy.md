@@ -21,8 +21,7 @@ terminal (`conventions/escalation.md`). The asker then runs
 `squad-state.sh <state> resolve-question <id> --answer "<answer>"`, which moves the status
 back to `running` once no question is open. Never leave a decision only in the Lead's
 terminal — if the operator has to read a worktree to find it, the board has failed its one job.
-(`orch.sh` still has the `gate-create` and `gate-resolve` verbs, but checkpoints are not raised
-with them: the board does not read Orca gates.)
+(Checkpoints are never Orca gates: the board does not read those.)
 
 The checkpoints:
 

@@ -112,10 +112,6 @@ async function signals() {
   if (t.code !== 0 || u.code !== 0) throw new Error("signals: a read failed");
   return { terminals: t.out, unread: u.out };
 }
-// U254 spike, off by default: Orca reads through one long-lived helper (bin/backend/orca-client.ts), this process only.
-if (process.env.DS_ORCA_CLIENT === "1") {
-  try { (await import("../backend/orca-client.ts")).enableOrcaClient(true); } catch { /* no bin/backend: the CLI */ }
-}
 // Between ticks: true when the checkout's HEAD moved loop code and this process should end (exit 75).
 async function codeChanged(): Promise<boolean> {
   const c = code?.check();
