@@ -49,8 +49,8 @@ export async function run(argv: string[]): Promise<number> {
     if (rc !== null) return rc;
   }
 
-  let n = 0;
-  const write = async (wt: string, role: string, topic = "", runId = "") => { await writeRoleFile(wt, role, LABEL, topic, runId); n++; };
+  let n = 0, failed = 0;
+  const write = async (wt: string, role: string, topic = "", runId = "") => { if (await writeRoleFile(wt, role, LABEL, topic, runId)) n++; else failed++; };
   // U185: move any hook entry still naming a pre-folder bin path to bin/hooks/.
   const rewriteHooks = async (wt: string) => {
     const path = await worktreePath(wt);
@@ -95,5 +95,6 @@ export async function run(argv: string[]): Promise<number> {
   }
 
   writeOut(`reassert-roles: wrote ${n} role brief(s) for '${LABEL}' — poke/restart each agent so it re-reads (or it applies on its next session start)\n`);
+  if (failed) { writeErr(`reassert-roles: ${failed} role brief(s) could not be written\n`); return 1; }
   return 0;
 }
