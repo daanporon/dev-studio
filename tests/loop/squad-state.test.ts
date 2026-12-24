@@ -32,29 +32,16 @@ const rows = (s: Store, sql: string, ...a: string[]) => s.db.query(sql).all(...a
 const doc = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 
 describe("the store backend", () => {
-  test("a restart wait and placement are stored on the member and its unit", () => {
-    const { root: r, file } = root(true);
-    expect(ss(r, file, "add-unit", "unit", "wt", "", "--tier", "hard").code).toBe(0);
-    expect(ss(r, file, "add-member", "builder", "unit", "wt", "--agent", "claude", "--model", "opus").code).toBe(0);
-    expect(ss(r, file, "set-member-wait", "wt", "2000000000").code).toBe(0);
-    const s = store(r);
-    expect(s.get("members", {wt:"wt"})?.status).toBe("waiting");
-    expect(s.get("units", {project:"p",squad:"s",slug:"unit"})?.wait_until).toBe(2000000000);
-    expect(ss(r, file, "set-member-model", "wt", "opus", "--agent", "claude", "--account", "acct").code).toBe(0);
-    expect(s.get("members", {wt:"wt"})).toMatchObject({status:"running",account:"acct",placed_at:expect.any(Number)});
-    expect(s.get("units", {project:"p",squad:"s",slug:"unit"})?.wait_until).toBeNull();
-  });
-
   test("done with no debrief works (debrief-in-needs-you U2)", () => {
     const { root: r, file } = root(true);
-    expect(ss(r, file, "set-task", "t").code).toBe(0);
+    expect(ss(r, file, "set-framing", "t").code).toBe(0);
     expect(ss(r, file, "set-status", "done").code).toBe(0);
     expect(doc(file).debrief ?? null).toBeNull();
   });
 
   test("done needs no debrief; the debrief lives in the stored squad doc and its export (U1)", () => {
     const { root: r, file } = root(true);
-    expect(ss(r, file, "set-task", "t").code).toBe(0);
+    expect(ss(r, file, "set-framing", "t").code).toBe(0);
     expect(ss(r, file, "set-debrief", "").code).toBe(1);
     expect(ss(r, file, "set-debrief", "shipped #1\nTry it: nothing to try by hand — docs only\n").code).toBe(0);
     const s = store(r);
@@ -100,14 +87,14 @@ describe("the store backend", () => {
     // One an older add-unit stored.
     if (marked) store(r).db.run("UPDATE units SET builder_wt = '-', deps = ?, doc = json_set(doc, '$.builder_wt', '-', '$.deps', json(?)) WHERE slug = 'u-dep'", [JSON.stringify(["-", "u-dash"]), JSON.stringify(["-", "u-dash"])]);
     else writeFileSync(file, JSON.stringify({ ...doc(file), units: doc(file).units.map((u: Record<string, unknown>) => (u.slug === "u-dep" ? { ...u, builder_wt: "-", deps: ["-", "u-dash"] } : u)) }));
-    expect(ss(r, file, "set-task", "t").code).toBe(0);
+    expect(ss(r, file, "set-framing", "t").code).toBe(0);
     expect([unit("u-dep").builder_wt, unit("u-dep").deps]).toEqual(["", ["u-dash"]]);
     if (marked) expect(rows(store(r), "SELECT builder_wt, deps FROM units WHERE slug = 'u-dep'")).toEqual([{ builder_wt: "", deps: JSON.stringify(["u-dash"]) }]);
   });
 
   test("done refuses a planned or held unit, once per hold kind, and names its command (squad-done-definition U2)", () => {
     const { root: r, file } = root(true);
-    expect(ss(r, file, "set-task", "t").code).toBe(0);
+    expect(ss(r, file, "set-framing", "t").code).toBe(0);
     expect(ss(r, file, "set-debrief", "d\nTry it: nothing to try by hand — x").code).toBe(0);
     expect(ss(r, file, "add-unit", "plain").code).toBe(0);
     expect(ss(r, file, "add-unit", "fup", "--hold").code).toBe(0);
@@ -132,19 +119,19 @@ describe("the store backend", () => {
     writeFileSync(file.replace(/\.json$/, "-try-it.md"), "# Try it\n\n1. one\n");
     expect(ss(r, file, "set-status", "done").code).toBe(0);
     const t = root(true);
-    expect(ss(t.root, t.file, "set-type", "testing").code).toBe(0);
     expect(ss(t.root, t.file, "set-debrief", "d").code).toBe(0);
+    store(t.root).db.run("UPDATE squads SET type = 'testing' WHERE topic = 's'");
     expect(ss(t.root, t.file, "add-unit", "held", "--hold").code).toBe(0);
     expect(ss(t.root, t.file, "set-status", "done").code).toBe(0);
   });
 
   test("DS_STATE_ROOT is honoured: the mark of another root leaves a file in JSON mode", () => {
     const marked = root(true), plain = root(false);
-    expect(ss(marked.root, plain.file, "set-task", "t").code).toBe(0);
+    expect(ss(marked.root, plain.file, "set-framing", "t").code).toBe(0);
     expect(existsSync(join(marked.root, "loop.db"))).toBe(false);
     expect(existsSync(join(plain.root, "loop.db"))).toBe(false);
-    expect(ss(marked.root, marked.file, "set-task", "t").code).toBe(0);
-    expect(rows(store(marked.root), "SELECT task_id FROM squads WHERE project = 'p' AND topic = 's'")).toEqual([{ task_id: "t" }]);
+    expect(ss(marked.root, marked.file, "set-framing", "t").code).toBe(0);
+    expect(rows(store(marked.root), "SELECT json_extract(doc, '$.framing') AS framing FROM squads WHERE project = 'p' AND topic = 's'")).toEqual([{ framing: "t" }]);
   });
 
   test("the mark written mid-sequence switches the next write to the store, keeping the file's state", () => {
@@ -153,17 +140,17 @@ describe("the store backend", () => {
     ss(r, file, "enqueue-question", "q1", "lead", "true", "Ship?");
     expect(existsSync(join(r, "loop.db"))).toBe(false);
     writeFileSync(join(r, ".loop-migrated"), "");
-    expect(ss(r, file, "set-task", "t").code).toBe(0);
+    expect(ss(r, file, "set-framing", "t").code).toBe(0);
     const s = store(r);
     expect(rows(s, "SELECT slug FROM units WHERE squad = 's'")).toEqual([{ slug: "u1" }]);
     expect(rows(s, "SELECT id, status FROM questions")).toEqual([{ id: "q1", status: "open" }]);
-    expect(rows(s, "SELECT json_extract(payload, '$.cmd') AS cmd FROM events WHERE kind = 'squad_state'")).toEqual([{ cmd: "set-task" }]);
-    expect(doc(file).task_id).toBe("t");
+    expect(rows(s, "SELECT json_extract(payload, '$.cmd') AS cmd FROM events WHERE kind = 'squad_state'")).toEqual([{ cmd: "set-framing" }]);
+    expect(doc(file).framing).toBe("t");
   });
 
   test("concurrent writes from two processes both land", async () => {
     const { root: r, file } = root(true);
-    ss(r, file, "set-task", "t");
+    ss(r, file, "set-framing", "t");
     const env = { ...process.env, DS_STATE_ROOT: r };
     const run = (prefix: string) => (async () => {
       for (let i = 0; i < 8; i++) {
@@ -219,7 +206,6 @@ describe("callers pass the answer", () => {
     const { root: r, file } = root(true);
     const plan = join(r, "p", "squads", "s-feature-plan.md");
     writeFileSync(plan, "# Plan\n\nU1 — First thing — deps: none — Tier: standard\n");
-    ss(r, file, "set-lead", "wt-lead");
     ss(r, file, "enqueue-question", "plan-feature", "lead", "true", "Approve the plan?");
     // orch.sh is the only outward call; a stub records it instead.
     const bin = tmp(), log = join(bin, "orch.log");

@@ -56,18 +56,7 @@ const DEFAULT = '{"task_id":null,"run_id":null,"lead_wt":null,"members":[],"work
 
 const USAGE = `usage: squad-state.sh <file> <command> [args]
   get
-  set-task         <task_id>
-  set-run          <run_id>
-  set-lead         <lead_worktree_id>
   add-member       <role> <suffix> <wt> [--owns <item>]... [--for <thinker>] [--agent <a>] [--model <m>] [--effort <e>] [--host <h>] [--account <id>] [--fallback]
-  remove-member    <wt>
-  rekey-member     <old-wt> <new-wt>   (Orca rotated a worktree id; repoint in place)
-  add-member-owns  <wt> <item>
-  set-member-for   <wt> <thinker-scope>   (fix a Builder's routing in place)
-  set-member-model <wt> <model> [effort] [--agent <a>] [--account <id>] [--fallback 0|1]  (record what a member was restarted on; --account "" = the default login)
-  mark-member-restarting <wt>   (restart-role.sh, before it stops the member: its stop is no crash)
-  set-member-wait <wt> <epoch>   (a stopped member waiting for a restart pick)
-  add-worktree     <worktree_id>    (legacy; prefer add-member)
   add-unit         <slug> [builder_worktree_id] [plan|-] [deps] [--hold] [--tier standard|hard] [--about <text>] [--link <url>]... [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>|main]...   (--link = an http(s) page with more on the unit; --about = what the unit does, shown in the board overlay; deps = comma-separated unit slugs it waits on; --hold = minor follow-up, never auto-dispatched; --tier = the Thinker's Builder tier; --ext-dep = another squad's unit, a GitHub PR (as here or its URL), or this squad's red main, it waits on)
   register-plan    <plan>    (takes exactly these two arguments; a relative <plan> that exists from the current directory is read there; register every unit line of an approved plan — \`U<n> — <title> — deps: U<m>… | none — Tier: standard|hard [— ext-deps: <squad>/<slug>|<owner>/<repo>#<n>|main[, …]] [— Lane: light|normal [(rule: <id>)]] [— HELD]\` —
                    with plan, deps as slugs, tier; all-or-nothing (exit 1 names the bad line, writes nothing); idempotent.
@@ -78,7 +67,6 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   wait-off         <slug> [<dep-slug>|main] [--ext-dep <squad>/<slug>|<owner>/<repo>#<n>|main]...   (remove the wait; the loop clears the pause it made)
   drop-ext-dep     <slug> <squad>/<slug>|<owner>/<repo>#<n>|main    (stop waiting on it, e.g. a missing peer unit or a PR that was closed)
   ext-deps-status  <slug>    (per ext dep: <squad>/<slug>\\t<done|dispatched|planned|closed-done|missing>, or <owner>/<repo>#<n>\\t<merged|open|closed|missing|not read yet>, or main:<owner>/<repo>\\t<red|green|not read yet>)
-  unit-tier        <slug>    (prints the unit's Builder tier; untagged or unknown = hard)
   set-unit-tier    <slug> <standard|hard>    (standard -> hard also marks it escalated)
   ready-units         (planned, non-held units whose deps and ext deps are all satisfied and not waiting — dispatchable now; a dep on a cancelled unit counts when its work landed elsewhere, see cancel-unit)
   set-unit-hold    <slug> on|off [--why <text>] [--pr <owner/repo#n>] [--until <ISO time|HH:MM|+Nh|+Nm>]    (on requires a reason, and on a unit already held replaces the reason; a planned unit is frozen, a dispatched one waits on something outside the squad and gets no pokes until off, or until --pr merges or --until passes (the first); off releases only a reasoned hold)
@@ -86,11 +74,9 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   set-unit-about   <slug> <text>    (say what a unit that exists does; "" clears it; register-plan sets a plan unit's text from the plan again)
   set-unit-approval <slug> --why <text>    (its PR merges only once a person approved its head: the operator's Approve on the board, or a GitHub approval from a person with write access; never taken off)
   set-unit-urgent  <slug> on|off [--why <text>]    (on marks a planned or dispatched unit urgent — its Builder starts next, even at max_builders; refused on done or cancelled; off releases it)
-  set-unit-wait    <slug> <epoch>    (no account/model free: hold the unit until then; "" clears)
   set-unit-status  <slug> <planned|dispatched|done> [builder_worktree_id] [--no-pr]   (refuses done/dispatched on a cancelled unit — set it planned to revive it, which clears the cancel fields; refuses done without a recorded PR unless --no-pr, and on the loop's store refuses done while the recorded PR is not observed MERGED — the loop marks it done on the merge)
   set-unit-pr      <slug> <pr-number>    (record the unit's PR; "" clears it)
   cancel-unit      <slug> [--into <unit-slug|U<n>|#N|PR#N>] [--why <text>] [--check]   (writes a cancellation wish; the loop closes the Builder, removes its dirty worktree and closes its open PR while preserving branches)
-  add-leftover     <wt> <path> <branch> <reason> <waits_on> [--unit <slug>] [--file <f>]... [--n-files <n>] [--unpushed <n>]   (record a worktree that couldn't be removed without losing work; upsert by wt)
   drop-leftover    <wt>
   leftovers           (one line per leftover: wt\\tpath\\tbranch\\tn_files\\tunpushed\\twaits_on)
   set-into-merged  <slug>    (the cancelled unit's into-PR merged — its dependents unblock)
@@ -103,16 +89,10 @@ const USAGE = `usage: squad-state.sh <file> <command> [args]
   set-proposal-status <id> <proposed|approved|spawned|dismissed> [--why <text>] [--spawned-as <topic>]
   set-devenv       <where-the-dev-env-is-reachable>
   add-cleanup      <shell-command>    (run on close; e.g. stop a stack)
-  add-assignment   <builder> <unit> <thinker>    (legacy; derived from members)
-  set-repo         <repo-selector>
-  set-host         <saved-env-or-empty>
   set-framing      <framing-text>
   set-name         <name>   (the squad's display name, at most 60 characters; "" clears it; a closed squad is refused)
   set-debrief      <text> | --file <path>   (the squad's debrief — six parts, the sixth "Try it" from the approved plan — the Lead writes it when the loop asks at archive; empty is refused; also records debrief_at and debrief_units)
-  set-spawn        <repo> <host> <framing>   (all three at once)
-  set-type         <feature|testing>
   keep-researchers <on|off>   (on: the loop keeps the squad's finished Researchers and their worktrees until it closes or suspends; off, the default: it retires them)
-  set-autonomy     <checkpoints|lfg>
   set-status       <running|blocked|waiting-on-you|suspended|done|failed>   (done refuses while a feature squad has a unit dispatched, planned or held — a unit is done when its PR merges)
   enqueue-question <id> <asker> <blocking:true|false> <question> [card_wt] [suggestion] [why] [options A|B|C] [title] [choices JSON [{label,does}]] [picker JSON {source,tool_use_id,transcript_path,picker_answerable}] [pr number] [doc_path]
   decide-question  <same arguments as enqueue-question> <decision JSON {risk,why,unit,plan}>   (afk-decide: the asking answered at once with its suggestion via afk and an afk_decisions row, in one write; never on the board; a loop root only)
@@ -806,10 +786,6 @@ function main(argv: string[]): void {
 
   switch (cmd) {
     case "get": return void write(1, b.raw());
-    case "set-task": need(1); return set((d) => { d.task_id = a[0]; });
-    case "set-run": need(1); return set((d) => { d.run_id = a[0]; });
-    case "set-lead": need(1); return set((d) => { d.lead_wt = a[0]; });
-    case "add-worktree": need(1); return set((d) => { d.worktrees = unique([...arr(d.worktrees), a[0]]); });
     case "add-member": {
       // The squad's full roster: one entry per member (Lead + roles + fanned workers), recording role,
       // suffix, worktree, what it owns (plans for a Thinker, unit(s) for a Builder, env for a Tester —
@@ -840,79 +816,6 @@ function main(argv: string[]): void {
         d.leftovers = arr(d.leftovers).filter((l) => l?.wt !== wt);
       });
     }
-    case "remove-member":
-      need(1);
-      return set((d) => { d.members = arr(d.members).filter((m) => m?.wt !== a[0]); derive(d); });
-    case "rekey-member":
-      // Orca rotated a worktree's id: point the member, lead_wt, units[].builder_wt and leftovers at the
-      // live id IN PLACE (nothing else about the member changed), then re-derive.
-      need(2);
-      return set((d) => {
-        const [old, nu] = a;
-        d.members = arr(d.members).map((m) => (m?.wt === old ? { ...m, wt: nu } : m));
-        d.lead_wt = alt(d.lead_wt, "") === old ? nu : d.lead_wt ?? null;
-        if (Array.isArray(d.units)) d.units = d.units.map((u: J) => (alt(u?.builder_wt, "") === old ? { ...u, builder_wt: nu } : u));
-        d.leftovers = arr(d.leftovers).map((l) => (l?.wt === old ? { ...l, wt: nu } : l));
-        derive(d);
-      });
-    case "add-member-owns":
-      need(2);
-      return set((d) => { d.members = arr(d.members).map((m) => (m?.wt === a[0] ? { ...m, owns: unique([...arr(m.owns), a[1]]) } : m)); });
-    case "set-member-for":
-      // Fix a member's `for` in place (add-member would wipe agent/model/effort); re-derives assignments.
-      need(2);
-      return set((d) => { d.members = arr(d.members).map((m) => (m?.wt === a[0] ? { ...m, for: a[1] } : m)); derive(d, false); });
-    case "set-member-model":
-      // Record the model a member runs on after a restart, and when (started: the crash window and spawn
-      // grace date a start from it; since stays the first spawn, the squad's spend start). Unknown wt is an error.
-      need(2);
-      return set((d) => {
-        if (!arr(d.members).some((m) => m?.wt === a[0])) die(1, `squad-state: set-member-model: no member with wt '${a[0]}'`);
-        let i = 2, effort = "";
-        if (i < a.length && !a[i].startsWith("--")) effort = a[i++];
-        // Each flag given is set; one not given is left as it was. --account "" drops the field (default login).
-        const flags: Record<string, string> = {};
-        for (; i < a.length; i += 2) {
-          if (!["--agent", "--account", "--fallback"].includes(a[i])) die(2, `squad-state: set-member-model: unknown option '${a[i]}'`);
-          if (i + 1 >= a.length) die(1, `squad-state: set-member-model: ${a[i]} needs a value`);
-          flags[a[i].slice(2)] = a[i + 1];
-        }
-        d.members = arr(d.members).map((m) => {
-          if (m?.wt !== a[0]) return m;
-          const n = { ...m, model: a[1], started: nowDate(), placed_at: now(), status: "running" };
-          if (b instanceof StoreBackend) b.store.fact("member_placed", [
-            { table: "members", key: { project: b.project, squad: b.topic, wt: a[0] }, set: { placed_at: now(), status: "running" } },
-          ], { project: b.project, squad: b.topic, member: a[0] });
-          if (effort !== "") n.effort = effort;
-          if ("agent" in flags) n.agent = flags.agent;
-          if ("account" in flags) { if (flags.account === "") delete n.account; else n.account = flags.account; }
-          if ("fallback" in flags) { if (flags.fallback === "1" || flags.fallback === "true") n.fallback = true; else delete n.fallback; }
-          return n;
-        });
-        d.units = arr(d.units).map((u) => {
-          if (u.builder_wt !== a[0] && !arr(d.members).some((m) => m.wt === a[0] && m.suffix === u.slug)) return u;
-          const n = { ...u }; delete n.wait_until; return n;
-        });
-      });
-    case "set-member-wait":
-      need(2);
-      if (!/^[0-9]+$/.test(a[1])) die(2, "squad-state: set-member-wait: epoch must be digits");
-      return set((d) => {
-        const m = arr(d.members).find((m) => m.wt === a[0]);
-        if (!m) die(1, `squad-state: set-member-wait: no member with wt '${a[0]}'`);
-        m.status = "waiting";
-        if (b instanceof StoreBackend) b.store.fact("member_waiting", [
-          { table: "members", key: { project: b.project, squad: b.topic, wt: a[0] }, set: { status: "waiting" } },
-        ], { project: b.project, squad: b.topic, member: a[0] });
-        d.units = arr(d.units).map((u) => u.builder_wt === a[0] || u.slug === m.suffix ? { ...u, wait_until: Number(a[1]) } : u);
-      });
-    case "mark-member-restarting":
-      // A restart is under way (U64): until set-member-model stamps the new start, the old dispatch's
-      // stop and the gap with no agent are restart-role's own doing, not a standing role's crash.
-      need(1);
-      return set((d) => { d.members = arr(d.members).map((m) => (m?.wt === a[0] ? { ...m, restarting: nowDate() } : m)); });
-    case "set-repo": need(1); return set((d) => { d.repo = a[0]; });
-    case "set-host": need(1); return set((d) => { d.host = a[0] === "" ? null : a[0]; });
     case "set-framing": need(1); return set((d) => { d.framing = a[0]; });
     case "set-name": {
       // rename-squads-option U1: the squad's display name (squad-name.ts is the one rule). "" takes it back. A squad with no live
@@ -936,7 +839,6 @@ function main(argv: string[]): void {
       // debrief_at and debrief_units say when and over which units: the archive names the units added after it.
       return set((d) => { d.debrief = text; d.debrief_at = nowDate(); d.debrief_units = unitsOf(d).map((u) => u?.slug).filter((x) => typeof x === "string"); });
     }
-    case "set-spawn": need(3); return set((d) => { d.repo = a[0]; d.host = a[1] === "" ? null : a[1]; d.framing = a[2]; });
     case "add-unit": {
       // Upsert a plan unit by slug (idempotent). deps = comma-separated slugs it waits on (a DAG: it is
       // dispatchable once every dep is done). --hold marks a minor follow-up ready-units never surfaces;
@@ -1067,9 +969,6 @@ function main(argv: string[]): void {
       for (const r of unique(unitsOf(doc).filter((u) => u?.slug === a[0]).flatMap((u) => arr(u.ext_deps)))) say(`${raw(r)}\t${extStatus(file, b, raw(r), firstUnit(unitsOf(doc), a[0]))}`);
       return;
     }
-    case "unit-tier":
-      need(1);
-      return say(raw(unitsOf(b.load()).filter((u) => u?.slug === a[0] && truthy(u.tier)).map((u) => u.tier)[0] ?? "hard"));
     case "set-unit-tier":
       need(2);
       if (a[1] !== "standard" && a[1] !== "hard") die(2, `squad-state: invalid tier '${a[1]}' (standard|hard)`);
@@ -1221,11 +1120,6 @@ function main(argv: string[]): void {
         });
       });
     }
-    case "set-unit-wait":
-      // No account/model is free for this unit's Builder: hold it until <epoch> (ready-units skips it).
-      need(2);
-      if (a[1] !== "" && !/^[0-9]+$/.test(a[1])) die(2, "squad-state: set-unit-wait: epoch must be digits");
-      return set((d) => units(d, (u) => { const n = { ...u }; if (a[1] === "") delete n.wait_until; else n.wait_until = Number(a[1]); return n; }));
     case "set-unit-status": {
       need(2);
       const st = a[1];
@@ -1282,25 +1176,6 @@ function main(argv: string[]): void {
       return set((d) => knownUnit(d, (u) => { const n = { ...u }; if (pr === "") delete n.pr; else n.pr = pr; return n; }));
     }
     case "cancel-unit": return cancelUnit(file, a, b);
-    case "add-leftover": {
-      // A worktree that couldn't be removed without losing work (close-role keeps it; the sweep drops it
-      // once provably safe). Upsert by wt; files keeps the first 20 names (n_files carries the total).
-      need(5);
-      const [wt, path, branch, reason, waits] = a;
-      let unit = "", n = "", up = "";
-      const files: string[] = [];
-      for (let i = 5; i < a.length; i++) {
-        const f = a[i];
-        if (!["--unit", "--file", "--n-files", "--unpushed"].includes(f)) die(2, `squad-state: add-leftover: unexpected arg '${f}'`);
-        const v = value(i++, `squad-state: add-leftover: ${f} needs a value`);
-        if ((f === "--n-files" || f === "--unpushed") && !/^[0-9]+$/.test(v)) die(2, `squad-state: add-leftover: ${f} must be digits`);
-        if (f === "--unit") unit = v; else if (f === "--file") files.push(v); else if (f === "--n-files") n = v; else up = v;
-      }
-      return set((d) => {
-        d.leftovers = [...arr(d.leftovers).filter((l) => l?.wt !== wt), { wt, path, branch, reason, waits_on: waits, files: files.slice(0, 20),
-          n_files: n === "" ? files.length : Number(n), unpushed: up === "" ? 0 : Number(up), recorded_at: nowDate(), ...(unit === "" ? {} : { unit }) }];
-      });
-    }
     case "drop-leftover": need(1); return set((d) => { d.leftovers = arr(d.leftovers).filter((l) => l?.wt !== a[0]); });
     case "leftovers":
       for (const l of arr(b.load().leftovers)) {
@@ -1405,23 +1280,12 @@ function main(argv: string[]): void {
       // A teardown command close-squad runs (a dev server, a docker stack started detached). No dup.
       need(1);
       return set((d) => { d.cleanup = unique([...arr(d.cleanup), a[0]]); });
-    case "add-assignment":
-      need(3);
-      return set((d) => { d.assignments = [...arr(d.assignments), { builder: a[0], unit: a[1], thinker: a[2] }]; });
-    case "set-autonomy":
-      need(1);
-      if (a[0] !== "checkpoints" && a[0] !== "lfg") die(2, `squad-state: invalid autonomy '${a[0]}'`);
-      return set((d) => { d.autonomy = a[0]; });
     case "keep-researchers":
       // researcher-retire U1: on keeps the squad's finished Researchers (reconcilers/members.ts retires them by default).
       need(1);
       if (a[0] !== "on" && a[0] !== "off") die(2, `squad-state: keep-researchers: want on|off (got '${a[0]}')`);
       if (!b.live()) die(1, `squad-state: keep-researchers: ${basename(file, ".json")} has no live squad (closed or never started)`);
       return set((d) => { if (a[0] === "on") d.keep_researchers = true; else delete d.keep_researchers; });
-    case "set-type":
-      need(1);
-      if (a[0] !== "feature" && a[0] !== "testing") die(2, `squad-state: invalid type '${a[0]}'`);
-      return set((d) => { d.type = a[0]; });
     case "set-status": {
       need(1);
       if (!["running", "blocked", "waiting-on-you", "suspended", "done", "failed"].includes(a[0])) die(2, `squad-state: invalid status '${a[0]}'`);

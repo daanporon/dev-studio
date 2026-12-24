@@ -46,6 +46,7 @@ function imported(): Store {
 //   ok           prints "did <args>"
 //   fail         "boom" on stderr, exit 1 (retried)
 //   wait <epoch> "WAIT <epoch>", exit 3 (nothing free until then)
+//   refuse       "no" on stderr, exit 2 (not retried)
 function child(s: Store): string {
   const f = join(s.root, "child.sh");
   writeFileSync(f, `#!/usr/bin/env bash
@@ -54,6 +55,7 @@ case "$1" in
   ok) echo "did $*" ;;
   fail) echo "boom" >&2; exit 1 ;;
   wait) echo "WAIT $2: no account free"; exit 3 ;;
+  refuse) echo "no" >&2; exit 2 ;;
 esac
 `);
   chmodSync(f, 0o755);
@@ -192,12 +194,12 @@ describe("stale script replays (U159)", () => {
   });
 });
 
-describe("message and finish requests", () => {
-  test("a send runs its replay once and the request is done with the output", async () => {
+describe("finish requests", () => {
+  test("a finish runs its replay once and the request is done with the output", async () => {
     const s = imported(), a = rig(s);
-    const { row } = s.request("send-role", replay(s, "send-role", "send-role:fx:k", "ok", "demo", "lead"), { key: "send-role:fx:k", project: "fx", squad: "demo" });
+    const { row } = s.request("finish-unit", replay(s, "finish-unit", "finish-unit:fx/demo/lead@k", "ok", "demo", "lead"), { key: "finish-unit:fx/demo/lead@k", project: "fx", squad: "demo" });
     await a.loop.tick(T);
-    expect(claim(s, `req:${row.id}`, "send-role")!.state).toBe("running");
+    expect(claim(s, `req:${row.id}`, "finish-unit")!.state).toBe("running");
     await a.act.drain();
     const r = s.db.query("SELECT * FROM requests WHERE id = ?").get(Number(row.id)) as Row;
     expect(r.done_at).toBe(T);
@@ -222,6 +224,16 @@ describe("message and finish requests", () => {
     expect(runs(s)).toHaveLength(2);
     // Given up, the same key asks again.
     expect(s.request("finish-unit", replay(s, "finish-unit", "finish-unit:fx/demo/u1@abc", "ok"), { key: "finish-unit:fx/demo/u1@abc", project: "fx", squad: "demo" }).created).toBe(true);
+  });
+
+  test("a refused finish fails at once and is not run again", async () => {
+    const s = imported(), a = rig(s);
+    const { row } = s.request("finish-unit", replay(s, "finish-unit", "finish-unit:fx/demo/u1@abc", "refuse"), { key: "finish-unit:fx/demo/u1@abc", project: "fx", squad: "demo" });
+    await a.tick(T);
+    const r = s.db.query("SELECT * FROM requests WHERE id = ?").get(Number(row.id)) as Row;
+    expect(r.done_at).toBe(T);
+    expect(JSON.parse(String(r.result))).toEqual({ ok: false, error: "child.sh exit 2: no" });
+    expect(runs(s)).toHaveLength(1);
   });
 
   describe("U11: a finish-unit for a unit already finished", () => {
@@ -256,15 +268,12 @@ describe("message and finish requests", () => {
     });
   });
 
-  test("a send without --project alerts its squad's project when given up and its sender can't be told (U75: else it is poked)", async () => {
+  test("a finish without --project alerts its squad's project when given up", async () => {
     tries = process.env.DS_LOOP_SEND_TRIES;
     process.env.DS_LOOP_SEND_TRIES = "1";
     const s = imported(), a = rig(s);
-    s.db.run("INSERT INTO observed_terminals (project, handle, observed_at) VALUES ('fx', 'term_asker', 100)");
-    a.orca.fail("poke-terminal", { code: 1, out: "", err: "terminal send failed" });
-    s.request("send-peer", replay(s, "send-peer", "send-peer::k", "fail"), { key: "send-peer::k", squad: "demo" });
+    s.request("finish-unit", replay(s, "finish-unit", "finish-unit::k", "fail"), { key: "finish-unit::k", squad: "demo" });
     await a.tick(T);
-    const f = join(s.root, "fx", "alerts.json");
-    expect((JSON.parse(readFileSync(f, "utf8")).alerts as Row[]).filter((x) => x.title === "Message not delivered")).toHaveLength(1);
+    expect(alerts(s).map((x) => x.question)).toEqual(["The loop could not run finish-unit: child.sh exit 1: boom"]);
   });
 });

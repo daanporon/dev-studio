@@ -35,6 +35,7 @@ async function rig() {
   const s = open(d);
   stores.push(s);
   importJson(s);
+  s.db.run("UPDATE units SET wait_until = NULL");   // the fixture's waiting unit is not under test: its Builder would take a start slot
   process.env.DS_LOOP_RETRY_S = "1";
   for (const [role, value] of [["lead", "claude sonnet always"], ["thinker", "claude opus always"], ["builder", "claude opus ondemand"]] as const)
     s.upsert("config", { project: "fx", file: "roles.conf", key: role }, { value, observed_at: T });

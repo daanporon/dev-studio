@@ -262,22 +262,6 @@ describe("member wishes", () => {
     expect(member(s, id)).toMatchObject({ status: "running", account: "acct-c" });
   });
 
-  test("a restarted loop retires an old member capacity deadline without creating two starts", async () => {
-    const s = imported(), id = builder(s, "legacy");
-    s.want("member", String(id), "running");
-    const before = rig(s, { pick: async () => ({ wait: T + 7200 }) });
-    const a = (await before.tick(T)).actions.find(a => a.kind === "member")!;
-    s.upsert("episodes", { project: "fx", subject: a.subject, kind: "action:member" }, { state: "pending", next_at: T + 7200,
-      episode_key: a.episode, action: JSON.stringify({ action: a, tries: 0 }), started_at: T, source: "loop", observed_at: T });
-    s.event("action_pending", { project: "fx", payload: { subject: a.subject, kind: a.kind, episode: a.episode, wait: "no account free", at: T + 7200 } });
-    s.upsert("members", { id }, { status: "waiting" });
-    const after = rig(s); await after.act.boot(s, T + 1);
-    await after.tick(T + 1); await after.tick(T + 2);
-    expect(after.r.made).toHaveLength(1);
-    expect(member(s, id)).toMatchObject({ status: "running", account: "acct-b" });
-    expect(claim(s, a)).toMatchObject({ state: "done", next_at: null });
-  });
-
   test.each(["cx", null])("an unfinished limit wish walks the allowed pipeline from the top (account %s)", async (account) => {
     const s = imported(), id = builder(s, "pipeline");
     s.upsert("config", { project: "fx", file: "roles.conf", key: "builder" }, { value: "claude opus ondemand - codex:gpt-6.1-sol:low", observed_at: T });
@@ -498,7 +482,7 @@ describe("pokes", () => {
   test("a wake() poke whose episode ended before it was acted is dropped", async () => {
     const s = imported();
     s.upsert("observed_workers", { project: "fx", wt: THINKER }, { state: "idle", observed_at: T });
-    const ctx: TickCtx = { store: s, project: "fx", tick: 1, now: T, fired: [], poked: new Set() };
+    const ctx: TickCtx = { store: s, project: "fx", tick: 1, now: T, poked: new Set() };
     const w = wake(ctx, THINKER, "you have mail", "mail", "m1");
     expect(w.status).toBe("sent");
     s.db.run("UPDATE episodes SET ended_at = ? WHERE kind = 'wake:mail'", [T]);   // it answered meanwhile
@@ -547,41 +531,6 @@ describe("giving up", () => {
     const alerts = JSON.parse(readFileSync(join(s.root, "fx", "alerts.json"), "utf8")).alerts.filter((x: Row) => x.title === "Start failed");
     expect(alerts.length).toBe(1);
   });
-});
-
-describe("request files", () => {
-  // bun test runs in UTC without exporting TZ, so jq gets the zone the loop's Date sees.
-  const sweepHhmm = (since: number) => Bun.spawnSync(["jq", "-rn", "--argjson", "s", String(since), '$s|strflocaltime("%H:%M")'],
-    { env: { ...process.env, TZ: Intl.DateTimeFormat().resolvedOptions().timeZone } }).stdout.toString().trim();
-  const listSweep = (s: Store) => { const d = join(s.root, "fx", "sweep"); return existsSync(d) ? readdirSync(d).sort() : []; };
-
-  test("a dead Lead's restart request has the sweep's name and content, and no marker file is written", async () => {
-    const s = imported(), before = listSweep(s), since = T - 1234;
-    const a: Action = { project: "fx", squad: "demo", member: LEAD, subject: "demo.lead", kind: "request-restart", episode: "dead|1",
-      payload: { target: "_studio", key: "demo.lead", who: "lead", topic: "demo", cause: "dead", since } };
-    const sw: Action = { project: "fx", squad: "demo", member: THINKER, subject: "demo.thinker", kind: "request-switch", episode: "limit|1",
-      payload: { target: "demo", key: "demo.thinker", what: "thinker of demo (usage limit on acct-a: weekly)", command: "bin/commands/restart-role.sh fx demo thinker" } };
-    const { tick } = rig(s, { extra: [once([a, sw])] });
-    await tick(T);
-    expect(readFileSync(join(s.root, "fx", "requests", "_studio", `demo.lead-${T}.txt`), "utf8")).toBe(`restart lead of demo (dead since ${sweepHhmm(since)})\n`);
-    expect(readFileSync(join(s.root, "fx", "requests", "demo", `demo.thinker-${T}.txt`), "utf8"))
-      .toBe("switch: restart thinker of demo (usage limit on acct-a: weekly) on the next pick — run: bin/commands/restart-role.sh fx demo thinker\n");
-    expect(listSweep(s)).toEqual(before);
-  });
-
-  test("nobody above (_operator): a Studio alert instead of a file", async () => {
-    const s = imported();
-    const a: Action = { project: "fx", subject: "studio", kind: "request-restart", episode: "dead|2",
-      payload: { target: "_operator", key: "studio", who: "studio", cause: "dead", since: T } };
-    const { tick } = rig(s, { extra: [once([a])] });
-    await tick(T);
-    expect(existsSync(join(s.root, "fx", "requests", "_operator"))).toBe(false);
-    const alerts = JSON.parse(readFileSync(join(s.root, "fx", "alerts.json"), "utf8")).alerts as Row[];
-    expect(alerts.some((x) => String(x.question).startsWith("studio (dead since") && String(x.question).endsWith("nobody above it can restart it"))).toBe(true);
-  });
-
-  // U154: the board no longer files run-switch requests and the U153 interim (a run-switch that
-  // writes a restart wish) is gone: switches run through the decider (decide.ts, switches.ts).
 });
 
 describe("handoff (§5b)", () => {

@@ -16,7 +16,6 @@ tests/loop/link-split-commands-run.test.ts
 tests/loop/liveness-run.test.ts
 tests/loop/max-builders-run.test.ts
 tests/loop/members-run.test.ts
-tests/loop/message-run.test.ts
 tests/loop/nesting-run.test.ts
 tests/loop/own-sender.test.ts
 tests/loop/pause-fanout-run.test.ts
@@ -36,7 +35,6 @@ tests/reclaim-run.sh
 tests/rewake-hook-run.sh
 tests/send-peer-run.sh
 tests/send-role-run.sh
-tests/squad-state-run.sh
 tests/team-run.sh
 tests/watch-run.sh
 tests/watch-team-run.sh
@@ -44,5 +42,4 @@ tests/fixtures/loop/run/demo-orca.json
 tests/loop/fulfil-member-run.test.ts
 tests/loop/orch-rows-run.test.ts
 tests/loop/tick-fires-run.test.ts
-tests/loop/fulfil-run.test.ts
 tests/loop/observers-orca-run.test.ts

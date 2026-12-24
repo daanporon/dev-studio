@@ -147,7 +147,7 @@ describe("loopnotes U3: cards that need a person", () => {
 // Where every kind goes.
 const PLACES: Record<"needs" | "squad" | "quiet", string[]> = {
   needs: ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "pr_read_failing", "ticket_watch_failed", "start_failed",
-    "agent_busy", "start_stuck", "start_blocked", "host_tidy", "settings_file", "restart_by_hand", "send_failed", "message_undelivered",
+    "agent_busy", "start_stuck", "start_blocked", "host_tidy", "settings_file", "send_failed",
     "action_unhandled", "pr_answer_empty", "pr_human_gates", "leftover_stuck", "merge_card", "out_of_credits", "login_ended", "agent_broken",
     "agent_unknown", "agent_rebroke", "studio_limited", "studio_context", "studio_adopt", "studio_start", "studio_move_up",
     "studio_move_backend", "restart_failed", "lifecycle_failed", "cancel_failed", "account_skills", "questions_dropped", "debrief",
@@ -159,7 +159,7 @@ const PLACES: Record<"needs" | "squad" | "quiet", string[]> = {
 };
 const HEALS = ["out_of_credits", "agent_broken", "agent_unknown", "agent_rebroke", "pr_read_failing", "ticket_watch_failed", "start_failed",
   "send_failed", "merge_card", "studio_limited", "studio_adopt", "lifecycle_failed"];
-const STAYS = ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "settings_file", "restart_by_hand", "leftover_stuck"];
+const STAYS = ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "settings_file", "leftover_stuck"];
 
 describe("U2: the table of card kinds", () => {
   const rows = Object.entries(PLACES).flatMap(([place, kinds]) => kinds.map((k) => [k, place] as const));

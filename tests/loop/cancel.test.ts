@@ -83,7 +83,7 @@ test("cancel during an in-flight start keeps the unit cancelled and stops the la
   let signalStarted!: () => void;
   const started = new Promise<void>(resolve => { signalStarted = resolve; });
   const driver = { start: () => { signalStarted(); return new Promise<{ ok: true; wt: string }>(done => { finishStart = done; }); } };
-  const ctx = { store: r.s, project: "p", squad: "one", tick: 100, now: 100, fired: [], poked: new Set<string>(),
+  const ctx = { store: r.s, project: "p", squad: "one", tick: 100, now: 100, poked: new Set<string>(),
     act: { pick: () => ({ agent: "claude", model: "sonnet", effort: null, account: "test" }),
       openCall: () => null, seat: () => ({}), slot: () => () => {}, driver: () => driver, tracker: () => null } } as any;
   const fresh = r.s.get("members", { id: m.id })!;   // the decider's start (decide.ts)
@@ -125,9 +125,9 @@ test("cancel outranks pause; a queued poke, restart and unbind cannot reach it",
   r.s.pause({ scope: "member", project: "p", squad: "one", role: "builder", suffix: "work" }, { by: "test" });
   r.cancel();
   const { wake } = await import("../../bin/loop/pause/wake.ts");
-  const ctx = { store: r.s, project: "p", tick: 101, now: 101, fired: [], poked: new Set<string>() };
+  const ctx = { store: r.s, project: "p", tick: 101, now: 101, poked: new Set<string>() };
   expect(wake(ctx, r.wt, "wake", "pr-stale", "old").actions).toEqual([]);
-  for (const kind of ["poke", "request-restart", "rebind", "unbind"]) {
+  for (const kind of ["poke", "rebind", "unbind"]) {
     const action = { project: "p", squad: "one", member: r.wt, subject: r.wt, kind, episode: "old", payload: { wt: r.wt, text: "old" } };
     const result = await r.act.act(action, ctx);
     expect(result).toMatchObject({ dropped: "generation changed" });
@@ -146,7 +146,7 @@ test("worktree removal failure survives loop boot and retries with branch and co
 
 test("a worktree without any Orca observation is retained until reality can be read", async () => {
   const r = fixture(); r.cancel();
-  const ctx = { store: r.s, project: "p", tick: 1, now: 1, fired: [], poked: new Set<string>() };
+  const ctx = { store: r.s, project: "p", tick: 1, now: 1, poked: new Set<string>() };
   expect(lifecycle.run(ctx).filter(a => a.kind !== "cancel.pr")).toEqual([]);
   expect((r.s.db.query("SELECT status FROM members WHERE wt = ?").get(r.wt) as Row).status).toBe("running");
   expect(existsSync(r.path)).toBe(true);
@@ -161,13 +161,13 @@ test("a surviving unit sharing the Builder and PR remains live, including histor
   expect(r.o.agents).toHaveLength(1); expect(existsSync(r.path)).toBe(true); expect(r.o.of("pr-close")).toHaveLength(0);
   const { stopping } = await import("../../bin/loop/squad/cancel.ts"), { wake } = await import("../../bin/loop/pause/wake.ts");
   expect(stopping(r.s, "p", r.wt)).toBe(false);
-  expect(wake({ store: r.s, project: "p", tick: 110, now: 110, fired: [], poked: new Set() }, r.wt, "wake", "test", "fix").status).toBe("sent");
+  expect(wake({ store: r.s, project: "p", tick: 110, now: 110, poked: new Set() }, r.wt, "wake", "test", "fix").status).toBe("sent");
 });
 
 test("queued cancellation is dropped when another unit takes the Builder and PR", async () => {
   const r = fixture(); r.cancel();
   await r.tick(); r.o.agent(r.wt, "term_builder", "claude");
-  const ctx = { store: r.s, project: "p", tick: 110, now: 110, fired: [], poked: new Set<string>() };
+  const ctx = { store: r.s, project: "p", tick: 110, now: 110, poked: new Set<string>() };
   const actions = ["cancel.stop", "cancel.remove", "cancel.pr"].map(kind => ({ project: "p", squad: "one", member: r.wt, subject: `queued:${kind}`, kind, episode: "queued", payload: { unit: "work", wt: r.wt, path: r.path, repo: "owner/repo", pr: 7 } }));
   r.command("add-unit", "fix", r.wt); r.command("set-unit-pr", "fix", "7");
   const calls = r.o.calls.length;
@@ -235,7 +235,7 @@ test("persistent cleanup failure raises one board card and matching reality clea
   failing = false; for (let i = 0; i < 3; i++) await r.tick();
   expect(alertGone(r.s, "p", cards[0], 120)).toBeTruthy();
   r.s.upsert("observed_alerts", { project: "p", id: cards[0].id }, { doc: cards[0], observed_at: 120 });
-  const ctx = { store: r.s, project: "p", tick: 120, now: 120, fired: [], poked: new Set<string>() };
+  const ctx = { store: r.s, project: "p", tick: 120, now: 120, poked: new Set<string>() };
   for (const a of dropAlerts(ctx)) await r.act.act(a, ctx);
   expect(JSON.parse(readFileSync(join(r.root, "state/p/alerts.json"), "utf8")).alerts.some((a: Row) => a.id === cards[0].id)).toBe(false);
 });

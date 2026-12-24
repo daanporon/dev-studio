@@ -83,31 +83,26 @@ describe("the program a replay runs is the loop's own", () => {
     expect(String(result(s, id)?.error)).toContain(`finish-unit.sh exit 1: finish-unit: state file '${state}' not found`);
   });
 
-  test("the request's kind, not the payload's, decides how it runs: a send-role saying notify-squads is retried", async () => {
+  test("the request's kind, not the payload's, decides which script runs", async () => {
     const s = imported(), tick = rig(s);
-    const child = logger(s, "child");
-    replay.replayScriptsForTest?.(child);
-    writeFileSync(join(s.root, "code"), "1");
-    const key = "send-role:fx:k";
-    const id = Number(s.request("send-role", { kind: "notify-squads", key, argv: [child, "demo", "lead", "s", "b"], cwd: s.root, from: "term_asker" }, { key, project: "fx", squad: "demo" }).row.id);
+    replay.replayScriptsForTest?.({ "finish-unit": logger(s, "finish"), "reassert-roles": logger(s, "reassert") });
+    const key = "finish-unit:fx/demo/u-x@abc";
+    s.request("finish-unit", { kind: "reassert-roles", key, argv: ["ignored", "a"], cwd: s.root, from: "term_asker" }, { key, project: "fx", squad: "demo" });
     await tick(T);
-    // notify-squads is once-only (its first failure is final); a send-role is tried again.
-    expect(get(s, id).done_at).toBeNull();
-    expect(result(s, id)).toMatchObject({ ok: false, retrying: true });
-    await tick(T + 1);
-    expect(runs(s, "child")).toHaveLength(2);
+    expect(runs(s, "finish")).toHaveLength(1);
+    expect(runs(s, "reassert")).toEqual([]);
   });
 
   test("a kind with no script in the table fails its request and runs nothing", async () => {
     const s = imported(), tick = rig(s);
     const child = logger(s, "child");
-    replay.replayScriptsForTest?.({ "send-peer": child });
-    const key = "send-role:fx:k";
-    const id = Number(s.request("send-role", { kind: "send-role", key, argv: [child, "demo", "lead", "s", "b"], cwd: s.root, from: "term_asker" }, { key, project: "fx", squad: "demo" }).row.id);
+    replay.replayScriptsForTest?.({ "reassert-roles": child });
+    const key = "finish-unit:fx:k";
+    const id = Number(s.request("finish-unit", { kind: "finish-unit", key, argv: [child, "demo", "lead", "s", "b"], cwd: s.root, from: "term_asker" }, { key, project: "fx", squad: "demo" }).row.id);
     await tick(T);
     expect(get(s, id).done_at).toBe(T);
     expect(result(s, id)).toMatchObject({ ok: false });
-    expect(String(result(s, id).error)).toContain("no script runs a send-role replay");
+    expect(String(result(s, id).error)).toContain("no script runs a finish-unit replay");
     expect(runs(s, "child")).toEqual([]);
   });
 
@@ -144,8 +139,8 @@ describe("the program a replay runs is the loop's own", () => {
     writeFileSync(child, `#!/usr/bin/env bash\nexec "${process.execPath}" -e 'require("node:fs").writeFileSync(${JSON.stringify(seen)}, String(process.env.DS_PLANTED))'\n`);
     chmodSync(child, 0o755);
     replay.replayScriptsForTest?.(child);
-    const key = "send-role:fx:k";
-    const id = Number(s.request("send-role", { kind: "send-role", key, argv: [child, "demo", "lead", "s", "b"], cwd, from: "term_asker" }, { key, project: "fx", squad: "demo" }).row.id);
+    const key = "finish-unit:fx:k";
+    const id = Number(s.request("finish-unit", { kind: "finish-unit", key, argv: [child, "demo", "lead", "s", "b"], cwd, from: "term_asker" }, { key, project: "fx", squad: "demo" }).row.id);
     await tick(T);
     expect(result(s, id)).toMatchObject({ ok: true });
     expect(existsSync(preloaded)).toBe(false);
@@ -156,8 +151,8 @@ describe("the program a replay runs is the loop's own", () => {
     const s = imported(), tick = rig(s);
     replay.replayScriptsForTest?.(logger(s, "child"));
     const cwd = join(s.root, "fx");
-    const key = "send-role:fx:k";
-    s.request("send-role", { kind: "send-role", key, argv: ["ignored", "demo", "lead", "s", "b"], cwd, from: "term_asker", member: "fx/demo/builder-u1" }, { key, project: "fx", squad: "demo" });
+    const key = "finish-unit:fx:k";
+    s.request("finish-unit", { kind: "finish-unit", key, argv: ["ignored", "demo", "lead", "s", "b"], cwd, from: "term_asker", member: "fx/demo/builder-u1" }, { key, project: "fx", squad: "demo" });
     await tick(T);
     expect(runs(s, "child")).toEqual([`from=term_asker member=fx/demo/builder-u1 cwd=${cwd} args=demo lead s b`]);
   });

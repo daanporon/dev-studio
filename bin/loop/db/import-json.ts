@@ -235,7 +235,7 @@ export function pruneSquad(store: Store, project: string, topic: string, doc: Ro
   const left = "project = ? AND squad = ? AND doc IS NOT NULL AND wt NOT IN (SELECT value FROM json_each(?))";
   const args = [project, topic, JSON.stringify(wts)];
   // A wish follows its slot (role, suffix), as Store.resolve() reads it: when the file gave the slot a
-  // new worker (a restart, rekey-member), the wish moves to that row; with no new worker the old row
+  // new worker (a restart), the wish moves to that row; with no new worker the old row
   // is retired (gone, no doc) so the export never writes a twin.
   // Its one-time wishes (U151) move with it, each kind with its met stamp, the newer stamp winning.
   const wished = "(want IS NOT NULL OR restart_at IS NOT NULL OR reload_at IS NOT NULL OR clear_at IS NOT NULL)";

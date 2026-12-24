@@ -19,7 +19,7 @@ import { FakeBackend } from "../../bin/loop/fakes/orca.ts";
 import { wake } from "../../bin/loop/pause/wake.ts";
 import { since } from "../../bin/loop/core/events.ts";
 import { dialog, LIMIT_RE, limitReset, scan, type Gate } from "../../bin/loop/capacity/fingerprints.ts";
-import pending, { retireCapacityFacts } from "../../bin/loop/fulfil/pending.ts";
+import pending from "../../bin/loop/fulfil/pending.ts";
 import request from "../../bin/loop/fulfil/request.ts";
 import { accountBlock, pick as pickAccount } from "../../bin/loop/capacity/pick.ts";
 import alertsReconciler, { dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
@@ -95,7 +95,7 @@ type Picker = { calls: PickArgs[]; next: Pick | ((a: PickArgs) => Pick) };
 function picker(next: Pick | ((a: PickArgs) => Pick) = null): Picker { return { calls: [], next }; }
 const OTHER: Pick = { agent: "claude", model: "sonnet", effort: "-", account: "acct-b", fallback: false };
 const SAME: Pick = { agent: "claude", model: "sonnet", effort: "-", account: ACCT, fallback: false };
-function ctx(s: Store, at = T, poked = new Set<string>()): TickCtx { return { store: s, project: "fx", tick: 1, now: at, fired: [], poked }; }
+function ctx(s: Store, at = T, poked = new Set<string>()): TickCtx { return { store: s, project: "fx", tick: 1, now: at, poked }; }
 async function limitsOnly(s: Store, p: Picker, at = T): Promise<Action[]> {
   const r = makeLimits({ pick: (a) => { p.calls.push(a); return typeof p.next === "function" ? p.next(a) : p.next; } });
   return (await r.run(ctx(s, at))) ?? [];
@@ -107,7 +107,7 @@ const listed = (s: Store) => { const f = join(s.root, "fx", "loop", "limited.jso
 const kinds = (a: Action[]) => a.map((x) => x.kind);
 // U154: the move is the decider's, not the reconciler's. These helpers run it directly: `stops`
 // are its stop acts (payload.stop), `tells` its limit-recovery pokes.
-const decided = (s: Store, at = T) => decide({ store: s, project: "fx", tick: 1, now: at, fired: [], poked: new Set<string>() });
+const decided = (s: Store, at = T) => decide({ store: s, project: "fx", tick: 1, now: at, poked: new Set<string>() });
 const stops = (a: Action[]) => a.filter((x) => x.kind === "member" && (x.payload as Row)?.stop);
 const tells = (a: Action[]) => a.filter((x) => x.kind === "poke");
 // A live agent on the member (presence running) and a standing acted wish (a start happened, so

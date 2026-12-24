@@ -27,11 +27,11 @@ const quiet = (reason: string): CardKind => ({ place: "quiet", reason });
 export const CARD_KINDS: Record<string, CardKind> = {
   out_of_credits: heals, agent_broken: heals, pr_read_failing: heals, ticket_watch_failed: heals, start_failed: heals, send_failed: heals,
   review_stopped: lead, loop_refusal: lead,
-  board_tls: lasts, board_stopped: lasts, link_stopped: lasts, remove_stopped: lasts, settings_file: lasts, restart_by_hand: lasts, leftover_stuck: lasts,
+  board_tls: lasts, board_stopped: lasts, link_stopped: lasts, remove_stopped: lasts, settings_file: lasts, leftover_stuck: lasts,
   login_ended: needs, studio_limited: heals, studio_context: needs, studio_adopt: heals, studio_start: needs, studio_move_up: needs,
   studio_move_backend: needs, restart_failed: needs, lifecycle_failed: heals, cancel_failed: needs, account_skills: needs,
   agent_unknown: heals, agent_rebroke: heals, agent_busy: needs, start_stuck: needs, start_blocked: needs, host_tidy: needs,
-  message_undelivered: needs, action_unhandled: needs, pr_answer_empty: needs, pr_human_gates: needs, merge_card: { place: "needs", grace: true },
+  action_unhandled: needs, pr_answer_empty: needs, pr_human_gates: needs, merge_card: { place: "needs", grace: true },
   questions_dropped: needs, debrief: needs, archive_slow: needs, permission_prompt: needs, dialog_held: needs, "self-review": needs,
   reset_expiring: needs, runaway_unit: needs, runaway_pause: needs, ext_dep_missing: needs, main_red: needs, plan_self_started: needs, plan_stopped: needs,
   disk_low: needs, ticks_slow: needs, step_failing: needs, pause_stuck: needs, account_wait: needs, feedback_words: needs,

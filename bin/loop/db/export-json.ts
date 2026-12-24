@@ -74,7 +74,7 @@ export function squadDoc(store: Store, project: string, topic: string): Row | nu
     // worktrees[]/assignments[] come from the members exported (U94): a member the loop started
     // (no squad-state call) shows up, while a recorded worktree no member owns stays.
     const recorded = Array.isArray(doc.worktrees) ? [...doc.worktrees] : [];
-    derive(doc, true, recorded);
+    derive(doc, recorded);
   }
   if ("units" in doc) {
     doc.units = units.map((u) => undash(overlay(u.doc ? JSON.parse(String(u.doc)) : { slug: null, status: null, builder_wt: null, plan: null, plan_unit: null, deps: [], hold: false }, u, UNIT_COLS)));

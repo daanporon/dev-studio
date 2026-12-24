@@ -361,12 +361,7 @@ export function actionTargets(store: Store, a: Action): Target[] {
     const name = a.subject.slice(a.squad.length + 1), role = name.split("-")[0];
     return [{ project, squad: a.squad, role, suffix: name === role ? "" : name.slice(role.length + 1) }];
   }
-  if (["send-role", "send-peer"].includes(a.kind)) {
-    const [squad, name = ""] = words, found = store.db.query("SELECT project FROM squads WHERE topic = ? AND (? = '' OR project = ?) ORDER BY id DESC").get(squad ?? "", project, project) as Row | null;
-    const role = name === "lead" || name === "thinker" ? name : name.split("-")[0];
-    return [{ project: String(found?.project ?? project), squad, role, suffix: name === role ? "" : name.slice(role.length + 1) }];
-  }
-  if (["notify-squads", "reassert-roles", "squad"].includes(a.kind)) {
+  if (["reassert-roles", "squad"].includes(a.kind)) {
     const scope = a.kind === "squad" ? a.squad : a.kind === "reassert-roles" ? words[1] : null;
     // A fan-out is held back only by a pause on its own scope; the script checks each recipient (is-paused.ts).
     if (a.kind !== "squad") return [{ project: project || words[0] || "", squad: scope }];
@@ -378,7 +373,7 @@ export function actionTargets(store: Store, a: Action): Target[] {
   return [targetOf(store, { project, squad: a.squad, member: a.member ?? (p.wt as string) ?? null })];
 }
 const controls = new Set(["board_start", "board_restart", "board_stop", "board_giveup", "link_start", "link_restart", "link_stop", "link_giveup", "config", "limits", "roles", "skills", "host-member", "host-key", "host-update", "override", "account", "account-reset-skip", "account-reset-cancel", "unit-action", "plan-revoke", "squad-rename", "proposal-dismiss", "chat-cancel", "chat-now", "chat-live", "chat-dismiss", "alert", "alert-clear", "lavish", "dismiss"]);
-const mail = new Set(["poke", "answer", "reply", "send-role", "send-peer", "notify-squads"]);
+const mail = new Set(["poke", "answer", "reply"]);
 export function deferredMail(a: Action): boolean { return mail.has(a.kind); }
 export function actionVersion(store: Store, a: Action): string { return JSON.stringify(actionTargets(store, a).map((t) => version(store, t))); }
 // The fence a child script checks before each mutation (check-activity.ts, exit 75), on the gate

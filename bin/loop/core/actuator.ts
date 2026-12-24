@@ -61,7 +61,6 @@ import { countLine } from "../../backend/orca-cache.ts";
 import { discoverProjects } from "../settings/projects.ts";
 import { now, ROOT, type Row, type Store } from "./store.ts";
 import { spreadDue } from "./timers.ts";
-import { retireCapacityFacts } from "../fulfil/pending.ts";
 import { envInt } from "./tick.ts";
 import { loopStopping } from "./stopping.ts";
 import { carded, classify, clear, causeOf, fingerprint, lapse, launchRetryAt, LAUNCH_TRIES, refuse, REFUSAL_KIND, standing } from "../io/refusals.ts";
@@ -121,13 +120,13 @@ const startSlots = () => envInt("DS_LOOP_START_SLOTS", 4);
 // U239: these kinds run in the background like a start: the tick claims, the call runs on its own and
 // its result settles the episode. Their own slots; one at a time per subject and per member worktree;
 // a call that has not ended after DS_LOOP_BG_TIMEOUT_S (120) settles as a retry and frees its subject.
-export const BACKGROUND_KINDS = new Set(["poke", "chat", "send-role", "send-peer", "member.close", "worktree.remove", "rebind", "unbind", "merge", "merge-disarm", "update-branch", "finish-unit", "studio-move", "expose.stop", "tracker.comment", "feedback.draft", "squad-start", "side.update", "board_cert", "thread-resolve"]);
+export const BACKGROUND_KINDS = new Set(["poke", "chat", "member.close", "worktree.remove", "rebind", "unbind", "merge", "merge-disarm", "update-branch", "finish-unit", "studio-move", "expose.stop", "tracker.comment", "feedback.draft", "squad-start", "side.update", "board_cert", "thread-resolve"]);
 const bgSlots = () => envInt("DS_LOOP_BG_SLOTS", 6);
 // message-delivery-status-mismatch U3: the slots are shared so a clean-up can never hold up messages. A message kind
 // may take any free slot; every other kind together takes at most `other` (slots − floor(slots / 3)), and of those
 // the clean-up kinds at most `close` (max(1, floor(slots / 2))). With 6: 4 and 3, so 2 slots stay for messages and
 // 1 for other work (a squad start, a merge) whatever the clean-up's size.
-const MESSAGE_KINDS = new Set(["chat", "poke", "send-role", "send-peer"]);
+const MESSAGE_KINDS = new Set(["chat", "poke"]);
 const CLEANUP_KINDS = new Set(["member.close", "worktree.remove"]);
 const bgShares = (slots: number) => ({ other: slots - Math.floor(slots / 3), close: Math.max(1, Math.floor(slots / 2)) });
 // The wait an action held for room settles on (act()), by why.
@@ -401,10 +400,8 @@ export class LoopActuator implements Actuator {
     // identity and count; a retrying lifecycle wish depends on that ordinary pending action.
     if ("idle" in r) {
       if (tries > 0) {
-        delete saved.started; // A child that returned WAIT finished; it was not interrupted.
         store.db.run("UPDATE episodes SET state = 'pending', next_at = NULL, action = ?, observed_at = ? WHERE id = ?", [JSON.stringify(saved), at, row.id as number]);
       } else store.db.run("DELETE FROM episodes WHERE project = ? AND subject = ? AND kind = ? AND episode_key = ?", [a.project, a.subject, key.kind, a.episode]);
-      retireCapacityFacts(store);
       return r;
     }
     const holder = "wait" in r ? HOLDER.exec(r.wait)?.[1] : undefined;
@@ -708,9 +705,6 @@ export class LoopActuator implements Actuator {
   outside(store: Store, project: string, at: number, fresh = false, avoid = ""): Promise<string> {
     return outside(store, this.orca, project, at, fresh, avoid);
   }
-
-  // The squad's sender pane: a plain terminal with no dispatch, so Orca lets it send into any Run (U64).
-  senderOf(store: Store, project: string, squad: string, at: number): Promise<string> { return this.sender(store, project, squad, at); }
 
   // A replay that adopts the Run from outside() (a Lead's restart-role, resume-squad) holds the
   // squad while it runs: seats() leaves its seat alone, or the restart's own start would be fenced.

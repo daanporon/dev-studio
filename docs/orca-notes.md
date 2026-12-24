@@ -36,12 +36,11 @@ Rules around it (all probed on the host, 2026-10-28):
   terminal with an ACTIVE dispatch may only pass `--run` of its own run; a terminal with
   no active dispatch may target any run. Since U64 a standing Lead/Thinker never calls
   `worker_done` and is started `--keep-open`, so its spawn/restart dispatch stays ACTIVE
-  for the life of the session and its own terminal can no longer send `--run <peer>`. The
-  loop therefore replays `send-peer` with `DS_ORCA_FROM` set to the asking squad's sender pane
-  (a plain terminal with no dispatch; `bin/loop/replay.ts` peerFrom), while
-  `ORCA_TERMINAL_HANDLE` stays the asker so the roster still names the right sender. Run
-  directly, without the loop, a standing role's `send-peer` gets exit 3 and a note to use
-  the Studio route. `send-run-worker` can never be sent without a
+  for the life of the session and its own terminal can no longer send `--run <peer>`. On a
+  loop root `send-peer` writes a loop.db message row, so this does not affect it; without the
+  loop, a standing role's `send-peer` gets exit 3 and a note to use the Studio route.
+  `DS_ORCA_FROM` names another sender pane (a plain terminal with no dispatch).
+  `send-run-worker` can never be sent without a
   sender at all (`no_active_sender_terminal`), so there is no sender-less fallback.
 - **Receipt validation.** `--run` sends return the message under `.result.messages[0]`
   (dispatch sends use `.result.message`; the adapter reads either). `send-run-worker`

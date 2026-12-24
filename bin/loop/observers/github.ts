@@ -11,7 +11,7 @@
 //   - one POST per poll while every repo has at most 100 open PRs and at most 20 unit PRs are
 //     watched; a further page, 20 more unit PRs, or the threads of a PR with more threads than one
 //     page, cost one more POST each
-// A poll runs every DS_LOOP_GITHUB_S (30) seconds at most (paced, below), or on the tick a `prs:refresh` timer fires. It
+// A poll runs every DS_LOOP_GITHUB_S (30) seconds at most (paced, below). It
 // never blocks a tick for more than a moment: a slow answer is applied on the tick it lands.
 //
 // Rows: (project, `<owner>/<name>#<n>`) for every project whose squads use the repo. A PR that left
@@ -23,8 +23,7 @@
 //
 // Budget (U286, bin/loop/io/github-budget.ts): every POST asks rateLimit { limit cost remaining resetAt },
 // kept on the schedule row (repo ''). The next read waits max(DS_LOOP_GITHUB_S, cost x 3600 /
-// (github_budget_share x limit)), or for resetAt when fewer than two reads' cost remain; a prs:refresh
-// timer reads at once only while there is room. The open page asks threads without their first comment.
+// (github_budget_share x limit)), or for resetAt when fewer than two reads' cost remain. The open page asks threads without their first comment.
 //
 // Failures never drop rows: a rate limit doubles the interval up to five minutes (reset by the next
 // answer), or waits for GitHub's reset when `gh api rate_limit` says the GraphQL bucket is empty; a repo GitHub could not answer keeps its rows, and a unit PR GitHub cannot resolve
@@ -59,7 +58,7 @@ import type { Row, Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
 import { ROOT } from "../core/store.ts";
 import { feedbackRepo } from "../feedback/post.ts";
-import { budgetBackAt, budgetOf, budgetShare, hasBudget, isRateLimit, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
+import { budgetBackAt, budgetShare, isRateLimit, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
 import { parseExtRef } from "../squad/ext-ref.ts";
 import { runningHold } from "../squad/running-hold.ts";
 import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx, notSkipped, reasonName } from "../squad/checks-judge.ts";
@@ -1003,9 +1002,7 @@ export function githubObserver(opts: Opts = {}): Observer {
     async run(ctx: TickCtx) {
       if (flight && !flight.done) return;
       if (flight) return settle(ctx);
-      // A prs:refresh timer reads at once while the budget has room (U286).
-      const refresh = ctx.fired.some((t) => t.key === "prs:refresh") && hasBudget(budgetOf(ctx.store), ctx.now);
-      if (!refresh && Number(schedule(ctx.store).next_at ?? 0) > ctx.now) return;
+      if (Number(schedule(ctx.store).next_at ?? 0) > ctx.now) return;
       const t = ctx.store.tx(() => targets(ctx.store, ctx.now, opts.resolve));
       if (!t.repos.size) {
         ctx.store.upsert("observed_github", { repo: "" }, { next_at: ctx.now + baseInterval(), observed_at: ctx.now });

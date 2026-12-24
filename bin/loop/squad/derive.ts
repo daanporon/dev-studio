@@ -3,9 +3,9 @@
 // squad-state.ts (every write) and export-json.ts squadDoc (the loop's export) both use this;
 // nowhere else derives these lists.
 //
-// worktrees[] is the members' wts plus a recorded worktree no member owns (add-worktree
-// stays valid across exports). Callers that rebuild from the roster alone (add-member,
-// remove-member, rekey-member) pass no keep, so a dropped member's worktree goes with it.
+// worktrees[] is the members' wts plus a recorded worktree no member owns (older data, kept
+// across exports). add-member rebuilds from the roster alone and passes no keep, so a dropped
+// member's worktree goes with it.
 type J = any;
 type Doc = Record<string, J>;
 const arr = (v: J): J[] => (Array.isArray(v) ? v : []);
@@ -29,13 +29,11 @@ function unique(xs: J[]): J[] {
   return [...xs].sort(cmp).filter((x, i, s) => i === 0 || !eq(s[i - 1], x));
 }
 
-export function derive(doc: Doc, worktrees = true, keep: J[] = []): void {
+export function derive(doc: Doc, keep: J[] = []): void {
   const members = arr(doc.members);
-  if (worktrees) {
-    const wts = members.map((m: J) => m?.wt ?? null);
-    const owned = new Set(wts.map((w) => JSON.stringify(w)));
-    doc.worktrees = unique([...wts, ...keep.filter((w) => !owned.has(JSON.stringify(w ?? null)))]);
-  }
+  const wts = members.map((m: J) => m?.wt ?? null);
+  const owned = new Set(wts.map((w) => JSON.stringify(w)));
+  doc.worktrees = unique([...wts, ...keep.filter((w) => !owned.has(JSON.stringify(w ?? null)))]);
   doc.assignments = members.filter((m: J) => m?.role === "builder" && alt(m.for, "") !== "")
     .map((m: J) => ({ builder: m.suffix ?? null, unit: alt(arr(m.owns)[0], ""), thinker: m.for }));
 }

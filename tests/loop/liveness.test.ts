@@ -630,16 +630,6 @@ describe("step 2: hung, quiet, exited", () => {
     expect(leadVerdict(t.s, "fx", LEAD, T)).toEqual({ verdict: "hung", since: T - 31 * MIN });
   });
 
-  test("quiet: an obsolete capacity wait cannot suppress the normal quiet poke", async () => {
-    const t = setup();
-    t.s.db.run("INSERT INTO members (project, squad, role, suffix, wt, observed_at, updated_at) VALUES ('fx', 'demo', 'builder', 'u2-sqlite-store-migrations-and', ?, ?, ?)", [B2, T, T]);
-    t.s.db.run("UPDATE units SET wait_until = ? WHERE slug = 'u2-sqlite-store-migrations-and'", [T + 600]);
-    t.world.set(B2, { state: "working", out: T - 13 * MIN });
-    await t.tick(T);
-    expect(t.pokes()).toHaveLength(1);
-    expect(t.s.db.query("SELECT wait_until FROM units WHERE slug = 'u2-sqlite-store-migrations-and'").get()).toEqual({ wait_until: null });
-  });
-
   test("Lead idle with no agent terminal: no request and never poked (the decider starts it)", async () => {
     const t = setup();
     t.world.set(LEAD, { state: "idle", agents: 0, unread: 1 });
@@ -657,35 +647,13 @@ describe("step 2: hung, quiet, exited", () => {
   });
 });
 
-describe("obsolete capacity records", () => {
-  test("an old park is retired immediately", async () => {
-    const t = setup();
-    const key = { project: "fx", subject: `demo.${B2NAME}`, kind: "park" };
-    t.s.db.run("UPDATE units SET wait_until = ? WHERE slug = 'u2-sqlite-store-migrations-and'", [T + 5000]);
-    t.s.upsert("episodes", key, { squad: "demo", started_at: T, ended_at: T + 5000, state: "parked", episode_key: "ek", source: "loop", observed_at: T });
-    await t.tick(T);
-    await t.tick(T + MIN);
-    expect(t.s.db.query("SELECT wait_until FROM units WHERE slug = 'u2-sqlite-store-migrations-and'").get()).toEqual({ wait_until: null });
-    expect(t.s.get("episodes", key)).toBeNull();
-  });
-
-  test("a usage-limited Builder keeps its at-limit guard after its obsolete wait is retired", async () => {
+describe("an old wait on a unit", () => {
+  test("a usage-limited Builder keeps its at-limit guard whatever old wait its unit carries", async () => {
     const t = setup();
     t.s.db.run("UPDATE units SET wait_until = ? WHERE slug = 'u2-sqlite-store-migrations-and'", [T + 5000]);
     t.world.set(B2, { state: "working", out: T - 40 * MIN, limited: "-\t5-hour limit reached" });
     await t.tick(T);
     expect(t.acted).toEqual([]);
-    expect(t.s.db.query("SELECT wait_until FROM units WHERE slug = 'u2-sqlite-store-migrations-and'").get()).toEqual({ wait_until: null });
-  });
-});
-
-describe("capacity reset timestamps never schedule a Lead poke", () => {
-  test.each([T - 60, T + 600])("an old unit wait at %s is discarded without a reset poke", async (until) => {
-    const t = setup();
-    t.s.db.run("UPDATE units SET wait_until = ? WHERE slug = 'u3-loop-daemon-skeleton-health'", [until]);
-    await t.tick(T); await t.tick(T + MIN);
-    expect(t.pokes().filter((a) => (a.payload as Row).reason === "acctwait")).toEqual([]);
-    expect(t.s.db.query("SELECT wait_until FROM units WHERE slug = 'u3-loop-daemon-skeleton-health'").get()).toEqual({ wait_until: null });
   });
 });
 
@@ -825,7 +793,7 @@ describe("not responding: the unread clock", () => {
 
 describe("U64: a standing role that settles or exits soon after a start crashed", () => {
   const iso = (t: number) => new Date(t * 1000).toISOString();
-  // A restart stamps members.started (squad-state set-member-model); since stays the first spawn, long before.
+  // A restart stamps members.started; since stays the first spawn, long before.
   const restart = (t: ReturnType<typeof setup>, wt: string, at: number) =>
     t.s.db.run("UPDATE members SET since = ?, started = ? WHERE project = 'fx' AND wt = ?", [iso(T - 3 * 3600), iso(at), wt]);
   const crashRow = (t: ReturnType<typeof setup>, key: string) => t.s.get("episodes", { project: "fx", subject: key, kind: "crash" });

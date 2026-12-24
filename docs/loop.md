@@ -23,33 +23,29 @@ A tick runs every `DS_LOOP_TICK_S` seconds (5 by default). The code is
 1. **Shared Orca read.** The tick opens one cache for Orca reads, so every step
    that asks Orca the same thing in this tick shares one answer
    (`bin/backend/orca-cache.ts`, `bin/loop/io/run-keep.ts`).
-2. **Timers.** Every row in the `timers` table whose `due_at` has passed fires.
-   It is removed and leaves one `timer` event (`bin/loop/core/timers.ts`).
-3. **Observers.** Each observer whose interval (`every`) has run out reads the
+2. **Observers.** Each observer whose interval (`every`) has run out reads the
    world and writes what it saw into `observed_*` rows: Orca's terminals and
    workers, GitHub's PRs, the host's load, the transcripts. Observers only record.
    They never act.
-4. **Old capacity rows.** `retireCapacityFacts` clears rows an older design left
-   behind (`bin/loop/fulfil/pending.ts`).
-5. **Decider.** `bin/loop/core/decide.ts` runs first among the deciding steps.
+3. **Decider.** `bin/loop/core/decide.ts` runs first among the deciding steps.
    For each member it compares the wish (`members.want`) with what the observers
    just saw (`observed_workers.presence`), and gives at most one action: start,
    stop, close, a reload message, and so on.
-6. **Reconcilers.** Each file in `bin/loop/reconcilers/` reads rows and returns
+4. **Reconcilers.** Each file in `bin/loop/reconcilers/` reads rows and returns
    actions. They repair drift between the rows and reality.
-7. **Fulfillers.** Each file in `bin/loop/fulfil/` turns open wishes and
+5. **Fulfillers.** Each file in `bin/loop/fulfil/` turns open wishes and
    requests into actions, and also knows how to carry out its own action kind.
-8. **Seats.** For each project the actuator makes sure the loop holds each
+6. **Seats.** For each project the actuator makes sure the loop holds each
    squad's Run, so it can start workers in it (`bin/loop/messages/coordinator.ts`).
-9. **Actuator.** For each new action: skip it if the same episode is already
+7. **Actuator.** For each new action: skip it if the same episode is already
    claimed, ask `ready()` whether it may go now, claim it in `episodes`, write one
    `action` event, then `act()`. Only this step changes Orca or the files
    (`bin/loop/core/actuator.ts`). A pending episode that `fulfil/pending.ts`
    replays is skipped when another step emits a different episode for the same
    project, subject and kind in this tick: the new episode replaces it.
-10. **Export.** Every squad whose rows changed gets its JSON snapshot rewritten in
+8. **Export.** Every squad whose rows changed gets its JSON snapshot rewritten in
     `state/<project>/squads/<topic>.json` (`bin/loop/db/export-json.ts`).
-11. **Health.** The `health` row gets `tick_at`, `tick_no`, `tick_ms` and
+9. **Health.** The `health` row gets `tick_at`, `tick_no`, `tick_ms` and
     `progress_at`. A tick that took longer than its interval writes a `tick_slow`
     event, at most every 10 minutes, naming the slowest steps.
 
@@ -61,19 +57,17 @@ also comes when the alert step is the one that fails.
 
 ```mermaid
 flowchart TD
-  A["1. Shared Orca read<br/>orcaTickStart"] --> B["2. Timers<br/>fire"]
-  B --> C["3. Observers<br/>observed_* rows"]
-  C --> D["4. Old capacity rows<br/>retireCapacityFacts"]
-  D --> E["5. Decider<br/>decide.ts"]
-  E --> F["6. Reconcilers<br/>reconcilers/*.ts"]
-  F --> G["7. Fulfillers<br/>fulfil/*.ts"]
-  G --> H["8. Seats<br/>actuator.seats"]
-  H --> I["9. Actuator<br/>ready, claim, action event, act"]
-  I --> J["10. Export<br/>squad JSON"]
-  J --> K["11. Health<br/>health row, tick_slow"]
+  A["1. Shared Orca read<br/>orcaTickStart"] --> C["2. Observers<br/>observed_* rows"]
+  C --> E["3. Decider<br/>decide.ts"]
+  E --> F["4. Reconcilers<br/>reconcilers/*.ts"]
+  F --> G["5. Fulfillers<br/>fulfil/*.ts"]
+  G --> H["6. Seats<br/>actuator.seats"]
+  H --> I["7. Actuator<br/>ready, claim, action event, act"]
+  I --> J["8. Export<br/>squad JSON"]
+  J --> K["9. Health<br/>health row, tick_slow"]
 ```
 
-Steps 3, 5, 6 and 7 are plugins. A unit adds one by dropping a file in
+Steps 2 to 5 are plugins. A unit adds one by dropping a file in
 `bin/loop/observers/`, `bin/loop/reconcilers/` or `bin/loop/fulfil/`. Nothing
 lists them: `bin/loop/core/plugins.ts` loads each folder in filename order, with
 the decider in front. A plugin runs once per project, or once per tick when its
@@ -143,7 +137,7 @@ else does. The ones you read most:
   squad's Run and task, its coordinator, every dispatch, each worker's
   current dispatch, the dispatch a pause went out under). Triggers fill them
   on every write; nothing reads them yet.
-- `timers`: due times that fire at the start of a tick.
+- `timers`: left from an older design; nothing sets or reads it.
 
 **What happened.**
 
@@ -285,7 +279,7 @@ stateDiagram-v2
 - **Running.** The episode state is `running`. A slow action (a merge, a
   cleanup) runs in the background, up to `DS_LOOP_BG_SLOTS` (6) at once. The
   slots are shared so a clean-up never holds up messages: a message (`chat`,
-  `poke`, `send-role`, `send-peer`) may take any free slot; all other kinds
+  `poke`) may take any free slot; all other kinds
   together take at most slots − floor(slots / 3) (4 of 6); and of those, agent
   closes and worktree removals (`member.close`, `worktree.remove`) take at most
   max(1, floor(slots / 2)) (3 of 6). So 2 slots stay free for messages and 1
@@ -416,7 +410,6 @@ folders in this order:
 ```mermaid
 flowchart LR
   T["core/tick.ts"] --> IO["io/<br/>shared Orca read"]
-  T --> TM["core/timers.ts<br/>timers"]
   T --> OB["observers/<br/>facts into observed_* rows"]
   T --> DE["core/decide.ts<br/>decider"]
   T --> RE["reconcilers/<br/>rows into actions"]
@@ -476,7 +469,7 @@ The loop's skeleton. `bin/loop/core/tick.ts` runs one tick,
 `bin/loop/core/store.ts` is the only write path, `bin/loop/core/decide.ts` is the
 decider, `bin/loop/core/actuator.ts` acts, and `bin/loop/core/plugins.ts` finds
 the plugins. `bin/loop/core/kinds.ts` lists every wish, fact, request and action
-kind with its payload shape. `bin/loop/core/timers.ts` holds the timers and
+kind with its payload shape. `bin/loop/core/timers.ts` spreads repeated checks over time and
 `bin/loop/core/redact.ts` blanks secrets before they are stored.
 
 ### db/

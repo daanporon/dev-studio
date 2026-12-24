@@ -68,16 +68,10 @@ function rig(s: Store) {
   const tick = async (at: number) => { await loop.tick(at); await act.drain(); };
   return { orca, tick };
 }
-const pokes = (o: FakeOrca) => o.of("poke-terminal").map((c) => c.args);
-const cards = (s: Store, project = "fx") => {
-  const f = join(s.root, project, "alerts.json");
-  return existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")).alerts as Row[]).filter((a) => a.title === "Message not delivered") : [];
-};
-
 import { openRequestsOnOldPaths } from "../../bin/commands/paths-check.ts";
 
 // A host root with bin/<folder>/<name> scripts that log how they ran.
-function hostRoot(s: Store, folders: string[], name = "send-role.sh"): string {
+function hostRoot(s: Store, folders: string[], name = "finish-unit.sh"): string {
   const root = join(s.root, "host");
   for (const f of folders) {
     mkdirSync(join(root, "bin", f), { recursive: true });
@@ -86,14 +80,14 @@ function hostRoot(s: Store, folders: string[], name = "send-role.sh"): string {
   }
   return root;
 }
-const old = (root: string, name = "send-role.sh") => ({ kind: "send-role", key: "send-role:fx:k", argv: [join(root, "bin", name), "x", "lead", "s", "b"], cwd: tmpdir(), from: "term_asker" });
+const old = (root: string, name = "finish-unit.sh") => ({ kind: "finish-unit", key: "finish-unit:fx:k", argv: [join(root, "bin", name), "x", "lead", "s", "b"], cwd: tmpdir(), from: "term_asker" });
 
 describe("an old path in argv[0] changes nothing", () => {
   test("argv[0] at the old top-level path still runs the loop's script for the kind, with no replay_path_moved", async () => {
     const s = imported(), a = rig(s); observe(s);
     const root = hostRoot(s, ["role"]);
-    replayScriptsForTest({ "send-role": join(root, "bin", "role", "send-role.sh") });
-    const id = Number(s.request("send-role", old(root), { key: "send-role:fx:k", project: "fx", squad: "x" }).row.id);
+    replayScriptsForTest({ "finish-unit": join(root, "bin", "role", "finish-unit.sh") });
+    const id = Number(s.request("finish-unit", old(root), { key: "finish-unit:fx:k", project: "fx", squad: "x" }).row.id);
     await a.tick(T);
     expect(get(s, id).done_at).toBe(T);
     expect(JSON.parse(String(get(s, id).result)).ok).toBe(true);
@@ -104,8 +98,8 @@ describe("an old path in argv[0] changes nothing", () => {
   test("argv[0] naming another script that exists runs the kind's script, not that one", async () => {
     const s = imported(), a = rig(s); observe(s);
     const root = hostRoot(s, ["role", "commands"]);
-    replayScriptsForTest({ "send-role": join(root, "bin", "role", "send-role.sh") });
-    const id = Number(s.request("send-role", { ...old(root), argv: [join(root, "bin", "commands", "send-role.sh"), "x", "lead", "s", "b"] }, { key: "send-role:fx:k", project: "fx", squad: "x" }).row.id);
+    replayScriptsForTest({ "finish-unit": join(root, "bin", "role", "finish-unit.sh") });
+    const id = Number(s.request("finish-unit", { ...old(root), argv: [join(root, "bin", "commands", "finish-unit.sh"), "x", "lead", "s", "b"] }, { key: "finish-unit:fx:k", project: "fx", squad: "x" }).row.id);
     await a.tick(T);
     expect(JSON.parse(String(get(s, id).result)).ok).toBe(true);
     expect(runs(s)).toEqual(["ran role x lead s b"]);
@@ -115,8 +109,8 @@ describe("an old path in argv[0] changes nothing", () => {
 describe("paths-check counts open requests on an old path", () => {
   test("only an open request whose argv[0] is an old top-level path", () => {
     const s = imported(), root = hostRoot(s, ["role"]);
-    s.request("send-role", old(root), { key: "a", project: "fx" });
-    s.request("send-role", { ...old(root), argv: [join(root, "bin", "role", "send-role.sh")] }, { key: "b", project: "fx" });
+    s.request("finish-unit", old(root), { key: "a", project: "fx" });
+    s.request("finish-unit", { ...old(root), argv: [join(root, "bin", "role", "finish-unit.sh")] }, { key: "b", project: "fx" });
     s.close();
     expect(openRequestsOnOldPaths([root], s.root)).toBe(1);
   });
