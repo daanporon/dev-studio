@@ -275,6 +275,160 @@ describe("the loop asks the PR questions", () => {
   });
 });
 
+// five-notes-plan U1: the open question blocks its unit, so it closes once nothing on it is open any more.
+describe("the loop's open question closes once its gates clear", () => {
+  const PQ = { project: "fx", subject: "lc/u1", kind: "lifecycle:pr-question" };
+  const lastAnswer = (s: Store) => s.db.query("SELECT answer, answered_via FROM questions WHERE id = 'pr-7' ORDER BY seq DESC LIMIT 1").get() as Row;
+  const thread = (resolved: boolean) => ({
+    id: "T1", isResolved: resolved, isOutdated: false, path: "src/fix.ts", line: 12,
+    comments: { nodes: [{ url: "https://github.com/o/r/pull/7#discussion_r100", author: { login: "review-bot" } }] },
+    lastComments: { nodes: [
+      { author: { login: "review-bot", __typename: "Bot" }, url: "https://github.com/o/r/pull/7#discussion_r100", createdAt: "2026-11-29T10:00:00Z", body: "P1 finding" },
+      { author: { login: "op-login", __typename: "User" }, url: "https://github.com/o/r/pull/7#discussion_r200", createdAt: "2026-11-29T11:00:00Z", body: "Fixed.\n\n<!-- ds:reply fixed -->" },
+    ] },
+  });
+  // The row as the GitHub observer writes it from a full read.
+  function observe(s: Store, checks: unknown[], threads: unknown[] = [], set: Row = {}) {
+    const n = {
+      number: 7, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", headRefOid: "aaa", url: "https://github.com/o/r/pull/7", reviewDecision: null,
+      commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: checks } } } }] },
+      reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasNextPage: false }, nodes: threads },
+    };
+    const h = prHealth(n)!;
+    pr(s, { verdict: h.verdict, reasons: JSON.stringify(h.reasons.join(",")), problem: problemKey(h.reasons), since: T, detail: "full", mergeable: "MERGEABLE",
+      threads: threads.filter((x) => (x as Row).isResolved !== true).length, doc: JSON.stringify(storedDoc(n)), ...set });
+  }
+  const green = cr("tests", "COMPLETED", "SUCCESS"), hold = (conclusion: string) => cr("Proof hold", "COMPLETED", conclusion);
+  // A squad whose loop merges, on a head the Builder finished.
+  function merging(): Store {
+    const { s } = squad();
+    s.upsert("config", { project: "fx", file: "github", key: `default_branch:${NWO}` }, { value: "main", observed_at: T });
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "auto_merge" }, { value: "squash", observed_at: T });
+    s.db.run("INSERT INTO finishes (key, project, squad, member, unit, gen, outcome, body, at) VALUES ('finish-unit:fx/lc/u1@aaa:ok', 'fx', 'lc', 'fx/lc/builder-u1', 'u1', NULL, 'ok', 'PR', ?)", [T]);
+    return s;
+  }
+  const merges = (a: Action[]) => a.filter((x) => x.kind === "merge").length;
+  const ruling = (s: Store, doneAt: number) => s.db.run(
+    "INSERT INTO thread_rulings (project, repo, pr, thread, round, squad, unit, state, ruling, why, routed_at, done_at) VALUES ('fx', ?, 7, 'T0', 1, 'lc', 'u1', 'resolved', 'agree', 'sound', ?, ?)", [NWO, T - 200, doneAt]);
+
+  test("an answered thread resolved on GitHub without a ruling closes it, and the merge follows", async () => {
+    const s = merging();
+    observe(s, [green], [thread(false)]);
+    const l = loop(s);
+    expect(merges(await l.tick(T))).toBe(0);
+    expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: review threads answered (1)"]);
+    observe(s, [green], [thread(true)]);
+    await l.tick(T + 5);
+    expect(openQs(s).length).toBe(0);
+    expect(lastAnswer(s)).toEqual({ answer: "PR #7: nothing it asked about is still open; question closed", answered_via: "reality" });
+    expect(s.get("squads", { project: "fx", topic: "lc" })?.status).toBe("running");
+    expect(merges(await l.tick(T + 10))).toBe(1);
+  });
+
+  test("a human-gate check that turns green on the same head closes it, and the merge follows", async () => {
+    const s = merging();
+    observe(s, [green, hold("FAILURE")]);
+    const l = loop(s);
+    await l.tick(T);
+    expect(openQs(s).length).toBe(1);
+    observe(s, [green, hold("SUCCESS")]);
+    await l.tick(T + 5);
+    expect(openQs(s).length).toBe(0);
+    expect(merges(await l.tick(T + 10))).toBe(1);
+  });
+
+  test("a named check outside the required ones closes it too, once a required check is posted", async () => {
+    const { s } = squad();
+    observe(s, [green, hold("FAILURE")]);
+    const l = loop(s);
+    await l.tick(T);
+    expect(openQs(s).length).toBe(1);
+    observe(s, [{ ...green, isRequired: true }, hold("SUCCESS")]);
+    await l.tick(T + 5);
+    expect(openQs(s).length).toBe(0);
+  });
+
+  test("a gate that comes back on the same head after the close asks again", async () => {
+    const { s } = squad();
+    observe(s, [green, hold("FAILURE")]);
+    const l = loop(s);
+    await l.tick(T);
+    observe(s, [green, hold("SUCCESS")]);
+    await l.tick(T + 5);
+    expect(openQs(s).length).toBe(0);
+    expect(s.get("episodes", PQ)?.state).toBe("closed");
+    observe(s, [green, hold("FAILURE")]);
+    await l.tick(T + 10);
+    expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: Proof hold"]);
+  });
+
+  test("a required gate whose name has a comma closes it once it is posted green", async () => {
+    const { s } = squad();
+    pr(s, { verdict: "waiting", reasons: JSON.stringify("required:Review; legal"), detail: "full", doc: docWith([green]) });
+    const l = loop(s);
+    await l.tick(T);
+    expect(openQs(s).map((q) => entry(q).title)).toEqual(["PR #7 waits on: Review; legal"]);
+    observe(s, [green, cr("Review, legal", "COMPLETED", "SUCCESS")]);
+    await l.tick(T + 5);
+    expect(openQs(s).length).toBe(0);
+  });
+
+  test("it stays open on a light read, and while a check it named is gone from the list", async () => {
+    const { s } = squad();
+    observe(s, [green, hold("FAILURE")]);
+    const l = loop(s);
+    await l.tick(T);
+    observe(s, [green, hold("SUCCESS")], [], { detail: "light" });
+    await l.tick(T + 5);
+    expect(openQs(s).length).toBe(1);
+    observe(s, [green]);
+    await l.tick(T + 10);
+    expect(openQs(s).length).toBe(1);
+    observe(s, [green, hold("SUCCESS")]);
+    await l.tick(T + 15);
+    expect(openQs(s).length).toBe(0);
+  });
+
+  test("a named check that was skipped, neutral or stale did not pass, so it stays open", async () => {
+    const { s } = squad();
+    const run = (id: number, conclusion: string) => ({ ...hold(conclusion), databaseId: id });
+    observe(s, [green, run(1, "CANCELLED")]);
+    const l = loop(s);
+    await l.tick(T);
+    expect(openQs(s).length).toBe(1);
+    let at = T;
+    const open: Record<string, number> = {};
+    for (const c of ["SKIPPED", "NEUTRAL", "STALE", "SUCCESS"]) {
+      observe(s, [green, run(1, "CANCELLED"), run(2, c)]);
+      await l.tick(at += 5);
+      open[c] = openQs(s).length;
+    }
+    expect(open).toEqual({ SKIPPED: 1, NEUTRAL: 1, STALE: 1, SUCCESS: 0 });
+  });
+
+  test("the text names the Thinker only for a thread question with a ruling resolved after it was asked", async () => {
+    const texts: string[] = [];
+    for (const [checks, threads, cleared, at] of [
+      [[green, hold("FAILURE")], [], [[green, hold("SUCCESS")], []], T - 100],                  // a check, an old ruling
+      [[green, hold("FAILURE")], [], [[green, hold("SUCCESS")], []], T + 3],                    // a check, a new ruling
+      [[green], [thread(false)], [[green], [thread(true)]], T - 100],                           // a thread, an old ruling
+      [[green], [thread(false)], [[green], [thread(true)]], T + 3],                             // a thread, a new ruling
+    ] as [unknown[], unknown[], [unknown[], unknown[]], number][]) {
+      const { s } = squad();
+      observe(s, checks, threads);
+      const l = loop(s);
+      await l.tick(T);
+      expect(openQs(s).length).toBe(1);
+      ruling(s, at);
+      observe(s, ...cleared);
+      await l.tick(T + 5);
+      texts.push(String(lastAnswer(s).answer).includes("settled by the Thinker") ? "thinker" : String(lastAnswer(s).answer));
+    }
+    const neutral = "PR #7: nothing it asked about is still open; question closed";
+    expect(texts).toEqual([neutral, neutral, neutral, "thinker"]);
+  });
+});
+
 // review-comment-escalation-gap U2: the incident behind this squad, replayed. A unit PR with green checks, no human gate,
 // its Builder idle, and open Codex threads whose newest comment is the Builder's tagged reply, posted from
 // the operator's own login. The row is written the way the GitHub observer writes it.

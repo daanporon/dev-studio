@@ -151,6 +151,12 @@ for slip in swap-last swap-start-only swap-end-start-end swap-other-dangling swa
   has   "$slip: the log carries the stage-log note" "$(cat "$RLOG")" "stage log:"
   lacks "$slip: no repair is claimed" "$(cat "$PF" 2>/dev/null)" "repaired="
 done
+# A stage started and never ended is still refused, and the message names it.
+rm -f "$PF"
+PROOF_CASE=open-scope proof_run trunk; rc=$?
+check "an open scope stage fails proof" "4" "$rc"
+check "an open scope stage writes no receipt" "absent" "$([ -e "$PF" ] && echo present || echo absent)"
+has "an open scope stage is named" "$(cat "$TMP/err")" "stage(s) left open in stages.jsonl (started, never ended): scope"
 # A roster the run selected is accepted without a select count, or with project-standards counted and left out.
 for good in select-missing-count standards-excluded; do
   rm -f "$PF"; : > "$RLOG"

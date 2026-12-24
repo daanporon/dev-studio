@@ -84,7 +84,9 @@ repo, the card is on the first of them by name.
 
 **A unit can wait for main to be green.** The Lead runs `wait-on <unit> main`, and can do so before any card
 exists. The loop pauses that Builder, which frees its seat, and starts it again once the newest finished run of
-every workflow passed. A workflow you ignore, or one that never passed, does not hold it. It makes no difference
+every workflow passed. A workflow you ignore, or one that never passed, does not hold it. Neither do checks that
+run only on pull requests: for a break there, the Lead waits on the PR that repairs it instead
+(`wait-on <unit> --ext-dep <owner>/<repo>#<n>`). `wait-on` prints which workflows the loop reads red on main. It makes no difference
 who has the fix: the unit waits the same after **Start a fix** and after **Someone else has it**. One wait lasts
 one red spell: when it ends it is taken off the unit, so a later break pauses nobody by itself. If the loop could
 not read the repo's runs for three reads in a row (15 minutes), the card for a wait that cannot end by itself

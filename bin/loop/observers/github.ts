@@ -62,7 +62,7 @@ import { feedbackRepo } from "../feedback/post.ts";
 import { budgetBackAt, budgetOf, budgetShare, hasBudget, isRateLimit, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
 import { parseExtRef } from "../squad/ext-ref.ts";
 import { runningHold } from "../squad/running-hold.ts";
-import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx, notSkipped } from "../squad/checks-judge.ts";
+import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx, notSkipped, reasonName } from "../squad/checks-judge.ts";
 
 export type GhResult = { code: number; stdout: string; stderr: string };
 export type Gh = (query: string) => Promise<GhResult>;
@@ -174,7 +174,6 @@ export const runWaits = (r: string): boolean => r.startsWith("run:") || r === RU
 export const RUN_HOLD = "run hold";                   // fulfil/merge.ts exec(): a run on the branch went on after the emit
 const RUN_GOING = new Set(["queued", "in_progress", "waiting", "requested", "pending"]);
 export const RUN_FAILED = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
-const reasonName = (s: string) => s.replace(/,/g, ";").replace(/[\t\n\r]/g, " ");
 
 // The REST runs list as BranchRun rows; null when it could not be read. DS_GH as in ghCli.
 export function parseRuns(text: string): BranchRun[] | null {
@@ -264,7 +263,7 @@ function expectedMissing(ctx: any[], expected: string[]): string[] {
 function missingRequired(pr: any, ctx: any[], expected: string[]): string[] {
   const posted = new Set(ctx.map((c) => c?.name ?? c?.context));
   const names = baseRequired(pr).filter((c) => !posted.has(c));
-  return [...new Set([...names, ...expectedMissing(ctx, expected)])].sort().map((c) => `required:${c.replace(/,/g, ";").replace(/[\t\n\r]/g, " ")}`);
+  return [...new Set([...names, ...expectedMissing(ctx, expected)])].sort().map((c) => `required:${reasonName(c)}`);
 }
 
 // prHealthLine (bin/lib/lib.ts) over one PR node. A full node carries `commits(last: 1)` contexts with
