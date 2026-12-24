@@ -27,15 +27,26 @@ export async function run(argv: string[]): Promise<number> {
   const ss = join(ROOT, "bin", "role", "squad-state.sh");
   const got = await runCmd([ss, state, "get"]);
   let d: any = null;
-  try { d = JSON.parse(got.out); } catch { /* falls to the unknown-id refusal */ }
+  try { d = JSON.parse(got.out); } catch { /* refused just below */ }
+  if (got.rc !== 0 || d === null) { writeErr(`dismiss-fix: could not read squad '${topic}': ${got.err.trim() || "no state"}\n`); return 1; }
   const p = (Array.isArray(d?.proposed_squads) ? d.proposed_squads : []).find((x: any) => x !== null && typeof x === "object" && x.id === pid);
   if (!p) { writeErr(`dismiss-fix: no proposal '${pid}' in squad '${topic}' (see /ds-board)\n`); return 1; }
-  if (p.status === "dismissed") { writeOut(`dismiss-fix: proposal '${pid}' already dismissed — nothing to do\n`); return 0; }
+  // Its question is closed on its own write: when that one failed, running this again closes it.
+  const close = async (reason: string): Promise<boolean> => {
+    const r = await runCmd([ss, state, "resolve-question", pid, "--answer", `dismissed: ${reason}`]);
+    if (r.rc !== 0) writeErr(`dismiss-fix: proposal '${pid}' is dismissed, but its question could not be closed (run this again): ${r.err.trim().split("\n").pop()}\n`);
+    return r.rc === 0;
+  };
+  if (p.status === "dismissed") {
+    const open = (Array.isArray(d.waiting_on_you) ? d.waiting_on_you : []).some((q: any) => q?.id === pid);
+    if (open && !(await close(String(p.why || why)))) return 1;
+    writeOut(`dismiss-fix: proposal '${pid}' already dismissed — ${open ? "closed its question" : "nothing to do"}\n`); return 0;
+  }
   if (p.status === "spawned") { writeErr(`dismiss-fix: proposal '${pid}' already spawned — dismiss the squad itself\n`); return 1; }
 
   const set = await runCmd([ss, state, "set-proposal-status", pid, "dismissed", "--why", why]);
-  if (set.rc !== 0) { writeErr(set.err); return 1; }
-  await runCmd([ss, state, "resolve-question", pid, "--answer", `dismissed: ${why}`]);
+  if (set.rc !== 0) { writeErr(`dismiss-fix: could not dismiss proposal '${pid}' in '${topic}': ${set.err.trim().split("\n").pop()}\n`); return 1; }
+  const closed = await close(why);
 
   // The proposing squad's Lead hears it once, suspended or not; a row that cannot be written leaves the dismissal
   // standing. --no-tell: the board's fulfiller writes that message itself.
@@ -43,6 +54,7 @@ export async function run(argv: string[]): Promise<number> {
     const told = tellLeadFromTerminal(label, topic, "dismissed", pid, dismissedTell(pid, String(p.topic ?? ""), why));
     if (!told.told) writeErr(`dismiss-fix: could not tell the Lead of '${topic}' (dismissal recorded): ${told.told_why}\n`);
   }
+  if (!closed) return 1;
   writeOut(`dismiss-fix: proposal '${pid}' dismissed in '${topic}'.\n`);
   return 0;
 }

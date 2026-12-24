@@ -93,5 +93,29 @@ printf '{"type":"testing","status":"running","members":[],"units":[],"proposed_s
 DS_SPAWN="$TMP/fakespawn" "$ROOT/bin/commands/approve-fix.sh" "$LBL" manual-testing s4  >/dev/null 2>&1 || true
 has "approve of a dismissed proposal spawns it (JSON file drifted)" "$(cat "$TMP/spawn.args" 2>/dev/null || true)" "--topic fourth-bug"
 
+# A wrong name says which, and a write that fails is a failed command.
+rc=0; out="$("$ROOT/bin/commands/dismiss-fix.sh" "$LBL" no-squad s1 2>&1)" || rc=$?
+eq "unknown squad exits 1" "$rc" "1"; has "unknown squad is named" "$out" "no squad 'no-squad'"
+# refuse_cmd <squad-state command>|off: the event that command's write logs cannot be written.
+refuse_cmd(){ bun -e 'const { openDb } = require(process.env.OPEN_DB); const [db, c] = process.argv.slice(1); openDb(db).run(c === "off"
+  ? "DROP TRIGGER refuse_cmd" : `CREATE TRIGGER refuse_cmd BEFORE INSERT ON events WHEN NEW.payload LIKE \x27%${c}%\x27 BEGIN SELECT RAISE(ABORT, \x27write refused\x27); END`);' "$DS_STATE_ROOT/loop.db" "$1"; }
+"$SS" "$SF" propose-squad s5 fifth-bug "path:/repo/acme" "fix the fifth" >/dev/null
+"$SS" "$SF" enqueue-question s5 thinker true "Approve fix squad fifth-bug?" >/dev/null
+s5(){ "$SS" "$SF" get | jq -r '.proposed_squads[] | select(.id=="s5") | .status'; }
+open5(){ "$SS" "$SF" get | jq '[.waiting_on_you[] | select(.id=="s5")] | length'; }
+refuse_cmd set-proposal-status
+rc=0; out="$(dismiss s5 2>&1)" || rc=$?
+refuse_cmd off
+eq "status not written: exits 1" "$rc" "1"; has "status not written: names it" "$out" "could not dismiss proposal 's5'"
+eq "status not written: still proposed" "$(s5)" "proposed"
+refuse_cmd resolve-question
+rc=0; out="$(dismiss s5 --why "nah" 2>&1)" || rc=$?
+refuse_cmd off
+eq "question not closed: exits 1" "$rc" "1"; has "question not closed: names it" "$out" "proposal 's5' is dismissed, but its question could not be closed"
+eq "question not closed: it stays open" "$(open5)" "1"
+rc=0; out="$(dismiss s5 2>&1)" || rc=$?
+eq "run again: exits 0" "$rc" "0"; has "run again: says so" "$out" "closed its question"
+eq "run again: question closed" "$(open5)" "0"
+
 echo "dismiss-fix: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

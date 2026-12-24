@@ -8,6 +8,8 @@ import { run as restartRole } from "./restart-role-ts";
 
 export const help = `<project> [--topic <t>] [--role <r>] — restart the roles of one or all squads in place (restart-squads.sh)`;
 
+const ROLES = ["lead", "thinker", "builder", "reviewer", "tester", "researcher"];
+
 export async function run(argv: string[]): Promise<number> {
   let project = "", oneTopic = "", onlyRole = "";
   for (let i = 0; i < argv.length;) {
@@ -18,10 +20,14 @@ export async function run(argv: string[]): Promise<number> {
     else { if (project === "") project = a; else { writeErr(`restart-squads: unexpected arg '${a}'\n`); return 2; } i++; }
   }
   if (project === "") { writeErr("usage: restart-squads.sh <project> [--topic <topic>] [--role <role>] [--resume]\n"); return 2; }
+  if (onlyRole !== "" && !ROLES.includes(onlyRole)) { writeErr(`restart-squads: unknown role '${onlyRole}' (${ROLES.join("|")})\n`); return 1; }
   const label = dsLabel(project);
+  if (!existsSync(join(stateRoot(), label))) { writeErr(`restart-squads: no project '${label}'\n`); return 1; }
   const dir = join(stateRoot(), label, "squads");
+  if (oneTopic !== "" && !existsSync(join(dir, `${oneTopic}.json`))) { writeErr(`restart-squads: no squad '${oneTopic}' for '${label}'\n`); return 1; }
   if (!existsSync(dir)) { writeErr(`restart-squads: no squads for '${label}'\n`); return 0; }
   let n = 0;
+  const failed: string[] = [];
   for (const f of globJson(dir)) {
     const topic = basename(f, ".json");
     if (oneTopic !== "" && topic !== oneTopic) continue;
@@ -30,9 +36,11 @@ export async function run(argv: string[]): Promise<number> {
       if (role === "") continue;
       if (onlyRole !== "" && role !== onlyRole) continue;
       const rc = await restartRole(suffix ? [project, topic, role, suffix] : [project, topic, role], true);
-      if (rc === 0) n++; else writeErr(`restart-squads: restart wish FAILED for ${topic}/${role}\n`);
+      const name = `${topic}/${role}${suffix ? "/" + suffix : ""}`;
+      if (rc === 0) n++; else { failed.push(name); writeErr(`restart-squads: restart wish FAILED for ${name}\n`); }
     }
   }
   writeOut(`restart-squads: wrote ${n} restart wish(es) in '${label}' — the loop restarts them\n`);
+  if (failed.length) { writeErr(`restart-squads: ${failed.length} restart wish(es) failed: ${failed.join(", ")}\n`); return 1; }
   return 0;
 }

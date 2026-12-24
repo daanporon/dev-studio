@@ -799,6 +799,9 @@ function main(argv: string[]): void {
     if (j.status !== 0) warn("squad-state: warning: journal note failed (continuing)");
   };
   const units = (doc: Doc, fn: (u: J) => J) => { doc.units = unitsOf(doc).map((u) => (u?.slug === a[0] ? fn(u) : u)); };
+  // units() on a slug the squad does not have changes nothing: these refuse it instead of reporting success.
+  const needUnit = (doc: Doc) => { if (!firstUnit(unitsOf(doc), a[0])) die(1, `squad-state: ${cmd}: no unit '${a[0]}'`); };
+  const knownUnit = (doc: Doc, fn: (u: J) => J) => { needUnit(doc); units(doc, fn); };
   const value = (i: number, msg: string) => { if (i + 1 >= a.length) die(2, msg); return a[i + 1]; };
 
   switch (cmd) {
@@ -1071,7 +1074,7 @@ function main(argv: string[]): void {
     case "set-unit-tier":
       need(2);
       if (a[1] !== "standard" && a[1] !== "hard") die(2, `squad-state: invalid tier '${a[1]}' (standard|hard)`);
-      return set((d) => units(d, (u) => {
+      return set((d) => knownUnit(d, (u) => {
         const n = { ...u };
         if (u.tier === "standard" && a[1] === "hard") n.escalated = true; else if (a[1] === "standard") delete n.escalated;
         n.tier = a[1];
@@ -1233,6 +1236,7 @@ function main(argv: string[]): void {
       let bwt = a[2] ?? "", noPr = a[3] === "--no-pr";
       if (bwt === "--no-pr") { noPr = true; bwt = ""; }
       return set((d) => {
+        needUnit(d);
         // A cancelled unit only goes back to planned (which revives it) — so a Builder that finished
         // before the cancel can't silently resurrect it.
         if (st !== "planned" && unitsOf(d).some((u) => u?.slug === a[0] && u.status === "cancelled")) {
@@ -1276,7 +1280,7 @@ function main(argv: string[]): void {
       let pr = given.startsWith("#") ? given.slice(1) : given;
       pr = pr.match(/^https?:\/\/\S+\/pull\/([0-9]+)\/?$/)?.[1] ?? pr;
       if (pr !== "" && !/^[0-9]+$/.test(pr)) die(1, `squad-state: set-unit-pr: '${given}' is not a PR — pass #123, 123, or a GitHub .../pull/<n> URL`);
-      return set((d) => units(d, (u) => { const n = { ...u }; if (pr === "") delete n.pr; else n.pr = pr; return n; }));
+      return set((d) => knownUnit(d, (u) => { const n = { ...u }; if (pr === "") delete n.pr; else n.pr = pr; return n; }));
     }
     case "cancel-unit": return cancelUnit(file, a, b);
     case "add-leftover": {

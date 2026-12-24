@@ -91,6 +91,9 @@ OLD="$(git -C "$FX" rev-parse HEAD~1)"; echo "{\"rev\":\"$OLD\"}" > "$MARK"
 printf '#!/usr/bin/env bash\necho "ds $*" >> "$CALLS"\ncase "$*" in *builder/x*) exit 1 ;; esac\n' > "$FX/bin/ds"
 upd proj --auto
 check rc 1 "$RC"; has "says so" "squads-rev.json not advanced" "$OUT"; check "marker kept" "$OLD" "$(rev rev)"
+has "the summary names it" "wish(es) — FAILED: a/builder/x" "$OUT"
+upd proj
+check "plain form rc" 1 "$RC"; has "plain form names it" "1 wish(es) failed: a/builder/x" "$OUT"; check "plain form: marker kept" "$OLD" "$(rev rev)"
 printf '#!/usr/bin/env bash\necho "ds $*" >> "$CALLS"\n' > "$FX/bin/ds"
 upd proj --auto
 check "rerun rc" 0 "$RC"; check "marker advanced" "$(git -C "$FX" rev-parse HEAD)" "$(rev rev)"
@@ -157,7 +160,7 @@ rm "$DS_STATE_ROOT/proj/squads/b.json"
 
 echo "8. usage and unknown project"
 upd; check rc 2 "$RC"
-upd nope --auto; check rc 1 "$RC"
+upd nope --auto; check rc 1 "$RC"; has "names the project" "no state for 'nope'" "$OUT"
 
 echo "update-squads: $pass passed, $fail failed"
 [ "$fail" = 0 ]

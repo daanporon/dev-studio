@@ -66,7 +66,8 @@ export async function run(argv: string[]): Promise<number> {
   writeOut(`update-squads: [${label}] 1/2 — rewriting role briefs (CLAUDE.local.md) so every worktree is current…\n`);
   if ((await inherit([join(ROOT, "bin", "hooks", "reassert-roles.sh"), label])) !== 0) writeErr("update-squads: WARNING — reassert-roles reported a problem (see above)\n");
 
-  let n = 0, failed = 0, studioWish = false;
+  let n = 0, studioWish = false;
+  const failed: string[] = [];
   if (need !== "none") {
     const everyone = need === "restart" || targets.all;
     const what = need === "restart" ? "a restart-once-idle wish on every member (the loop restarts them)"
@@ -82,14 +83,15 @@ export async function run(argv: string[]): Promise<number> {
         const flags = need === "restart" ? ["--restart", "idle", "--by", "update-squads", "--why", `update-squads ${topic}/${role}`]
           : ["--reload", "--by", "update-squads", "--why", "dev-studio update: re-read instructions"];
         const p = Bun.spawn([dsBin(), "want", "member", id, ...flags], { stdin: "ignore", stdout: "ignore", stderr: "inherit" });
-        if ((await p.exited) === 0) n++; else { failed++; writeErr(`update-squads: ${need} wish FAILED for ${topic}/${role}\n`); }
+        const name = `${topic}/${role}${suffix ? "/" + suffix : ""}`;
+        if ((await p.exited) === 0) n++; else { failed.push(name); writeErr(`update-squads: ${need} wish FAILED for ${name}\n`); }
       }
     }
     const studio = need === "restart" || targets.all || targets.studio ? studioMember(stateRoot(), label) : null;
     if (studio) {
       const p = Bun.spawn([dsBin(), "want", "member", studio, "--reload", "--by", "update-squads", "--why", "dev-studio update: the Studio re-reads its instructions"],
         { stdin: "ignore", stdout: "ignore", stderr: "inherit" });
-      if ((await p.exited) === 0) studioWish = true; else { failed++; writeErr("update-squads: reload wish FAILED for the Studio\n"); }
+      if ((await p.exited) === 0) studioWish = true; else { failed.push("the Studio"); writeErr("update-squads: reload wish FAILED for the Studio\n"); }
     }
   } else writeOut(`update-squads: [${label}] 2/2 — code only, no wish needed\n`);
 
@@ -97,16 +99,13 @@ export async function run(argv: string[]): Promise<number> {
   if (studioWish) n++;
   const onStudio = studioWish ? " (one a reload of the Studio)" : "";
   const who = auto && need === "reload" && !targets.all ? ` — roles: ${[...targets.roles].sort().concat(targets.studio ? ["studio"] : []).join(", ")}` : "";
-  if (auto) writeOut(`update-squads: [${label}] ${need} — ${classes.join(", ") || "none"}${who} — ${n} wish(es)${onStudio}\n`);
+  if (auto) writeOut(`update-squads: [${label}] ${need} — ${classes.join(", ") || "none"}${who} — ${n} wish(es)${onStudio}${failed.length ? ` — FAILED: ${failed.join(", ")}` : ""}\n`);
   else {
     writeOut(`update-squads: [${label}] wrote ${studioWish ? `${n - 1} restart wish(es) and a reload wish on the Studio` : `${n} restart wish(es)`}. Squads pick up the latest code on their restart.\n`);
     writeOut("update-squads: one last step — type /reload-skills in THIS Studio to refresh its own skills (no restart/reopen needed).\n");
   }
   // A failed wish leaves the marker where it was, so the next run does the same work again.
-  if (failed > 0) {
-    if (!auto) return 0; // the plain form keeps its old exit code
-    writeErr(`update-squads: ${failed} wish(es) failed — squads-rev.json not advanced; run it again\n`); return 1;
-  }
+  if (failed.length) { writeErr(`update-squads: ${failed.length} wish(es) failed: ${failed.join(", ")} — squads-rev.json not advanced; run it again\n`); return 1; }
   try { writeAtomic(markerFile, { rev: head, at: Math.floor(Date.now() / 1000), need, wishes: n }); } catch (e) { writeErr(`update-squads: WARNING — could not write ${markerFile}\n`); }
   return 0;
 }

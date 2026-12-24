@@ -329,7 +329,7 @@ check "done with a PR works" "done" "$("$SS" "$d" get | jq -r '.units[0].status'
 "$SS" "$d" set-unit-status "noprlib" "done" "wt_d" --no-pr >/dev/null 2>&1
 check "done takes --no-pr after a builder wt" "done/wt_d" "$("$SS" "$d" get | jq -r '.units[0] | "\(.status)/\(.builder_wt)"')"
 "$SS" "$d" set-unit-status "ghost" "done" >/dev/null 2>&1; rc=$?
-check "done on an unknown unit stays a silent no-op" "0" "$rc"
+check "done on an unknown unit is refused" "1" "$rc"
 
 # 5d-quinquies (U4). On the loop's store a unit with a recorded PR is done only once the loop observed
 # that PR MERGED (the loop marks it done on the merge); open, closed and unobserved are refused with
@@ -1835,6 +1835,29 @@ printf '{"status":"running","waiting_on_you":[{"id":"plan-shape","asker":"thinke
 rcs=""; for id in plan-shape plan-rec plan-old; do DS_MEMBER=p/pg/lead "$SS" "$pg" resolve-question "$id" >/dev/null 2>&1; rcs="$rcs$? "; done
 check "the Lead resolves an ordinary plan- question, not an approval" "0 1 1 " "$rcs"
 check "..and both approvals stay open" "plan-rec,plan-old" "$(jq -r '[.waiting_on_you[].id]|join(",")' "$pg")"
+
+# A unit the squad does not have is refused and named, and nothing is written. A write that fails fails the command.
+uu="$(fixdir unknown-unit)/uu.json"
+printf '{"status":"running","units":[{"slug":"a","status":"planned"}]}' > "$uu"
+"$SS" "$uu" add-unit "a" >/dev/null 2>&1
+before="$("$SS" "$uu" get | jq -S .units)"
+for call in "set-unit-pr zz 12" "set-unit-status zz done" "set-unit-status zz dispatched" "set-unit-tier zz hard"; do
+  # shellcheck disable=SC2086  # the words of one call
+  out="$("$SS" "$uu" $call 2>&1)"; rc=$?
+  check "$call: refused" "1" "$rc"
+  check "$call: names the unit" "1" "$(grep -cF "${call%% *}: no unit 'zz'" <<<"$out")"
+done
+check "unknown unit: nothing written" "$before" "$("$SS" "$uu" get | jq -S .units)"
+# The file backend only: a read-only folder does not stop a write to the store.
+if [ -z "${SQUAD_STATE_MARKED:-}" ] && [ "$(id -u)" != 0 ]; then
+  chmod 500 "$(dirname "$uu")"
+  for call in "set-unit-pr a 12" "set-unit-status a dispatched" "set-unit-tier a hard"; do
+    # shellcheck disable=SC2086
+    "$SS" "$uu" $call >/dev/null 2>&1; rc=$?
+    check "$call: a failed write fails the command" "1" "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
+  done
+  chmod 700 "$(dirname "$uu")"
+fi
 
 echo "squad-state: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
