@@ -25,6 +25,7 @@ import { HERDR_VERSION, herdrBin, herdrPinnedBin } from "../backend/herdr-bin.ts
 import { herdrPlace, herdrStray, stopHerdr } from "../backend/herdr.ts";
 import { readSideConfig } from "../lib/loop-unit.ts";
 import { compactWindowOf, roleRow, writeRoleFile } from "../lib/lib";
+import { withReadNote } from "../lib/read-note";
 import { BACKEND_WANTED, MOVE, openSquads, START_WANTED, STUDIO_SQUAD, studioCandidates, studioMember, studioPrompt, studioSpec, wantStudioBackend, wantStudioStart } from "../loop/squad/studio.ts";
 import type { LiveTerminal } from "../loop/observers/orca.ts";
 import { parseMember, whoAmI } from "../loop/core/whoami.ts";
@@ -361,7 +362,7 @@ export async function run(argv: string[]): Promise<number> {
     delete next.studio_handle;
     const window = compactWindowOf(label, "studio");
     const s = await orcaBackend(["studio-start", studioWt, account || "-", studioModel || "-", studioEffort || "-", window,
-      studioPrompt(ROOT, label, repo, stateDir)]);
+      withReadNote("claude", studioPrompt(ROOT, label, repo, stateDir))]);
     if (s.err) writeErr(s.err);
     started = chomp(s.out);
     if (s.rc !== 0 || started === "") {
