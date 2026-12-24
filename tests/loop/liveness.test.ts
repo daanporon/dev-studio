@@ -849,6 +849,19 @@ describe("U64: a standing role that settles or exits soon after a start crashed"
     expect(crashRow(t, "demo.thinker")).toMatchObject({ state: "exited", count: 1, episode_key: "claude:opus" });
     expect(t.reqs("_studio")).toEqual([]);
   });
+
+  test("the second and third crash cards name the member's row and the start that crashed, for alerts.ts to judge", async () => {
+    for (const before of [1, 2]) {
+      const t = setup();
+      t.s.upsert("episodes", { project: "fx", subject: "demo.thinker", kind: "crash" }, { episode_key: "claude:opus", count: before, started_at: T - 30 * MIN, state: "exited", source: "loop", observed_at: T - 30 * MIN });
+      restart(t, THINKER, T);
+      t.world.set(THINKER, { state: "idle", agents: 0 });
+      await t.tick(T + 6 * MIN);
+      const cards = t.acted.filter((a) => a.kind === "alert" && String((a.payload as Row).text).includes("(crashed: "));
+      const id = (t.s.db.query("SELECT id FROM members WHERE wt = ?").get(THINKER) as Row).id;
+      expect(cards.map((a) => (a.payload as Row).fields)).toEqual([{ member_id: id, start_was: T, cause: "exited" }]);
+    }
+  });
 });
 
 describe("U69: an idle Builder with an open unit", () => {
