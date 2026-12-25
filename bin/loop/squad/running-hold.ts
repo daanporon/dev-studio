@@ -8,13 +8,29 @@
 // hand; with `pr`, the outside PR merging releases it too, and with `until`, that time passing does (reconcilers/unit-holds.ts, which tells the Lead).
 //
 // It is not the planned unit's `hold` (column and flag): a planned held unit that the Lead dispatched by
-// hand keeps that flag and its usual pokes (U160), so this hold has a field of its own.
+// hand keeps that flag and its usual pokes (U160), so this hold has a field of its own. The one exception is
+// a parked follow-up's hold: starting the unit is how it is released, so it goes then (`unpark`).
 //
 // A hold without `pr` also gives up the Builder's seat once a ready unit waits for one (`seatHold`,
 // reconcilers/dependency-waits.ts); a `pr` hold keeps it, because that wait is short and the Builder goes on after it.
 import type { Row } from "../core/store.ts";
 
 export type RunningHold = { why: string; pr?: string; until?: number };
+
+// What a held unit's hold is: a plan's HELD line, a parked follow-up, or a freeze with a reason. A hold_by marker
+// wins over a reason; without either, a plan unit's bare hold is the plan's.
+export function holdKind(u: Row): "plan" | "parked" | "reason" {
+  if (u.hold_by === "plan" || u.hold_by === "parked") return u.hold_by;
+  if (u.hold_reason) return "reason";
+  return u.plan_unit ? "plan" : "parked";
+}
+
+// The unit without its parked follow-up hold; any other unit comes back as it is.
+export function unpark(u: Row): Row {
+  if (!u.hold || holdKind(u) !== "parked") return u;
+  const { hold_reason, hold_by, revalidated, ...rest } = u;
+  return { ...rest, hold: false };
+}
 
 // `--until <time>` as epoch seconds: an ISO time, `HH:MM` (today, tomorrow once it has passed, host time zone)
 // or `+<n>h` / `+<n>m`. Null when it is none of these.

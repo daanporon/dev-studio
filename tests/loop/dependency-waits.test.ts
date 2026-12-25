@@ -308,3 +308,39 @@ test("one waiting unit takes one held Builder off its seat, two take two", async
   f.wants(true, "later"); dependencyWaits.run(f.ctx());
   expect(off()).toBe(2);
 });
+
+// A parked follow-up started by the loop's own Builder start (the member fulfiller), not by squad-state.
+async function parkedStart() {
+  const f = fixture();
+  const unit = () => f.store.get("units", { project: "p", squad: "one", slug: "task" })!;
+  f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { status: "planned", hold: 1, doc: JSON.stringify({ slug: "task", hold: true, hold_by: "parked", hold_reason: "later" }) });
+  f.stopAgent();
+  f.store.upsert("members", f.target, { status: "wanted" });
+  f.store.want("member", String(f.store.get("members", f.target)!.id), "running", { payload: { why: "start", unit: "task", prompt: "go" } });
+  await f.tick(); await f.tick();
+  return { ...f, unit };
+}
+
+test("a Builder start takes a parked unit's hold off", async () => {
+  const f = await parkedStart();
+  expect(f.starts).toHaveLength(1);
+  expect(f.unit()).toMatchObject({ status: "dispatched", hold: 0 });
+  expect(JSON.parse(String(f.unit().doc))).toEqual({ slug: "task", hold: false });
+});
+
+test("a started parked unit waits on a PR under a running hold and resumes once both are over", async () => {
+  const f = await parkedStart();
+  const held = (running_hold?: Record<string, unknown>) => f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { doc: JSON.stringify({ ...JSON.parse(String(f.unit().doc)), running_hold }) });
+  held({ why: "waits on an outside PR" });
+  f.store.upsert("units", { project: "p", squad: "one", slug: "task" }, { ext_deps: JSON.stringify(["acme/app#12"]), updated_at: 1, observed_at: 1 });
+  const pr = (state: string) => f.store.upsert("observed_prs", { project: "p", ref: "acme/app#12" }, { pr: 12, repo: "acme/app", state, observed_at: 1 });
+  const member = () => projection(f.store, { ...f.target, suffix: "task" });
+  pr("OPEN"); dependencyWaits.run(f.ctx());
+  expect(member().state).toBe("pausing");
+  await f.tick(); f.checkpoint(); await f.tick();
+  expect(member().state).toBe("paused");
+  pr("MERGED"); held(undefined);
+  dependencyWaits.run(f.ctx()); await f.tick(); await f.tick();
+  expect(member()).toMatchObject({ state: "active", sources: [] });
+  expect(f.starts).toHaveLength(2);
+});

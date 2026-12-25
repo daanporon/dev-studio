@@ -35,6 +35,7 @@ import { memberLabel } from "../core/whoami.ts";
 import { staleWorkingAt } from "../core/decide.ts";
 import { contractGoneEnv, oldGoneEnv } from "../squad/old-gone.ts";
 import { trackerStart } from "../squad/tracker.ts";
+import { unpark } from "../squad/running-hold.ts";
 
 type Wish = { why?: Why; prompt?: string; agent?: string; model?: string; effort?: string; account?: string; ctx?: number; request?: boolean; unit?: string; spec?: string; pauseResume?: string };
 const placements = new WeakMap<Action, Pick>();
@@ -84,7 +85,17 @@ function ctxOf(store: Store, m: Member, w: Wish): number | null {
 const isoAt = (at: number) => new Date(at * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
 
 function setUnit(store: Store, m: Member, slug: string, set: Row, kind: string, at: number) {
-  store.fact(kind, [{ table: "units", key: { project: m.project, squad: m.squad, slug }, set: { ...set, observed_at: at, updated_at: at } }], { project: m.project, squad: m.squad, unit: slug, payload: set });
+  const { doc, ...payload } = set;
+  store.fact(kind, [{ table: "units", key: { project: m.project, squad: m.squad, slug }, set: { ...set, observed_at: at, updated_at: at } }], { project: m.project, squad: m.squad, unit: slug, payload });
+}
+
+// A parked follow-up that starts loses its hold, in the column and in the doc that holds its reason and kind.
+function unparked(row: Row | null): Row {
+  let doc: Row = {};
+  try { doc = JSON.parse(String(row?.doc ?? "{}")) ?? {}; } catch { return {}; }
+  const u = { ...doc, hold: !!row?.hold, plan_unit: row?.plan_unit ?? doc.plan_unit };
+  const free = unpark(u);
+  return free === u ? {} : { hold: 0, doc: JSON.stringify(free) };
 }
 
 function setMember(store: Store, m: Member, set: Row, kind: string, at: number) {
@@ -385,8 +396,9 @@ const member: Fulfiller = {
                   { project: m.project, squad: m.squad, unit: String(u.slug), payload: { old: m.wt, new: r.wt } });
             }
             if (w.unit) {
-              const cancelled = store.get("units", { project: m.project, squad: m.squad, slug: w.unit })?.status === "cancelled";
-              setUnit(store, m, w.unit, { ...(cancelled ? {} : { status: "dispatched" }), builder_wt: r.wt, wait_until: null },
+              const started = store.get("units", { project: m.project, squad: m.squad, slug: w.unit });
+              const cancelled = started?.status === "cancelled";
+              setUnit(store, m, w.unit, { ...(cancelled ? {} : { status: "dispatched", ...unparked(started) }), builder_wt: r.wt, wait_until: null },
                 cancelled ? "unit_cancelled_builder_started" : "unit_dispatched", at);
             }
             ensureTransition(store, { ...m, member: r.wt }, at);

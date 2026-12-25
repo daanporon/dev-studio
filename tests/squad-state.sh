@@ -409,6 +409,25 @@ check "add-unit without --hold is not held" "false" "$("$SS" "$h" get | jq -r '.
 check "ready-units excludes a held unit" "normal" "$("$SS" "$h" ready-units | tr '\n' ' ' | sed 's/ $//')"
 "$SS" "$h" set-unit-status "minor" dispatched "wt_x" >/dev/null
 check "a held unit can still be dispatched explicitly" "dispatched" "$("$SS" "$h" get | jq -r '.units[]|select(.slug=="minor").status')"
+check "starting a parked unit takes its hold off" "false false false" "$("$SS" "$h" get | jq -r '.units[]|select(.slug=="minor") | "\(.hold) \(has("hold_reason")) \(has("hold_by"))"')"
+# The same for a parked follow-up that got a reason; a hold that is not parked stays on a started unit.
+"$SS" "$h" add-unit "parked-why" --hold >/dev/null
+"$SS" "$h" set-unit-hold "parked-why" on --why 'later' >/dev/null
+"$SS" "$h" add-unit "frozen-started" >/dev/null
+"$SS" "$h" set-unit-hold "frozen-started" on --why 'freeze' >/dev/null
+"$SS" "$h" set-unit-status "parked-why" dispatched "wt_y" >/dev/null
+"$SS" "$h" set-unit-status "frozen-started" dispatched "wt_z" >/dev/null
+check "a parked hold with a reason goes on the start" "false false false" "$("$SS" "$h" get | jq -r '.units[]|select(.slug=="parked-why") | "\(.hold) \(has("hold_reason")) \(has("hold_by"))"')"
+check "a reasoned hold stays on a started unit" "true freeze" "$("$SS" "$h" get | jq -r '.units[]|select(.slug=="frozen-started") | "\(.hold) \(.hold_reason)"')"
+# A unit started before the hold came off by itself: off clears it, alone or with a running hold.
+hand "$h" '(.units[]|select(.slug=="parked-why")) |= (.hold = true | .hold_by = "parked" | .hold_reason = "later")'
+check "off clears a leftover parked hold" "0 false false false" "$("$SS" "$h" set-unit-hold "parked-why" off >/dev/null 2>&1; echo "$? $("$SS" "$h" get | jq -r '.units[]|select(.slug=="parked-why") | "\(.hold) \(has("hold_reason")) \(has("hold_by"))"')")"
+hand "$h" '(.units[]|select(.slug=="parked-why")) |= (.hold = true | .running_hold = {why: "w"})'
+check "off releases a running hold and a leftover parked one" "0 false false" "$("$SS" "$h" set-unit-hold "parked-why" off >/dev/null 2>&1; echo "$? $("$SS" "$h" get | jq -r '.units[]|select(.slug=="parked-why") | "\(.hold) \(has("running_hold"))"')")"
+"$SS" "$h" add-unit "still-parked" --hold >/dev/null
+check "off still refuses a parked hold on a planned unit" "1" "$("$SS" "$h" set-unit-hold "still-parked" off >/dev/null 2>&1; echo $?)"
+hand "$h" '(.units[]|select(.slug=="frozen-started")) |= (.hold_by = "plan")'
+check "off still refuses a plan hold on a started unit" "1" "$("$SS" "$h" set-unit-hold "frozen-started" off >/dev/null 2>&1; echo $?)"
 
 # U136. A reasoned hold freezes planned work without taking over a parked follow-up.
 h="$(tmp)"; hp="$(tmp)"

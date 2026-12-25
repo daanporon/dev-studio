@@ -56,8 +56,10 @@ Carries only the gaps Orca leaves:
   hold (`hold_by: "plan"`) is released by dropping HELD from the unit's line and
   re-registering after approval (`approve-handoff.sh`); a parked follow-up (`hold_by:
   "parked"`, or no marker) is promoted at triage with `set-unit-status … dispatched` /
-  `add-role … builder`. `set-unit-hold … off` refuses both, also once `on --why` gave them a reason
-  (`hold_by` keeps what they are).
+  `add-role … builder`. `set-unit-hold … off` refuses both on a `planned` unit, also once `on --why`
+  gave them a reason (`hold_by` keeps what they are). Starting a parked follow-up (`set-unit-status …
+  dispatched` or its Builder's start) takes `hold`, `hold_reason` and `hold_by` off; `off` on a
+  `dispatched` unit that still carries a parked hold clears it. Other holds stay on a started unit.
   A squad whose only other open units are unheld planned units waiting (through `deps`, directly
   or through other such units) on a held unit is still parked (`parked · N held`, N = held units):
   they can never be dispatched while the dep is held (`squad-finish.ts`).
