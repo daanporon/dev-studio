@@ -215,4 +215,39 @@ describe("the loop sets it done again once quiet", () => {
     await step(s, T + 2 * HOUR);
     expect(status(s)).toEqual(["running", "running"]);
   });
+
+  // A worktree with no agent: Orca reads it idle with no idle time, and the walk says since when it is empty.
+  const emptied = (s: Store, wt: string, walk: string, noneAt: number) =>
+    s.upsert("observed_workers", { project: "fx", wt }, { state: "idle", since: null, walk, walk_none_at: noneAt, observed_at: noneAt });
+
+  test("a Thinker with no agent for reopen_idle_min does not keep it open", async () => {
+    const s = await reopened();
+    emptied(s, THINKER, "none", T);
+    await step(s, T + HOUR);
+    expect(status(s)).toEqual(["done", "done"]);
+  });
+
+  test.each([
+    ["for less than reopen_idle_min", "none", T + 1, ""],
+    ["with a walk that could not tell", "unknown", T, ""],
+    ["since before its last start", "none", T, `UPDATE members SET placed_at = ${T + 1} WHERE role = 'thinker'`],
+    ["on another host", "none", T, "UPDATE members SET host = 'side' WHERE role = 'thinker'"],
+  ])("a Thinker with no agent %s keeps it open", async (_, walk, noneAt, sql) => {
+    const s = await reopened();
+    emptied(s, THINKER, walk, noneAt);
+    if (sql) s.db.run(sql);
+    await step(s, T + HOUR);
+    expect(status(s)).toEqual(["running", "running"]);
+  });
+
+  test("a Lead with no agent and an operator chat not yet delivered keeps it open", async () => {
+    const s = await reopened();
+    emptied(s, LEAD, "none", T);
+    const id = Number(s.request("chat", { text: "and this", via: "board" }, { project: "fx", squad: "lc", member: LEAD }).row.id);
+    await step(s, T + HOUR);
+    expect(status(s)).toEqual(["running", "running"]);
+    s.db.run("UPDATE requests SET done_at = ? WHERE id = ?", [T + HOUR, id]);
+    await step(s, T + HOUR + 1);
+    expect(status(s)).toEqual(["done", "done"]);
+  });
 });

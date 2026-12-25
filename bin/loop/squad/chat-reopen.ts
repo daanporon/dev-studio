@@ -10,6 +10,7 @@ import { waiting } from "../messages/questions.ts";
 import { UNREAD } from "../messages/messages.ts";
 import { limitInt } from "../settings/limits.ts";
 import type { Row, Store } from "../core/store.ts";
+import { idleSince } from "./member-state.ts";
 import { writeSquadDoc } from "./proposals.ts";
 
 export const REOPEN_KIND = "squad:chat-reopen";
@@ -60,12 +61,14 @@ export function reopenOnChat(store: Store, project: string, topic: string, role:
 
 // The Lead and every Thinker that is still a member sits idle for `idleS`.
 function hubsIdle(store: Store, project: string, topic: string, now: number, idleS: number): boolean {
-  const hubs = store.db.query(`SELECT role, wt FROM members WHERE project = ? AND squad = ? AND role IN ('lead', 'thinker')
+  const hubs = store.db.query(`SELECT role, wt, placed_at, started, host FROM members WHERE project = ? AND squad = ? AND role IN ('lead', 'thinker')
     AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'`).all(project, topic) as Row[];
   if (!hubs.some((m) => m.role === "lead")) return false;
   return hubs.every((m) => {
-    const w = store.db.query("SELECT state, since FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, String(m.wt)) as Row | null;
-    return !!w && w.state !== "working" && w.state !== "waiting" && w.since != null && now - Number(w.since) >= idleS;
+    const w = store.db.query("SELECT state, since, walk, walk_none_at FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, String(m.wt)) as Row | null;
+    if (!w || w.state === "working" || w.state === "waiting") return false;
+    const since = idleSince(m, w);
+    return since != null && now - since >= idleS;
   });
 }
 
