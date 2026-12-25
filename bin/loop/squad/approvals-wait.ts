@@ -14,9 +14,10 @@ const reviewer = (r: any): string => String(r?.login ?? "") || "a team";
 
 // null when the PR waits for no review, or when the number it needs is unknown (no rule read, a row without the data).
 // `doc` is a row's doc, as text or parsed. With several rules the highest number counts, as GitHub applies them all.
+// A text without the word is not parsed: the loop asks this of every open PR on every tick.
 export function approvalsWait(doc: unknown): ApprovalsWait | null {
   let pr: any = doc;
-  if (typeof doc === "string") { try { pr = JSON.parse(doc); } catch { return null; } }
+  if (typeof doc === "string") { if (!doc.includes("REVIEW_REQUIRED")) return null; try { pr = JSON.parse(doc); } catch { return null; } }
   if (pr?.reviewDecision !== "REVIEW_REQUIRED") return null;
   const needs = [...nodesOf(pr.baseRef?.rules).filter((r) => r.type === "PULL_REQUEST").map((r) => r.parameters?.requiredApprovingReviewCount),
     pr.baseRef?.refUpdateRule?.requiredApprovingReviewCount].filter((n): n is number => typeof n === "number");

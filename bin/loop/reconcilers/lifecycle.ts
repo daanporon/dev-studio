@@ -753,7 +753,7 @@ export function run(ctx: TickCtx): Action[] {
       // U1: nor one whose unit waits on a person's approval of this head; the loop's PR question asks for it.
       const approvalHeld = ready && !held && !afkHeld && approval;
       const mergeable = ready && !held && !afkHeld && !approvalHeld && !!lead;
-      const asks = u.status === "dispatched" ? approvalsWait(docOf(pr)) : null;
+      const asks = u.status === "dispatched" ? approvalsWait(pr.doc) : null;
       const ap = approvalsStep(store, project, topic, slug, String(pr.ref), asks, mergeable, t);
       // GitHub re-reading mergeability is not the PR going unready: keep the episode (and a
       // merge-failed state) across the flap, as the pr-news episode does.
@@ -763,9 +763,9 @@ export function run(ctx: TickCtx): Action[] {
         const method = autoMerge(store, project), card = `merge-ready:${ref}${ap.part}`;
         if (method !== "off") {
           const tries = store.get("episodes", { project, subject: ref, kind: "merge-tries" });
-          const tried = String(tries?.episode_key ?? "").startsWith(`merge-ready:${key}#auto`);
+          const base = `merge-ready:${key}#auto`, tried = String(tries?.episode_key ?? "").startsWith(base), spent = tried && Number(tries!.count ?? 0) >= MERGE_TRIES;
           // An arm that failed on this head (merge-failed, or alerted after it) and nobody armed by hand since.
-          const armFailed = !autoOn(pr) && mr?.episode_key === key && (mr.state === "merge-failed" || (mr.state === "alerted" && tried && Number(tries!.count ?? 0) >= MERGE_TRIES));
+          const armFailed = !autoOn(pr) && mr?.episode_key === key && (mr.state === "merge-failed" || (mr.state === "alerted" && spent));
           if (ap.landed && mr?.episode_key === key) {
             const armed = Number(mr.count ?? 0) > 0;
             store.upsert("episodes", mk, { count: armed ? 1 : 0, state: armFailed ? "merge-failed" : armed ? "merge-armed" : "merge-unclaimed", next_at: t + (armed ? gap : 2 * gap), ended_at: null, observed_at: t });
@@ -777,7 +777,7 @@ export function run(ctx: TickCtx): Action[] {
           // U249: the episode follows the actuator's claim, not this reconciler's own emit. The action is
           // emitted again every tick until the actuator has claimed it (a busy slot or subject turns it down
           // before the claim, and that wrote nothing). Safe: the actuator takes an episode once.
-          const base = `merge-ready:${key}#auto`, claim = store.get("episodes", { project, subject: ref, kind: "action:merge" });
+          const claim = store.get("episodes", { project, subject: ref, kind: "action:merge" });
           const ck = String(claim?.episode_key ?? ""), round = ck === base ? 1 : ck.startsWith(`${base}#r`) ? Number(ck.slice(base.length + 2)) || 0 : 0;
           const mine = round > 0 ? claim : null;
           const claimed = (!!mine && ["acted", "running", "done", "pending"].includes(String(mine.state))) || tried || mr?.state === "merge-failed";
@@ -805,7 +805,7 @@ export function run(ctx: TickCtx): Action[] {
           // action of the loop's is running or waiting: arm it again, whatever the count. A merge the actuator
           // settled and GitHub still doesn't show is a new round, once the PR was read after the settle.
           if (claimed && mine?.state === "done" && mr?.state !== "merge-failed" && noAuto(pr) && round < MERGE_TRIES
-              && !(tried && Number(tries!.count ?? 0) >= MERGE_TRIES) && Number(pr.observed_at ?? 0) > Number(mine.observed_at ?? 0)) send(`${base}#r${round + 1}`);
+              && !spent && Number(pr.observed_at ?? 0) > Number(mine.observed_at ?? 0)) send(`${base}#r${round + 1}`);
           // U286: a merge GitHub refused for its rate limit (before U286 that counted as a try and ended
           // merge-failed, or alerted) is armed again once the budget is back: a new round, with its own tries.
           else if (mine?.state === "done" && isRateLimit(String(mine.result ?? "")) && noAuto(pr) && hasBudget(budgetOf(store), t)) {

@@ -23,7 +23,7 @@
 // changes Building's since or its stuck threshold.
 
 import type { ReviewState } from "../loop/observers/reviews.ts";   // type only: flow.ts stays pure
-import { approvalsFor, approvalsNote, askedText, type ApprovalsWait } from "../loop/squad/approvals-wait.ts";   // no imports of its own, so flow.ts stays pure
+import { approvalsFor, approvalsNote, askedText, type ApprovalsWait } from "../loop/squad/approvals-wait.ts";
 
 export type Stage = "queued" | "building" | "pr_open" | "needs_you" | "merging";
 
@@ -156,9 +156,9 @@ function redWhy(c: { noBuilder: boolean; stuck: boolean; slow: boolean; reasons:
 }
 
 const FINISH_WAIT = "ready · waiting for finish-unit", LEAD_WAIT = "ready · waiting on the Lead";
+const OPEN_PR = (s: string | null | undefined) => s !== "merged" && s !== "closed";
 // A ready PR GitHub holds for approving reviews, armed or not: nobody of the squad can act on it.
 const approvalsOn = (u: FlowUnit): ApprovalsWait | null => (u.verdict === "ready" && u.pr && OPEN_PR(u.pr.status) ? u.approvals ?? null : null);
-const OPEN_PR = (s: string | null | undefined) => s !== "merged" && s !== "closed";
 
 // One open unit's stage, group, entry time and note.
 const REVIEW_GROUP: Record<ReviewState, string> = { stopped: "review stopped", reviewing: "reviewing", fixing: "fixing findings", coding: "coding" };
