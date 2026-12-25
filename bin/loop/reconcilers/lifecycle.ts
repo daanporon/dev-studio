@@ -1054,14 +1054,15 @@ export function run(ctx: TickCtx): Action[] {
     if (chatReopened(store, project, topic, t)) continue;
     // The team is quiet: no member requested and not started yet (a refused or failed start is over, as in
     // squad/wrap-up.ts), and every other live member idle for rest_min (0: no idle wait). Orca gives a worktree with no agent no idle
-    // time, so such a member counts from the walk's none spell since its last start (observed_workers.walk_none_at).
+    // time, so such a member counts from the walk's none spell since its last start (observed_workers.walk_none_at);
+    // not one on another host, whose agent this walk never sees.
     const restS = envOr(store, project, "DS_LIMIT_REST_MIN", "rest_min", 30) * 60;
-    const teamQuiet = (): boolean => (store.db.query("SELECT wt, want_result, placed_at, started FROM members WHERE project = ? AND squad = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").all(project, topic) as Row[])
+    const teamQuiet = (): boolean => (store.db.query("SELECT wt, want_result, placed_at, started, host FROM members WHERE project = ? AND squad = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").all(project, topic) as Row[])
       .every((m) => {
         if (!m.wt) return /^(rejected|failed)/.test(String(m.want_result ?? ""));
         const w = restS > 0 ? worker(m.wt) : null;
         if (!w) return true;
-        const since = w.since ?? (w.walk === "none" && Number(w.walk_none_at) > lastStart(m) ? w.walk_none_at : null);
+        const since = w.since ?? (!m.host && w.walk === "none" && Number(w.walk_none_at) > lastStart(m) ? w.walk_none_at : null);
         return ["idle", "done"].includes(String(w.state)) && since != null && t - Number(since) >= restS;
       });
     // squad-done-definition U3: only held work is left (no retest due): one poke per held set, never a repeat.

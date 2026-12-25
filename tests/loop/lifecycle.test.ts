@@ -2134,8 +2134,8 @@ describe("squad-done-definition U3: a parked squad's Lead is asked once per held
     for (const dt of [5, 4000]) expect(parkedEps(eps(await l.tick(T + dt)))).toEqual([]);
   });
 
-  test("a Reviewer with no agent for less than rest_min, a failed walk or a start since holds it back", async () => {
-    for (const [walk, noneAt, member] of [["none", T - 1795, {}], ["unknown", T - 3600, {}], ["none", T - 3600, { placed_at: T - 60 }]] as const) {
+  test("a Reviewer with no agent for less than rest_min, a failed walk, a start since or another host holds it back", async () => {
+    for (const [walk, noneAt, member] of [["none", T - 1795, {}], ["unknown", T - 3600, {}], ["none", T - 3600, { placed_at: T - 60 }], ["none", T - 3600, { host: "far" }]] as const) {
       const { s } = reviewed(member);
       emptied(s, walk, noneAt);
       expect(parkedEps(eps(await loop(s).tick(T)))).toEqual([]);
