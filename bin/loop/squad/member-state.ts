@@ -8,6 +8,7 @@
 //                    one-shot role (not standing, not a Builder) whose task dispatch completed reads
 //                    stopped (U12: off Orca, one with a finish row of its generation). A view only.
 //   lastStart(m)     the newest start of this member the loop knows (placed_at, started), epoch s.
+//   idleSince(m, w)  since when it sits idle: its idle time, or for a worktree with no agent the walk's.
 //   walkedGone(w, t) a walk read after a stop's call at t found no agent (account-move-slow U2).
 //   lastStopSent(m)  when the newest loop stop of it went out: a restart's or a close's stop.
 //   startEpisode(m)  the start act's episode: stable across wish edits (a model write mid-start keeps
@@ -66,6 +67,12 @@ export function finishedOneShot(store: Store, m: Row): number | null {
 
 export function lastStart(m: Row): number {
   return Math.max(Number(m.placed_at ?? 0) || 0, iso(m.started) || 0);
+}
+// Orca gives a worktree with no agent no idle time, so such a member counts from the walk's none spell since
+// its last start (observed_workers.walk_none_at); not one on another host, whose agent this walk never sees.
+export function idleSince(m: Row, w: Row): number | null {
+  if (w.since != null) return Number(w.since);
+  return !m.host && w.walk === "none" && Number(w.walk_none_at) > lastStart(m) ? Number(w.walk_none_at) : null;
 }
 
 // account-move-slow U2: a process walk read after a stop's worker-stop call went out (`sentAt`, its
