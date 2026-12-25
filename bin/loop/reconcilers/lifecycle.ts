@@ -100,6 +100,7 @@
 // squads-stuck-after-account-reset U4: a spent ladder runs once more, a round, when a blocker kind not seen on
 // the PR for stale_rearm_h hours (default 6; 0 = off) shows up (squad/stale-rounds.ts).
 // The step-11 ready poke is U7's (the plan's "merge-unblock poke" wording names it; see the PR).
+import { lastStart } from "../squad/member-state.ts";
 import { recordLane } from "../capacity/unit-lanes.ts";
 import { cancellationActions } from "../squad/cancel.ts";
 import { existsSync } from "node:fs";
@@ -1052,13 +1053,17 @@ export function run(ctx: TickCtx): Action[] {
     // A done squad the operator chatted (squad/chat-reopen.ts): no wrap-up poke, the loop sets it done again once quiet.
     if (chatReopened(store, project, topic, t)) continue;
     // The team is quiet: no member requested and not started yet (a refused or failed start is over, as in
-    // squad/wrap-up.ts), and every other live member idle for rest_min (0: no idle wait).
+    // squad/wrap-up.ts), and every other live member idle for rest_min (0: no idle wait). Orca gives a worktree with no agent no idle
+    // time, so such a member counts from the walk's none spell since its last start (observed_workers.walk_none_at);
+    // not one on another host, whose agent this walk never sees.
     const restS = envOr(store, project, "DS_LIMIT_REST_MIN", "rest_min", 30) * 60;
-    const teamQuiet = (): boolean => (store.db.query("SELECT wt, want_result FROM members WHERE project = ? AND squad = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").all(project, topic) as Row[])
+    const teamQuiet = (): boolean => (store.db.query("SELECT wt, want_result, placed_at, started, host FROM members WHERE project = ? AND squad = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").all(project, topic) as Row[])
       .every((m) => {
         if (!m.wt) return /^(rejected|failed)/.test(String(m.want_result ?? ""));
         const w = restS > 0 ? worker(m.wt) : null;
-        return !w || (["idle", "done"].includes(String(w.state)) && w.since != null && t - Number(w.since) >= restS);
+        if (!w) return true;
+        const since = w.since ?? (!m.host && w.walk === "none" && Number(w.walk_none_at) > lastStart(m) ? w.walk_none_at : null);
+        return ["idle", "done"].includes(String(w.state)) && since != null && t - Number(since) >= restS;
       });
     // squad-done-definition U3: only held work is left (no retest due): one poke per held set, never a repeat.
     const parked = !all && !retest && s.status !== "done" ? settleIn(store.db, project, topic, t) : null;

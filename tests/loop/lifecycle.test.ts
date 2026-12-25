@@ -2124,6 +2124,24 @@ describe("squad-done-definition U3: a parked squad's Lead is asked once per held
     }
   });
 
+  // A worktree with no agent: Orca reads it idle with no idle time, and the walk says since when it is empty.
+  const emptied = (s: Store, walk: string, noneAt: number) => s.upsert("observed_workers", { project: "fx", wt: REV }, { state: "idle", since: null, walk, walk_none_at: noneAt, observed_at: T });
+
+  test("a Reviewer with no agent for rest_min does not hold the message back: it goes once", async () => {
+    const { s } = reviewed(), l = loop(s);
+    emptied(s, "none", T - 1800);
+    expect(parkedEps(eps(await l.tick(T)))).toEqual(["poke parked:parked|lc|u2#1"]);
+    for (const dt of [5, 4000]) expect(parkedEps(eps(await l.tick(T + dt)))).toEqual([]);
+  });
+
+  test("a Reviewer with no agent for less than rest_min, a failed walk, a start since or another host holds it back", async () => {
+    for (const [walk, noneAt, member] of [["none", T - 1795, {}], ["unknown", T - 3600, {}], ["none", T - 3600, { placed_at: T - 60 }], ["none", T - 3600, { host: "far" }]] as const) {
+      const { s } = reviewed(member);
+      emptied(s, walk, noneAt);
+      expect(parkedEps(eps(await loop(s).tick(T)))).toEqual([]);
+    }
+  });
+
   test("a unit added while the Reviewer works means no message", async () => {
     const { s } = reviewed(), l = loop(s);
     worker(s, REV, "working", null, T - 3600);
@@ -2274,6 +2292,13 @@ describe("stall-checks U1: a squad at rest", () => {
   test("a Builder whose start failed, with no worktree, does not keep the squad from resting", async () => {
     const { s } = rest();
     s.db.run("INSERT INTO members (project, squad, role, suffix, status, want, want_result, observed_at, updated_at) VALUES ('fx', 'lc', 'builder', 'u2', 'requested', 'running', 'failed: launch', ?, ?)", [T, T]);
+    expect(at(await loop(s).tick(T)).length).toBe(1);
+  });
+
+  test("a member with no agent for rest_min does not keep the squad from resting", async () => {
+    const { s } = rest();
+    s.db.run("INSERT INTO members (project, squad, role, suffix, wt, status, observed_at, updated_at) VALUES ('fx', 'lc', 'reviewer', '', ?, 'running', ?, ?)", [REV, T, T]);
+    s.upsert("observed_workers", { project: "fx", wt: REV }, { state: "idle", since: null, walk: "none", walk_none_at: T - 1800, observed_at: T });
     expect(at(await loop(s).tick(T)).length).toBe(1);
   });
 
