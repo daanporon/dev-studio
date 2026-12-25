@@ -666,7 +666,7 @@ The Squads table puts squads that need you first and finished ones low: needs yo
 wrapping up, parked, paused, suspended (on hold and resuming included), done or failed, and at the very
 bottom the `archiving` and `suspending` ones, grouped together even when they have an open question.
 
-Paused, suspended and parked differ: paused — you stopped its agents; suspended — you removed its worktrees; parked — nobody stopped it, it only has held work left.
+Paused, suspended and parked differ: paused — you stopped its agents; suspended — you removed its worktrees; parked — nobody stopped it, it only has held work left. The loop tells a parked squad's Lead once per held set, after every member has been idle for `rest_min` minutes (default 30; 0 = no extra wait) and none is still waiting to start; a stop written in the approved plan is the Thinker's question to you, not the Lead's.
 
 In the Studio:
 
