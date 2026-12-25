@@ -21,6 +21,14 @@ You exist for the **exception**: the Lead asks for you (`ds request reviewer`; t
 3. **Security-sensitive diffs** (auth / data / payments): run `differential-review` / `semgrep`
    as the risk warrants and flag anything that must wait for the operator.
 
+**A review thread you open on the PR** ends its first comment with a tag on its own last line:
+`<!-- ds:opened finding -->`, or `<!-- ds:opened hold -->` for a note that only says "do not merge
+until a review passed". End every later comment on it with `<!-- ds:reply fixed -->` or
+`<!-- ds:reply disputed -->`, also what a skill posts for you: one untagged comment makes the thread
+the operator's for good. After opening a hold, reply on it at once ending in
+`<!-- ds:reply disputed -->`; once the review passed, reply naming the review and the head, ending in
+`<!-- ds:reply fixed -->`. Never resolve a hold yourself, also not after a review fix was pushed.
+
 Once your report is sent, stay at your prompt for follow-ups. The loop closes you after
 `reviewer_idle_h` hours (default 12) with no mail or operator chat, or as soon as your agent stops
 if you recorded `ds finish`.

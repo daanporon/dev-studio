@@ -60,10 +60,11 @@ function thread(id: string, path: string, tag: "fixed" | "disputed", opener = BO
     { url: url(id, 1), author: OP, body: `Answer on ${path}\n\n<!-- ds:reply ${tag} -->`, createdAt: "2026-12-03T11:00:00Z" },
   ] };
 }
-function observe(s: Store, threads: Thread[]) {
+function observe(s: Store, threads: Thread[], signOff = false) {
   const n = {
     number: 7, state: "OPEN", isDraft: false, mergeable: "MERGEABLE", headRefOid: "aaa", url: "https://github.com/o/r/pull/7", reviewDecision: null,
-    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [{ __typename: "CheckRun", name: "tests", databaseId: 1, status: "COMPLETED", conclusion: "SUCCESS", isRequired: false }] } } } }] },
+    commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [{ __typename: "CheckRun", name: "tests", databaseId: 1, status: "COMPLETED", conclusion: "SUCCESS", isRequired: false },
+      ...(signOff ? [{ __typename: "StatusContext", context: "human sign-off", state: "PENDING", isRequired: false }] : [])] } } } }] },
     reviews: { nodes: [] },
     reviewThreads: { pageInfo: { hasNextPage: false }, nodes: threads.map((t) => ({
       id: t.id, isResolved: t.resolved, isOutdated: false, path: t.path, line: 3,
@@ -162,4 +163,119 @@ test("U66 replayed: the Thinker settles four threads, the loop resolves them, th
 
   // The board's PR card lists the four threads the Thinker settled, each linked to the thread.
   expect(card()).toEqual({ settled: AGREED.map((t) => ({ url: url(t.id, 2), why: `sound: ${t.path}` })), rejected: [] });
+});
+
+// feedback notes 166/167: threads our own agents open, from the operator's login, tagged on the first comment.
+const OWN = (id: string, kind: "finding" | "hold"): Thread => ({ id, path: `src/${kind}.ts`, resolved: false, comments: [
+  { url: url(id, 0), author: OP, body: `The ${kind} on this PR\n\n<!-- ds:opened ${kind} -->`, createdAt: "2026-12-03T10:00:00Z" },
+  { url: url(id, 1), author: OP, body: `Not yet\n\n<!-- ds:reply disputed -->`, createdAt: "2026-12-03T11:00:00Z" },
+] });
+// The squad's loop over `threads`; `signOff` adds another human gate (a pending sign-off) to the PR.
+function running(threads: Thread[], signOff = false) {
+  const { s } = squad();
+  const see = () => observe(s, threads, signOff);
+  see();
+  const got: Action[] = [];
+  const loop = new Loop(s, { observers: [], reconcilers: [lifecycle] }, { act(a) { got.push(a); } }, { projects: () => ["fx"] });
+  loop.boot(T);
+  return {
+    s, got, see,
+    async tick(at: number) { see(); await loop.tick(at); },
+    batches: () => (s.db.query("SELECT body FROM messages WHERE kind = 'threads' ORDER BY rowid").all() as Row[]).map((r) => String(r.body)),
+    open: () => (s.db.query("SELECT doc FROM questions WHERE project = 'fx' AND squad = 'lc' AND answered_at IS NULL ORDER BY seq").all() as Row[]).map((r) => JSON.parse(String(r.doc)) as Row),
+    rule: (id: string, ruling: string, why: string, at: number) => rule(s, "/ws/ds-thinker-lc", { pr: 7, thread: id, ruling, why }, THINKER_ENV, at),
+    async resolve(at: number) {
+      const { gh } = stubGh(threads), resolver = threadResolve({ gh, leak: async () => ({ ok: true as const }) });
+      const ctx = { store: s, now: at, project: "fx", act: { act() {} } } as never;
+      for (const a of resolver.run!(ctx) as Action[]) expect(await resolver.exec(a, ctx)).toEqual({ done: true, result: "resolved" });
+    },
+  };
+}
+
+test("an answered finding thread of our own is routed, ruled agree and resolved", async () => {
+  const t = OWN("T_find", "finding"), r = running([t]);
+  await r.tick(T);
+  expect(r.batches()).toHaveLength(1);
+  expect(r.batches()[0]).toContain("ds thread rule 7 T_find agree|reject|operator");
+  expect(r.open()).toEqual([]);
+  expect(r.rule("T_find", "agree", "the finding is fixed", T + 10)).toMatchObject({ ok: true });
+  await r.resolve(T + 20);
+  expect(t.resolved).toBe(true);
+});
+
+test("a hold of our own raises no question, holds no merge-ready PR open, and lets the other gate be asked", async () => {
+  const r = running([OWN("T_hold", "hold")], true);
+  await r.tick(T);
+  await r.tick(T + 40);
+  await r.tick(T + 3 * 3600);
+  expect(r.batches()).toHaveLength(1);
+  expect(r.batches()[0]).toContain("HOLD T_hold");
+  expect(r.batches()[0]).toContain("ds thread rule 7 T_hold agree|operator");
+  expect(r.batches()[0]).not.toContain("thinker_rule_min");
+  expect(r.open().map((q) => q.title)).toEqual(["PR #7 waits on: human sign-off"]);
+  expect(r.s.db.query("SELECT verdict FROM observed_prs WHERE project = 'fx' AND ref = 'o/r#7'").get()).not.toEqual({ verdict: "ready" });
+  expect(r.got.filter((a) => a.kind === "merge")).toEqual([]);
+});
+
+test("a hold still unruled 24 hours after its routing goes on the operator's question", async () => {
+  const t = OWN("T_hold", "hold"), alone = running([t]);
+  await alone.tick(T);
+  await alone.tick(T + 86400 - 60);
+  expect(alone.open()).toEqual([]);
+  expect(prHealth({ number: 7, state: "OPEN", mergeable: "MERGEABLE", reviewThreads: { nodes: [{ isResolved: false, comments: { nodes: t.comments.slice(0, 1) }, lastComments: { nodes: t.comments } }] } }, [], OP.login)!.verdict).not.toBe("ready");
+  await alone.tick(T + 86400 + 60);
+  expect(alone.open().map((q) => q.title)).toEqual(["PR #7 waits on: review threads answered (1)"]);
+  expect(String(alone.open()[0].question)).toContain("has not released it in 24 hours");
+  // A new reply puts it back with the Thinker: the question that listed it stays open meanwhile.
+  t.comments.push({ url: url("T_hold", 2), author: OP, body: "Review passed\n\n<!-- ds:reply fixed -->", createdAt: "2026-12-04T12:00:00Z" });
+  await alone.tick(T + 86400 + 120);
+  await alone.tick(T + 86400 + 180);
+  expect(alone.open().map((q) => q.title)).toEqual(["PR #7 waits on: review threads answered (1)"]);
+});
+
+test("a timed-out hold is added to a question already open about another gate", async () => {
+  const r = running([OWN("T_hold", "hold")], true);
+  await r.tick(T);
+  await r.tick(T + 40);
+  expect(r.open().map((q) => q.title)).toEqual(["PR #7 waits on: human sign-off"]);
+  await r.tick(T + 86400 + 60);
+  await r.tick(T + 86400 + 120);
+  await r.tick(T + 86400 + 180);
+  expect(r.open().map((q) => q.title)).toEqual(["PR #7 waits on: human sign-off, review threads answered (1)"]);
+});
+
+test("a second tagged reply on a hold routes it to the Thinker again, and reject is refused", async () => {
+  const t = OWN("T_hold", "hold"), r = running([t]);
+  await r.tick(T);
+  expect(r.rule("T_hold", "reject", "not reviewed", T + 10)).toMatchObject({ ok: false, why: expect.stringContaining("takes no reject") });
+  t.comments.push({ url: url("T_hold", 2), author: OP, body: "Review passed on aaa\n\n<!-- ds:reply fixed -->", createdAt: "2026-12-03T12:00:00Z" });
+  await r.tick(T + 40);
+  await r.tick(T + 100);
+  expect(r.batches()).toHaveLength(2);
+  expect(r.rule("T_hold", "agree", "the review passed on aaa", T + 110)).toMatchObject({ ok: true });
+  await r.resolve(T + 120);
+  expect(t.resolved).toBe(true);
+});
+
+test("resolving one of two listed holds does not ask the operator again", async () => {
+  const one = OWN("T_one", "hold"), two = OWN("T_two", "hold"), r = running([one, two]);
+  await r.tick(T);
+  await r.tick(T + 86400 + 60);
+  const seqs = () => r.s.db.query("SELECT count(*) AS n FROM questions WHERE project = 'fx' AND squad = 'lc'").get();
+  expect(r.open().map((q) => q.title)).toEqual(["PR #7 waits on: review threads answered (2)"]);
+  one.resolved = true;
+  await r.tick(T + 86400 + 120);
+  await r.tick(T + 86400 + 180);
+  expect(seqs()).toEqual({ n: 1 });
+});
+
+test("a held hold the question never listed does not keep it open", async () => {
+  const person = thread("T_person", "src/person.ts", "disputed", OP), both = running([person, OWN("T_hold", "hold")]);
+  await both.tick(T);
+  await both.tick(T + 40);
+  expect(both.open().map((q) => q.title)).toEqual(["PR #7 waits on: review threads answered (1)"]);
+  person.resolved = true;
+  await both.tick(T + 100);
+  await both.tick(T + 160);
+  expect(both.open()).toEqual([]);
 });

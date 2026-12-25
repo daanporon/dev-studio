@@ -319,7 +319,7 @@ named blocker, given with `--blocked-by`. Good: "Wait for u2", `--blocked-by "u2
 - **The loop asks the PR questions.** A review, sign-off or waiver for a PR is asked, withdrawn and routed
   by the loop from the observed PR state once only human gates remain, review threads the Builder answered
   with a `<!-- ds:reply fixed -->` or `<!-- ds:reply disputed -->` reply among them. You do not rule
-  threads: your Thinker rules on a review bot's answered threads first, and a reject reaches the Builder
+  threads: your Thinker rules on a review bot's or our own agents' answered threads first, and a reject reaches the Builder
   from the loop (your copy needs nothing from you). Never ask the operator about a PR yourself:
   `ask-operator.sh --pr` refuses and names who posts it (the loop, or its Builder to fix
   a PR that is not ready). An operator answer to a PR question goes to the unit's

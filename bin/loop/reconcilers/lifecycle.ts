@@ -107,7 +107,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { expectedChecks, failedChecks, failedLanes, failedLogs, requiredOnly, runningLanes, RUN_HOLD, RUNS_UNREAD, runHeld, runWaits } from "../observers/github.ts";
 import { budgetOf, hasBudget, isRateLimit } from "../io/github-budget.ts";
-import { answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isAnsweredGate, isDoneAnswer, isHumanGate, latestReview, namedChecksPassed, prQuestionKey, rowNotReady, threadGatesFor, threadOrigin } from "../squad/pr-ready.ts";
+import { HOLD_MAX_S, answeredGate, answeredOf, answeredText, askState, checksOf, DONE_GATES, DONE_THREADS, expectedChecks as prExpectedChecks, headOf, humanCheckNames, isAnsweredGate, isDoneAnswer, isHumanGate, latestReview, namedChecksPassed, prQuestionKey, rowNotReady, threadGatesFor, threadOrigin } from "../squad/pr-ready.ts";
 import { threadSteps } from "../squad/thread-route.ts";
 import { answer, blockingForUnit, entryOf, open as askOpen, operatorVia, pending, waiting } from "../messages/questions.ts";
 import type { Action, Reconciler, TickCtx } from "../core/plugins.ts";
@@ -141,6 +141,8 @@ const noAuto = (pr: Row): boolean => { try { const d = JSON.parse(String(pr.doc 
 
 // The gates a loop PR question was asked with (its entry's `gates`, U1); none on one asked before them.
 const gatesOf = (q: Row): unknown[] => { try { const g = (JSON.parse(String(q.doc)) as Row).gates; return Array.isArray(g) ? g : []; } catch { return []; } };
+const questionOf = (q: Row): string => { try { return String((JSON.parse(String(q.doc)) as Row).question ?? ""); } catch { return ""; } };
+const lists = (q: Row, url: string): boolean => `${questionOf(q)}\n`.includes(` ${url}\n`);
 
 export const num = (pr: unknown): number | null => { const m = String(pr ?? "").match(/(\d+)\/?$/); return m ? Number(m[1]) : null; };
 
@@ -864,6 +866,14 @@ export function run(ctx: TickCtx): Action[] {
         }
         continue;
       }
+      // By the thread's link, not the answered count: the count also moves when another thread is resolved.
+      if (loopQ && ask && !ask.blockers.length && !ask.waits.length && builderFinished(u, bwt)
+        && threads.operator.some((x) => x.why === "held-timeout" && !lists(loopQ, x.url))) {
+        if (answer(store, project, topic, String(loopQ.id), `PR #${pr.pr}: a review hold is still unreleased after ${HOLD_MAX_S / 3600} hours; question withdrawn and asked again with it`, "reality")) {
+          store.upsert("episodes", qk, { squad: topic, state: "withdrawn", source: "loop", observed_at: t });
+        }
+        continue;
+      }
       if (held) continue;
       if (ask) out.push(...threadSteps(ctx, { topic, slug, u, pr, bwt, lead, threads, route: !ask.blockers.length && builderFinished(u, bwt), ev }));
       // The open question has nothing left to ask, whoever cleared it: close it, or it blocks the finish poke and the
@@ -871,6 +881,7 @@ export function run(ctx: TickCtx): Action[] {
       // named must be listed as passed. A gate that comes back later is asked again (the episode is `closed`).
       const asked = loopQ ? gatesOf(loopQ).map(String) : [];
       if (loopQ && ask && !ask.blockers.length && !ask.gates.length && !ask.waits.length && !threads.settling.length
+        && !threads.held.some((x) => x.rounds.some((r) => lists(loopQ, String(r.answer_url))))
         && pr.detail === "full" && namedChecksPassed(pr, asked)) {
         const settled = asked.some(isAnsweredGate) && !!store.db.query("SELECT 1 FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? AND state = 'resolved' AND done_at >= ?")
           .get(project, String(pr.repo ?? ""), Number(pr.pr), Number(loopQ.asked_at ?? t));

@@ -98,6 +98,8 @@ export function rule(s: Store, top: string | null, input: RuleInput, env: Record
     const all = s.db.query("SELECT * FROM thread_rulings WHERE project = ? AND repo = ? AND pr = ? AND thread = ? ORDER BY round DESC")
       .all(project, pr.repo, input.pr, input.thread) as Row[];
     if (t.human !== false || all.some((r) => r.state === "void" && r.error === "human")) return no("a person opened or wrote in the thread: only the operator settles it");
+    if (t.ours === "hold" && input.ruling === "reject")
+      return no("the thread is a hold until a review passed, so it takes no reject: rule agree once that review passed on the PR's head, or leave it unruled");
     const r = all[0];
     if (!r || r.squad !== squad) return no("the thread is not routed to this squad's Thinker");
     if (r.state !== "routed" && r.state !== "ruled") return no(`round ${r.round} of the thread is ${r.state}: it takes no ruling`);

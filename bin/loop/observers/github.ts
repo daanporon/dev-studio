@@ -109,15 +109,29 @@ const tagOf = (body: unknown): "fixed" | "disputed" | null => {
 // skips it. Anyone can type a tag, so from another login a ruling tag is an ordinary comment.
 const RULING_TAG = /<!--\s*ds:ruling\b/;
 const isRuling = (c: any) => RULING_TAG.test(typeof c?.body === "string" ? c.body : "");
-type Viewer = string | null; // null: unknown, so no tag is taken as the loop's or a Builder's own
+type Viewer = string | null;
 const own = (c: any, viewer: Viewer) => viewer !== null && c?.author?.login === viewer;
 const lastOf = (t: any, viewer: Viewer): any[] => (Array.isArray(t?.lastComments?.nodes) ? t.lastComments.nodes : []).filter((c: any) => !(isRuling(c) && own(c, viewer)));
 const isBot = (a: any) => a?.__typename === "Bot" || (typeof a?.login === "string" && a.login.endsWith("[bot]"));
+// The first comment's last line on a thread our own agent opened (conventions/escalation.md).
+const OPENED_TAG = /^<!--\s*ds:opened\s+(finding|hold)\s*-->$/;
+type Opened = "finding" | "hold";
+const openedOf = (t: any, viewer: Viewer): Opened | null => {
+  if (t?.ours) return t.ours as Opened;
+  const c = t?.comments?.nodes?.[0];
+  if (!c || !own(c, viewer) || typeof c.body !== "string") return null;
+  return (OPENED_TAG.exec(c.body.trimEnd().split("\n").pop()!.trim())?.[1] as Opened) ?? null;
+};
+// A short thread's last comments carry the opening comment again.
+const isOpener = (c: any, t: any): boolean => {
+  const f = t?.comments?.nodes?.[0];
+  return !!c && !!f && (c === f || (!!c.url && c.url === f.url));
+};
 // A person's comment: not a bot's, and not a Builder's tagged reply or the loop's ruling (a tag from the
 // viewer). A missing author counts as a person: that only keeps the operator's gate.
 const byPerson = (c: any, viewer: Viewer) => !isBot(c?.author) && !(own(c, viewer) && (tagOf(c.body) || isRuling(c)));
-// What routing a thread needs, from the stored comments only (the first and the last three). The first is
-// judged by its author alone (its body is not read; a Builder only replies).
+// What routing a thread needs, from the stored comments only (the first and the last three). The first is a
+// person's unless a bot wrote it or it opens a thread of ours (`openedOf`).
 // The comment a thread's answer is read from: the newest, or the one before it when the newest is an untagged
 // bot's (its thanks). partiesOf's `last` and answerOf use this one rule, so a bot's thanks after the Builder's
 // tagged answer moves neither the answer nor the round's binding; a person's comment still does.
@@ -127,7 +141,11 @@ const answerComment = (cs: any[]): any => {
 };
 export function partiesOf(t: any, viewer: Viewer): { last: string | null; human: boolean } {
   const cs = lastOf(t, viewer);
-  return { last: answerComment(cs)?.url ?? cs[cs.length - 1]?.url ?? null, human: !isBot(t.comments?.nodes?.[0]?.author) || cs.some((c) => byPerson(c, viewer)) };
+  const ours = openedOf(t, viewer) !== null;
+  return {
+    last: answerComment(cs)?.url ?? cs[cs.length - 1]?.url ?? null,
+    human: !(ours || isBot(t.comments?.nodes?.[0]?.author)) || cs.some((c) => !(ours && isOpener(c, t)) && byPerson(c, viewer)),
+  };
 }
 export function answerOf(t: any, viewer: Viewer = null): Answer | null {
   if (t?.answer) return t.answer as Answer;
@@ -135,20 +153,23 @@ export function answerOf(t: any, viewer: Viewer = null): Answer | null {
   let c = cs[cs.length - 1];
   if (c && !tagOf(c.body) && c.author?.__typename === "Bot") c = cs[cs.length - 2];
   const tag = c ? tagOf(c.body) : null;
-  if (!tag) return null;
+  if (!tag || (openedOf(t, viewer) && isOpener(c, t))) return null;
   return { tag, url: c.url ?? null, excerpt: String(c.body).replace(REPLY_TAG, "").trim().slice(0, 200) };
 }
 const answered = (t: any, viewer: Viewer) => openThreads(t).filter((x) => answerOf(x, viewer)).length;
 // The node as the row's doc keeps it: each full thread's last comments become `last` (the newest one's
-// url), `human` and its `answer`, when it has one. A thread without them (a light page, a stored doc) is
+// url), `human`, its `answer` when it has one, `ours` for a thread our agent opened, and no comment body. A thread without them (a light page, a stored doc) is
 // kept as it is.
 export function storedDoc(node: any, viewer: Viewer = null): any {
   const nodes = node?.reviewThreads?.nodes;
   if (!Array.isArray(nodes)) return node;
   return { ...node, reviewThreads: { ...node.reviewThreads, nodes: nodes.map((t: any) => {
     if (!t || typeof t !== "object") return t;
-    const { lastComments, ...rest } = t, a = answerOf(t, viewer);
-    const full = lastComments ? { ...rest, ...partiesOf(t, viewer) } : rest;
+    const { lastComments, ...rest } = t, a = answerOf(t, viewer), ours = openedOf(t, viewer);
+    const kept: any = lastComments ? { ...rest, ...partiesOf(t, viewer) } : rest;
+    const first = kept.comments?.nodes;
+    const bare = Array.isArray(first) ? { ...kept, comments: { ...kept.comments, nodes: first.map((c: any) => { const { body, ...x } = c ?? {}; return x; }) } } : kept;
+    const full = ours ? { ...bare, ours } : bare;
     return a ? { ...full, answer: a } : full;
   }) } };
 }
@@ -367,9 +388,9 @@ const LIGHT = "number url title headRefName baseRefName isDraft state reviewDeci
 // U275: each thread also names where it is (path, line) and who opened it (first comment: author, url).
 // review-thread-gate-routing U1: and the thread's node id and the opener's type (a bot or a person).
 // review-comment-escalation-gap U1: and its last three comments, aliased (two unaliased `comments` with
-// different arguments do not validate), to tell an answered thread; of their bodies the stored doc keeps
-// only an answered thread's reply excerpt (`storedDoc`), nothing else.
-const THREAD_NODE = "id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } } } "
+// different arguments do not validate), to tell an answered thread. The first comment's body tells a thread our
+// agent opened. Of all these bodies the stored doc keeps only an answered thread's reply excerpt (`storedDoc`).
+const THREAD_NODE = "id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } body } } "
   + "lastComments: comments(last: 3) { nodes { author { login __typename } url createdAt body } }";
 // U286: the open page's threads only count (nothing reads who opened them): the first comment of 50
 // threads on 100 PRs was 50 of the ~52 points a repo's page cost.

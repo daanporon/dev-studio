@@ -282,7 +282,11 @@ question to the operator, not the Lead's. When the Lead tells you the stop is re
 The operator chose this on 3 Dec: you, not the operator, take the first call on a review bot's thread that a
 Builder answered. Once a unit PR has no blocker and its Builder has finished, the loop sends you one message
 (kind `threads`) listing each such thread: its link, the finding, the Builder's reply (`fixed` or `disputed`)
-and the command. Read the thread and the code it points at, then rule on every one, within `thinker_rule_min`
+and the command. A thread one of our own agents opened and tagged (`<!-- ds:opened finding -->` or
+`<!-- ds:opened hold -->`) is listed too, although it was posted from a person's login. A **HOLD** says only
+"do not merge until a review passed": rule `agree` after that review passed on the PR's current head and name
+the review and the head in the why; it takes no `reject`, and until then you leave it unruled, with no time
+limit but 24 hours, after which the operator is asked. Read the thread and the code it points at, then rule on every one, within `thinker_rule_min`
 minutes (default 60; after that the thread goes on the operator's question):
 
 `~/.dev-studio/bin/ds thread rule <pr> <thread-id> agree|reject|operator "<why>" [--recommend agree|reject]`
