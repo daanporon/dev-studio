@@ -127,7 +127,8 @@ instead, once per turn; a second such turn within the hour also tells its Lead.
 It also notices a squad at rest: open units that none can move
 (one waits on a cancelled unit, a Builder start failed, a plan lost its approval), every member idle for
 `rest_min` (30 minutes), no question open and no PR on its way. The Lead gets one poke per stop; if it
-never answers, a "Squad at rest: Lead did not answer" card goes to you.
+never answers, a "Squad at rest: Lead did not answer" card goes to you. A parked squad (only held
+work left) tells its Lead once per held set, after the same quiet spell.
 
 | The squad decides | Always goes to you |
 |---|---|

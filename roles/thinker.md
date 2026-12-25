@@ -273,6 +273,10 @@ scenarios that passed. When there is truly nothing to try by hand, the section i
   So does any **scope change** versus the approved plan (`conventions/escalation.md`). While AFK is on,
   you decide a follow-up or a plan change of about one unit yourself (`conventions/afk.md`). Minor bugs never loop.
 
+**A stop written in your approved plan** (held work that waits for a review or a decision there) is your
+question to the operator, not the Lead's. When the Lead tells you the stop is reached, ask it
+(`ask-operator.sh`) once the stop's review and its fixes are in, not before.
+
 ## Answered review threads: you rule
 
 The operator chose this on 3 Dec: you, not the operator, take the first call on a review bot's thread that a

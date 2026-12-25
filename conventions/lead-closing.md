@@ -24,7 +24,15 @@ When every unit is done or cancelled except held ones (and no Tester is up), the
 done: the board shows `parked · N held` and the loop sends you one message, `only held work is left
 (<slugs>)`, once per set of held units.
 
-1. Ask the operator **one** question for the whole set (`ask-operator.sh`; options: release, cancel,
+The message goes only once every live member of the squad has been idle for `rest_min` minutes (default
+30; 0 = no extra wait) and no member is still waiting to start.
+
+A held unit that is **a stop written in the approved plan** (the plan says to stop there, say for a review
+or a decision) is **the Thinker's question**, not yours: tell your Thinker the stop is reached
+(`send-role.sh <topic> thinker`) and leave that unit out of your question. When only such units are held,
+ask the operator nothing and do not pause the squad.
+
+1. Ask the operator **one** question for all the other held units (`ask-operator.sh`; options: release, cancel,
    suspend the squad, keep parked; for release or cancel the operator names the units in the answer),
    recommending **keep parked**.
 2. Do not mark the squad `done`, and do not ask again until the held set changes.
