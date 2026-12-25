@@ -401,7 +401,9 @@ for the same units once you took a turn after it.
 
 **When the loop tells you `only held work is left (<slugs>)` (the squad is parked, not done: do not mark
 it `done`), and when the loop asks you to write the debrief (at archive), read
-`conventions/lead-closing.md`.**
+`conventions/lead-closing.md`.** A held unit that is a stop written in the approved plan is the
+Thinker's question: tell the Thinker it is reached, leave it out of yours, and ask the operator nothing when
+only such units are held.
 
 ## Reload on update
 

@@ -25,6 +25,7 @@ import { githubObserver, type BranchRun } from "../../bin/loop/observers/github.
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const T = 1_800_000_000;
 const LEAD = "wt-lead::/ws/ds-lead-lc", B = "wt-b1::/ws/ds-builder-u1-lc";
+const REV = "wt-rev::/ws/ds-reviewer-lc";
 const NWO = "o/r";
 
 const temps: string[] = [], stores: Store[] = [];
@@ -2091,6 +2092,55 @@ describe("squad-done-definition U3: a parked squad's Lead is asked once per held
     expect(sq(s).all_done_at ?? null).toBeNull();
   });
 
+  // A parked squad with a Reviewer, idle for an hour unless the test says otherwise.
+  const reviewed = (w: Row = {}) => {
+    const r = squad([{ slug: "u1", pr: "7", status: "done" }, { slug: "u2", status: "planned", hold: true, builder_wt: "" }],
+      { members: [{ role: "lead", suffix: "", wt: LEAD }, { role: "reviewer", suffix: "", wt: REV }] });
+    pr(r.s, 7, { state: "MERGED", verdict: "merged" });
+    worker(r.s, LEAD, "idle", null, T - 3600);
+    worker(r.s, REV, "idle", null, T - 3600);
+    if (Object.keys(w).length) r.s.db.query(`UPDATE members SET ${Object.keys(w).map((k) => `${k} = ?`).join(", ")} WHERE role = 'reviewer'`).run(...Object.values(w) as string[]);
+    return r;
+  };
+
+  test("a working Reviewer holds the message back; it goes rest_min after the Reviewer went idle", async () => {
+    const { s } = reviewed(), l = loop(s);
+    worker(s, REV, "working", null, T - 3600);
+    expect(parkedEps(eps(await l.tick(T)))).toEqual([]);
+    worker(s, REV, "idle", null, T);
+    expect(parkedEps(eps(await l.tick(T + 1795)))).toEqual([]);
+    expect(parkedEps(eps(await l.tick(T + 1800)))).toEqual(["poke parked:parked|lc|u2#1"]);
+    const text = (await loop(reviewed().s).tick(T)).filter((a) => a.kind === "poke").map((a) => String((a.payload as Row).text)).join();
+    expect(text).toContain("a stop written in the approved plan is the Thinker's question");
+    expect(text).toContain("when only such units are held, ask the operator nothing");
+  });
+
+  test("a requested Reviewer without a worktree holds it back; a refused or failed one does not", async () => {
+    const asked = reviewed({ wt: null, want: "running" });
+    expect(parkedEps(eps(await loop(asked.s).tick(T)))).toEqual([]);
+    for (const want_result of ["rejected: no seat", "failed: launch"]) {
+      const over = reviewed({ wt: null, want: "running", want_result });
+      expect(parkedEps(eps(await loop(over.s).tick(T)))).toEqual(["poke parked:parked|lc|u2#1"]);
+    }
+  });
+
+  test("a unit added while the Reviewer works means no message", async () => {
+    const { s } = reviewed(), l = loop(s);
+    worker(s, REV, "working", null, T - 3600);
+    expect(parkedEps(eps(await l.tick(T)))).toEqual([]);
+    s.db.run("INSERT INTO units (project, squad, slug, status, observed_at, updated_at) VALUES ('fx', 'lc', 'u3', 'planned', ?, ?)", [T, T]);
+    worker(s, REV, "idle", null, T - 3600);
+    expect(parkedEps(eps(await l.tick(T + 5)))).toEqual([]);
+  });
+
+  test("rest_min 0: no idle wait, but a requested member still holds it back", async () => {
+    const zero = (s: Store) => s.upsert("config", { project: "fx", file: "limits.conf", key: "rest_min" }, { value: "0", observed_at: T });
+    const busy = reviewed(); zero(busy.s); worker(busy.s, REV, "working", null, T);
+    expect(parkedEps(eps(await loop(busy.s).tick(T)))).toEqual(["poke parked:parked|lc|u2#1"]);
+    const asked = reviewed({ wt: null, want: "running" }); zero(asked.s);
+    expect(parkedEps(eps(await loop(asked.s).tick(T)))).toEqual([]);
+  });
+
   test("a retest due wins over parked", async () => {
     const { s } = parkedSquad();
     s.db.run("INSERT INTO events (at, project, squad, unit, kind) VALUES (?, 'fx', 'lc', 'u1', 'unit_done')", [T - 100]);
@@ -2219,6 +2269,12 @@ describe("stall-checks U1: a squad at rest", () => {
     s.db.run("UPDATE units SET status = 'dispatched' WHERE squad = 'lc' AND slug = 'u2'");
     worker(s, LEAD, "idle", null, T - 3600);
     expect(at(await l.tick(T + 700)).length).toBe(1); // a status change is a new episode
+  });
+
+  test("a Builder whose start failed, with no worktree, does not keep the squad from resting", async () => {
+    const { s } = rest();
+    s.db.run("INSERT INTO members (project, squad, role, suffix, status, want, want_result, observed_at, updated_at) VALUES ('fx', 'lc', 'builder', 'u2', 'requested', 'running', 'failed: launch', ?, ?)", [T, T]);
+    expect(at(await loop(s).tick(T)).length).toBe(1);
   });
 
   test("a Lead that turned working after the poke has answered it: no second poke for the same stop", async () => {

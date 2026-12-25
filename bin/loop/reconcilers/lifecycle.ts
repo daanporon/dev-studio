@@ -1040,20 +1040,22 @@ export function run(ctx: TickCtx): Action[] {
     }
     // A done squad the operator chatted (squad/chat-reopen.ts): no wrap-up poke, the loop sets it done again once quiet.
     if (chatReopened(store, project, topic, t)) continue;
+    // The team is quiet: no member requested and not started yet (a refused or failed start is over, as in
+    // squad/wrap-up.ts), and every other live member idle for rest_min (0: no idle wait).
+    const restS = envOr(store, project, "DS_LIMIT_REST_MIN", "rest_min", 30) * 60;
+    const teamQuiet = (): boolean => (store.db.query("SELECT wt, want_result FROM members WHERE project = ? AND squad = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").all(project, topic) as Row[])
+      .every((m) => {
+        if (!m.wt) return /^(rejected|failed)/.test(String(m.want_result ?? ""));
+        const w = restS > 0 ? worker(m.wt) : null;
+        return !w || (["idle", "done"].includes(String(w.state)) && w.since != null && t - Number(w.since) >= restS);
+      });
     // squad-done-definition U3: only held work is left (no retest due): one poke per held set, never a repeat.
     const parked = !all && !retest && s.status !== "done" ? settleIn(store.db, project, topic, t) : null;
     // stall-checks U1: open units, none can move, every member idle for rest_min: one poke per stop (squad/at-rest.ts).
     // A squad left on waiting-on-you with nothing asked is running, as the board shows it (needs-rules.ts).
     if (parked?.state === "active" && lead) {
-      const restS = envOr(store, project, "DS_LIMIT_REST_MIN", "rest_min", 30) * 60;
-      const live = (store.db.query("SELECT wt FROM members WHERE project = ? AND squad = ? AND COALESCE(status, '') != 'gone' AND COALESCE(want, '') != 'gone'").all(project, topic) as Row[]);
-      const quiet = live.every((m) => {
-        if (!m.wt) return false; // a start still on its way
-        const w = worker(m.wt);
-        return !w || (["idle", "done"].includes(String(w.state)) && w.since != null && t - Number(w.since) >= restS);
-      });
       if (restS > 0 && String(s.type ?? "feature") === "feature" && ["running", "waiting-on-you"].includes(String(s.status)) && !["archived", "suspended", "closed"].includes(String(s.want ?? ""))
-        && !paused(store, { project, squad: topic }) && quiet && !waiting(store, project, topic).length
+        && !paused(store, { project, squad: topic }) && teamQuiet() && !waiting(store, project, topic).length
         && !store.db.query("SELECT 1 FROM episodes WHERE project = ? AND squad = ? AND kind IN ('idle', 'at-prompt') AND ended_at IS NULL").get(project, topic)) {
         const prOpen = (u: Row): boolean => { const r = u.pr ? prRow(u.pr, String(u.slug)) : null; return !!r && r.state === "OPEN" && r.gone_at == null; };
         const rest = restUnits(store, s, us, t, prOpen);
@@ -1091,7 +1093,9 @@ export function run(ctx: TickCtx): Action[] {
     if (parked?.state === "held-only") {
       const held = [...parked.held].sort(), pep = `parked|${topic}|${held.join(",")}`;
       if (store.get("episodes", { project, subject: lead, kind: "wake:parked" })?.episode_key === pep) continue;
-      const ptext = `dev-studio loop: only held work is left in your squad (${held.join(", ")}${parked.waiting.length ? `; waiting on them: ${[...parked.waiting].sort().join(", ")}` : ""}), so it is parked, not done. Ask the operator once, in one question for the whole set (ask-operator.sh): release them, cancel them, suspend the squad, or keep it parked (recommend keep parked; for release or cancel the operator names the units in the answer). On keep parked run \`ds pause squad ${project} ${topic} --by parked\`. Do not mark the squad done.`;
+      // A review or a fix still running may end in the Thinker's own question about the held work.
+      if (!teamQuiet()) continue;
+      const ptext = `dev-studio loop: only held work is left in your squad (${held.join(", ")}${parked.waiting.length ? `; waiting on them: ${[...parked.waiting].sort().join(", ")}` : ""}), so it is parked, not done. A held unit that is a stop written in the approved plan is the Thinker's question: tell your Thinker the stop is reached and leave that unit out of yours; when only such units are held, ask the operator nothing. Ask the operator about the other held units once, in one question for them all (ask-operator.sh): release them, cancel them, suspend the squad, or keep it parked (recommend keep parked; for release or cancel the operator names the units in the answer). On keep parked run \`ds pause squad ${project} ${topic} --by parked\`. Do not mark the squad done.`;
       out.push(...wake(ctx, lead, ptext, "parked", pep).actions);
       continue;
     }
