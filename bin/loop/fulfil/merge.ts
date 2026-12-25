@@ -13,10 +13,13 @@
 // marks nothing failed and raises no card. A merge-failed episode keeps gh's reason in `result`.
 // feedback-fixes-plan U2: a workflow run on the branch that the PR's checks do not list, going or failed (runHold),
 // drops the action as stale before `gh pr merge`.
+// A direct merge of a PR GitHub still wants approvals on (squad/approvals-wait.ts) waits for them, as rows of the
+// observer show them, and uses up no try; `--auto` is armed at once, because GitHub does that waiting itself.
 import { alert, memberAt } from "../core/actuator.ts";
 import { headOf } from "../squad/pr-ready.ts";
 import { AFK_HOLD, holdWhy, mergeHolds } from "../squad/afk.ts";
 import { APPROVAL_HOLD, approvalHolds } from "../squad/approval.ts";
+import { approvalsLacking, approvalsNote, approvalsWait } from "../squad/approvals-wait.ts";
 import { errOf, spawn } from "../io/orca.ts";
 import type { Exec, Fulfiller } from "../core/actuator.ts";
 import type { Action } from "../core/plugins.ts";
@@ -104,10 +107,12 @@ const merge: Fulfiller = {
     if (!Number.isInteger(n) || n <= 0 || !repo.includes("/") || !METHODS.includes(method) || !lead)
       return { failed: "a merge needs a PR number, an owner/repo, a method (squash|merge|rebase) and a Lead" };
     const gh = (process.env.DS_GH ?? "gh").split(/\s+/).filter(Boolean);
-    const held = await runHold(x, a.project, String(p.ref ?? ""), repo);
-    if (held) return { dropped: `stale: ${RUN_HOLD}: ${held}` };
     // U240: a repo that refuses GitHub auto-merge gets a direct merge: the loop's own ready check stands in
     // for the queue it doesn't have. Unreadable reads as allowed, so a project keeps `--auto`.
+    const row = p.ref ? x.store.get("observed_prs", { project: a.project, ref: p.ref }) : null, asks = approvalsWait(row?.doc);
+    if (asks && (await autoMergeAllowed(gh, repo)) === false) return { wait: approvalsNote(asks), at: x.now + retryS() };
+    const held = await runHold(x, a.project, String(p.ref ?? ""), repo);
+    if (held) return { dropped: `stale: ${RUN_HOLD}: ${held}` };
     const direct = (await autoMergeAllowed(gh, repo)) === false;
     // Pin the head the loop judged ready: GitHub refuses to merge when the PR has moved past it.
     const mergeArgv = [...gh, "pr", "merge", String(n), "--repo", repo, ...(direct ? [] : ["--auto"]), `--${method}`,
@@ -139,10 +144,10 @@ const merge: Fulfiller = {
       const old = x.store.get("episodes", key), tries = (old?.episode_key === a.episode ? Number(old.count ?? 0) : 0) + 1;
       x.store.upsert("episodes", key, { squad: a.squad ?? null, episode_key: a.episode, count: tries, state: "retrying", source: "loop", observed_at: x.now });
       if (tries < MERGE_TRIES) return { wait: `merge try ${tries} of ${MERGE_TRIES} failed: ${why}`, at: x.now + retryS() };
-      await alert(x.store, a.project, a.subject, a.episode, direct
+      await alert(x.store, a.project, a.subject, a.episode, (direct
         ? `PR #${n} (${where}) is merge-ready but the loop's direct merge failed ${tries} times (${why}). Merge it by hand, then dispatch what the merge unblocked.`
-        : `PR #${n} (${where}) is merge-ready but the loop could not arm auto-merge (${method}): ${why}. Arm it by hand or fix the repo setting, then dispatch what the merge unblocked.`,
-        { title: "Auto-merge not armed", fields: { kind: MERGE_CARD, ref: p.ref ?? `${repo}#${n}`, head: p.head ?? "" } });
+        : `PR #${n} (${where}) is merge-ready but the loop could not arm auto-merge (${method}): ${why}. Arm it by hand or fix the repo setting, then dispatch what the merge unblocked.`) + approvalsLacking(asks),
+        { title: "Auto-merge not armed", fields: { kind: MERGE_CARD, ref: p.ref ?? `${repo}#${n}`, head: p.head ?? "", arm_failed: true } });
       // The reconciler wrote state merge-armed when it emitted this action; mark the failed arm so
       // its stuck alert says "could not be armed" instead of "armed".
       if (p.ep && p.topic && p.unit) {

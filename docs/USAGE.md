@@ -912,7 +912,8 @@ when the PR or ticket is reopened or done, when it can be read again, or when th
 **Flow cards.** The web board's Flow draws one card per open unit. A red card counts in the header's **stuck** number and means
 nobody is moving the unit; an amber one counts as **slow**. A card well past the typical time for its stage is stuck when its
 Builder has shown no sign of work for `flow_quiet_min` (20 minutes), else slow; a ready PR still waiting for `finish-unit.sh`, or on the Lead to merge it (`auto_merge` off), past
-`flow_stuck_floor_min` is stuck. A PR that is blocked (red checks, review threads, conflicts, behind, draft) is judged by its
+`flow_stuck_floor_min` is stuck. A ready PR that GitHub holds for approving reviews is neither, however long it waits
+("Approvals hold the merge"). A PR that is blocked (red checks, review threads, conflicts, behind, draft) is judged by its
 Builder instead, and the card says which it is: `fixing · <reasons> · output 3m ago` while the Builder works (a normal card);
 `slow fix · red 20h · output 1m ago` (amber) once it has been red longer than the larger of twice the typical time and
 `flow_stuck_floor_min`, the Builder still working; `stuck · Builder idle 45m · red 4h` (red) once the Builder is quiet past
@@ -1988,6 +1989,24 @@ it. A failed run of another kind is named like a check that is not required. A c
 the runs list on each poll while the PR would otherwise be ready, and again just before it merges. A run that starts
 after the loop decided to merge makes it wait for the next round. A runs list the loop cannot read keeps the PR waiting
 (`runs-unread`); one such read on a merge-ready PR pokes no one again once the list reads. The ready pokes say "required checks green" and name a check that is not required but failed or still runs.
+
+### Approvals hold the merge
+
+Some repos want approving reviews before a merge. A PR with everything else green is then merge-ready for dev-studio, and
+GitHub still holds it. The board says so on the unit's Flow card and on the squad's line: `waits for approvals (1 of 3) · asked:
+reviewer-a`, or `· no reviewer asked` when nobody was asked for a review. Asking someone is up to you or the PR's author: the
+loop does not. A team shows as "a team". Once enough approvals are in and GitHub still wants a review (a code owner's, or one
+of the last push), it reads `waits for a required review`.
+
+While it waits:
+
+- the card is never stuck or slow, and no "Merge-ready PR left open" card comes; one that was open clears;
+- with `auto_merge` on, auto-merge is armed as usual, so GitHub merges on the last approval. In a repo that does not allow
+  auto-merge the loop merges the PR itself once the approvals are in;
+- with `auto_merge` off, the Lead is not asked to merge it until the approvals are in.
+
+If the PR is still open two `merge_ready_nudge_min` gaps after the approvals came in, the usual card comes. When auto-merge could not be
+armed, its cards stay while the PR waits and name the missing approvals too, because the merge needs both.
 
 ## Accounts
 

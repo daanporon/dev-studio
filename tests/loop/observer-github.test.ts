@@ -18,6 +18,8 @@ import { buildQuery, carrySince, expectedChecks, failedChecks, FULL_PER_POST, gi
 import { prHealthLine } from "../../bin/lib/lib.ts";
 import { emptyPoll, failedLanes, failedLogs, parseRuns, readRuns, RUNS_UNREAD, type BranchRun } from "../../bin/loop/observers/github.ts";
 import { askState } from "../../bin/loop/squad/pr-ready.ts";
+import { approvalsNote, approvalsWait } from "../../bin/loop/squad/approvals-wait.ts";
+import { reviewsDoc } from "./approvals-fixture.ts";
 import type { RestLimit } from "../../bin/loop/io/github-budget.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -89,7 +91,8 @@ describe("required:<context>, a check the base requires that nothing posted", ()
 
   test("a unit PR asks for the base's rules and the posted names; the open page does not", () => {
     const q = buildQuery([{ nwo: "acme/app", tracked: [7] }]);
-    for (const part of ["baseRef { rules(first: 50)", "refUpdateRule { requiredStatusCheckContexts }", "... on CheckRun { name ", "... on StatusContext { context "]) expect(q).toContain(part);
+    for (const part of ["baseRef { rules(first: 50)", "refUpdateRule { requiredStatusCheckContexts requiredApprovingReviewCount }", "... on PullRequestParameters { requiredApprovingReviewCount }",
+      "latestOpinionatedReviews(first: 20, writersOnly: true) {", "reviewRequests(first: 10) {", "... on CheckRun { name ", "... on StatusContext { context "]) expect(q).toContain(part);
     expect(buildQuery([{ nwo: "acme/app", page: null }])).not.toContain("baseRef {");
   });
 
@@ -99,6 +102,37 @@ describe("required:<context>, a check the base requires that nothing posted", ()
     await observer(gh.run).run(ctx(s, T));
     expect(pr(s, "acme/lib#7")).toMatchObject({ verdict: "waiting", problem: null });
     expect(String(reasons(pr(s, "acme/lib#7")))).toBe("required:manual-gate");
+  });
+});
+
+describe("the approvals a PR waits for", () => {
+  test("the stored row says how many of how many are in and who was asked", async () => {
+    const s = imported(), gh = fake();
+    gh.repos.get("acme/lib")!.prs.set(7, { ...fromFixture("required-missing", { number: 7 }), ...reviewsDoc(1, 3, { asked: ["ada", null] }) } as never);
+    await observer(gh.run).run(ctx(s, T));
+    expect(approvalsWait(pr(s, "acme/lib#7").doc)).toEqual({ need: 3, have: 1, asked: ["ada", "a team"] });
+  });
+
+  test("only approvals count, the highest rule wins, and a classic branch rule counts too", () => {
+    const doc = reviewsDoc(1, 2);
+    (doc.latestOpinionatedReviews as any).nodes.push({ state: "CHANGES_REQUESTED", author: { login: "bo" } });
+    (doc.baseRef as any).refUpdateRule = { requiredApprovingReviewCount: 4 };
+    expect(approvalsWait(doc)).toEqual({ need: 4, have: 1, asked: [] });
+    expect(approvalsWait({ ...doc, baseRef: { rules: { nodes: [] }, refUpdateRule: { requiredApprovingReviewCount: 1 } } })).toMatchObject({ need: 1 });
+  });
+
+  test("no wait: approved, no decision, no rule, a row without the data, no doc", () => {
+    const doc = reviewsDoc(0);
+    for (const d of [{ ...doc, reviewDecision: "APPROVED" }, { ...doc, reviewDecision: null }, { ...doc, baseRef: { rules: { nodes: [] }, refUpdateRule: null } },
+      { ...doc, baseRef: null }, { ...doc, latestOpinionatedReviews: undefined }, { reviewDecision: "REVIEW_REQUIRED" }, null, undefined, "", "{"]) expect(approvalsWait(d)).toBeNull();
+  });
+
+  test("the texts: a count while some are missing, none once enough are in, and at most three names", () => {
+    const note = (d: unknown) => approvalsNote(approvalsWait(d)!);
+    expect(note(reviewsDoc(0))).toBe("waits for approvals (0 of 3) · no reviewer asked");
+    expect(note(reviewsDoc(2, 3, { asked: ["ada", "bo", "cy", "di", "ed"] }))).toBe("waits for approvals (2 of 3) · asked: ada, bo, cy, +2");
+    expect(note(reviewsDoc(3))).toBe("waits for a required review · no reviewer asked");
+    expect(note(reviewsDoc(0, 0))).toBe("waits for a required review · no reviewer asked");   // a code owner's review with no number set
   });
 });
 

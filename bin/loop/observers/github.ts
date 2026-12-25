@@ -400,9 +400,11 @@ const threadsSel = (first: number, node = THREAD_NODE) => `reviewThreads(first: 
 // approval never counts), and its head commit's parents and signature (U1: a release carries across the loop's base
 // update only to GitHub's merge of the base into the approved head, squad/approval.ts baseMergeOn). feedback-fixes-plan U2:
 // each check run names its workflow run, so a run on the branch the checks list is not read as one started by hand;
-// the run's workflow and its suite's status tell a check a newer run is replacing (squad/checks-judge.ts).
+// the run's workflow and its suite's status tell a check a newer run is replacing (squad/checks-judge.ts). The approvals the
+// base branch asks for, the ones that count and who was asked say what a ready PR still waits for (squad/approvals-wait.ts).
 const full = (n: number) => `${LIGHT} author { login } files(first: 100) { nodes { path } } headRefOid mergeable mergeStateStatus autoMergeRequest { enabledAt } ${threadsSel(100)} `
-  + `baseRef { rules(first: 50) { nodes { type parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } } } } refUpdateRule { requiredStatusCheckContexts } } `
+  + `baseRef { rules(first: 50) { nodes { type parameters { ... on RequiredStatusChecksParameters { requiredStatusChecks { context } } ... on PullRequestParameters { requiredApprovingReviewCount } } } } refUpdateRule { requiredStatusCheckContexts requiredApprovingReviewCount } } `
+  + `latestOpinionatedReviews(first: 20, writersOnly: true) { nodes { state author { login } } } reviewRequests(first: 10) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } ... on Mannequin { login } } } } `
   + `commits(last: 1) { nodes { commit { oid parents(first: 2) { nodes { oid } } signature { wasSignedByGitHub } statusCheckRollup { contexts(first: 100) { nodes { __typename `
   + `... on CheckRun { name databaseId status conclusion isRequired(pullRequestNumber: ${n}) checkSuite { status workflowRun { databaseId workflow { databaseId } } } } `
   + `... on StatusContext { context state createdAt isRequired(pullRequestNumber: ${n}) } } } } } } }`;

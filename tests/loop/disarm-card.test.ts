@@ -18,6 +18,7 @@ import { dropAlerts } from "../../bin/loop/reconcilers/alerts.ts";
 import alertFulfiller from "../../bin/loop/fulfil/alert.ts";
 import clearFulfiller from "../../bin/loop/fulfil/clear.ts";
 import { releasePr } from "../../bin/loop/squad/approval.ts";
+import { reviewsDoc } from "./approvals-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -37,10 +38,10 @@ afterEach(() => {
 });
 
 // PR 7, merge-ready on `head`, auto-merge armed unless `armed` is false.
-function pr(s: Store, at: number, { head = "h1", armed = true, state = "OPEN", reasons = "" } = {}) {
+function pr(s: Store, at: number, { head = "h1", armed = true, state = "OPEN", reasons = "", reviews = {} as Row } = {}) {
   s.upsert("observed_prs", { project: "fx", ref: REF }, { pr: 7, repo: NWO, head: "feat-u1", state, verdict: reasons ? "waiting" : "ready",
     base: "main", mergeable: "MERGEABLE", since: T, reasons: JSON.stringify(reasons), url: `https://github.com/${NWO}/pull/7`,
-    doc: JSON.stringify({ headRefOid: head, author: { login: "op" }, autoMergeRequest: armed ? { enabledAt: "2027-01-15T00:00:00Z" } : null, reviews: { nodes: [] } }),
+    doc: JSON.stringify({ headRefOid: head, author: { login: "op" }, autoMergeRequest: armed ? { enabledAt: "2027-01-15T00:00:00Z" } : null, reviews: { nodes: [] }, ...reviews }),
     observed_at: at });
 }
 
@@ -220,5 +221,43 @@ describe("auto-merge still on for a held PR", () => {
     const again = await tick(at + 2 * GAP);
     expect(cards(again).map((c) => c.episode)).toEqual([card.episode]);
     expect(disarms(again)).toEqual([`${BASE}#r4`]);
+  });
+});
+
+describe("a left-open card and approvals GitHub waits for", () => {
+  // A card is open, GitHub then says the PR waits for approvals (a rule changed, or an update of dev-studio reads them
+  // now), they land and the PR still does not merge: the card goes by itself and comes back.
+  for (const method of ["squash", "off"]) test(`auto_merge ${method}: it clears while they are missing and comes back two gaps after they land`, async () => {
+    const r = squad(false), { s, root, tick } = r, armed = method !== "off";
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "auto_merge" }, { value: method, observed_at: T });
+    const open = (a: Action[]) => a.filter((x) => x.kind === "alert" && (x.payload as Row).title === "Merge-ready PR left open");
+    const onBoard = () => alertRows(root, "fx").filter((x) => String((x.set as Row).doc).includes("Merge-ready PR left open")).length;
+    const merges: Action[] = [];
+    const run = async (from: number, n: number, reviews: Row) => {
+      const out: Action[] = [];
+      for (let i = 0; i < n; i++) { const at = from + i * GAP; pr(s, at, { armed, reviews }); const got = await tick(at); out.push(...open(got)); merges.push(...got.filter((x) => x.kind === "merge")); }
+      return out;
+    };
+    await run(T, 1, {});
+    if (armed) s.upsert("episodes", { project: "fx", subject: REF, kind: "action:merge" }, { squad: "lc", episode_key: `merge-ready:${REF}|h1#auto`, state: "done", source: "loop", started_at: T, observed_at: T + 1 });
+    const first = await run(T + 60, 3, {});
+    expect(first).toHaveLength(1);
+    await file(r, first[0], 60);
+    expect(onBoard()).toBe(1);
+
+    const wait = T + 4 * GAP;
+    expect(await run(wait, 5, reviewsDoc(1))).toHaveLength(0);
+    expect(await reconcile(r, wait + 5 * GAP)).toBe("the PR waits for approvals");
+    expect(onBoard()).toBe(0);
+
+    const landed = wait + 6 * GAP, approved = reviewsDoc(3, 3, { decision: "APPROVED" });
+    expect(await run(landed, 2, approved)).toHaveLength(0);
+    const again = await run(landed + 2 * GAP, 2, approved);
+    expect(again).toHaveLength(1);
+    expect(again[0].episode).not.toBe(first[0].episode);   // the actuator takes an episode once
+    await file(r, again[0], 60);
+    expect(onBoard()).toBe(1);
+    expect(await reconcile(r, landed + 5 * GAP)).toBeNull();
+    expect(merges).toHaveLength(armed ? 1 : 0);
   });
 });

@@ -54,7 +54,8 @@ the end — CI can fail later, reviewers leave comments, the branch falls behind
 reads the open PR and pokes the **Builder** about anything not merge-ready, and the babysit
 phase takes it to merge-ready (as `roles/builder.md` says: the loop reads your PR and pokes
 you when it changes) — the Builder never runs `ce-babysit-pr`. With `auto_merge` off the
-Lead merges a merge-ready PR when the loop asks (KTD17), and is asked again every `merge_ready_repoke_min` (60) while it stays open; with the project's `auto_merge` limit
+Lead merges a merge-ready PR when the loop asks (KTD17), and is asked again every `merge_ready_repoke_min` (60) while it stays open
+(not while GitHub holds it for approving reviews); with the project's `auto_merge` limit
 set, the loop arms GitHub auto-merge on it instead (U166), or merges it directly when the repo
 does not allow auto-merge (U240, `bin/loop/fulfil/merge.ts`); the operator chooses
 how unit PRs merge with `auto_merge`.

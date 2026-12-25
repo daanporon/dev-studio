@@ -94,6 +94,7 @@ import { SIDE_DEFAULTS } from "../loop/settings/host-settings.ts";
 import { hostLink, hostUnreachable } from "../loop/squad/host-reach.ts";
 import { stuckHosts } from "../loop/squad/side-update.ts";
 import { onSide } from "../loop/squad/backend.ts";
+import { approvalsWait, type ApprovalsWait } from "../loop/squad/approvals-wait.ts";
 import { liveRefusal } from "../loop/chat/live.ts";
 import { remark, replyAt as chatReplyAt } from "../loop/chat/turns.ts";
 import { linkWish } from "../loop/fulfil/link.ts";
@@ -783,7 +784,7 @@ function limitedOf(db: Db, label: string, m: Row, l: any) {
     wait_label: until ? `resets ${clock(until)}${new Date(until * 1000).toDateString() === new Date(NOW() * 1000).toDateString() ? "" : " " + new Date(until * 1000).toLocaleDateString("en-US", { weekday: "short" })}` : null };
 }
 
-// Per-unit PR verdicts ("<topic>/<slug>" -> {verdict, reasons, since}): the GitHub observer's row for
+// Per-unit PR verdicts ("<topic>/<slug>" -> {verdict, reasons, since, approvals}): the GitHub observer's row for
 // the unit's PR, else the sweep's pr-health.json row; a row older than 10 min proves nothing. `since`
 // is when the PR's red stretch began (observed_prs.since); a sweep row has none.
 const prHealthFor = (db: Db, label: string): Record<string, PrHealth> => db.memo(`health:${label}`, () => readPrHealthFor(db, label));
@@ -800,7 +801,7 @@ function readPrHealthFor(db: Db, label: string): Record<string, PrHealth> {
     const raw = parse(r.reasons);
     const reasons = Array.isArray(raw) ? raw.join(",") : typeof raw === "string" ? raw : null;
     out[unit] = { verdict: r.verdict == null ? undefined : String(r.verdict), reasons: reasons ?? undefined,
-      since: r.repo == null ? undefined : Number(r.since) || undefined };
+      since: r.repo == null ? undefined : Number(r.since) || undefined, approvals: approvalsWait(d) };
   }
   return out;
 }
@@ -1151,7 +1152,7 @@ function failedReport(db: Db, label: string, squad: string, slug: string, wt: un
 // awaiting review/merge = babysitting. The sweep's pr-health verdict refines that: ready =
 // merge-ready, and blocked = red PR (the Flow card says whether its Builder is fixing it, slow or
 // stuck). A waiting/gone/unknown/suspended Builder overrides the phase. hasPr is passed separately because a null status is ambiguous (no PR vs unknown).
-type PrHealth = { verdict?: string; reasons?: string; since?: number } | null;
+type PrHealth = { verdict?: string; reasons?: string; since?: number; approvals?: ApprovalsWait | null } | null;
 function unitPhase(b: string, ps: string | null | undefined, hasPr: boolean, h: PrHealth = null): string {
   if (b === "waiting" || b === "gone" || b === "unknown" || b === "suspended") return b;
   if (h?.verdict === "ready") return "merge-ready";
@@ -2623,7 +2624,7 @@ function squad(db: Db, label: string, topic: string, st: any, live: Live, toks: 
           place: us === "planned" || us === "dispatched" ? placeIn(db.s, label, topic, slug) : null,
           urgent: x?.urgent === true, focus: us === "cancelled" ? null : focusMark(db.s, label, topic, slug), ...unlockFacts(db.s, label, topic, slug, us),
           ...unitLane(db, label, x, unitCpuFor(db, label).get(`${topic}/${slug}`)),
-          verdict: h?.verdict ?? null, reasons,
+          verdict: h?.verdict ?? null, reasons, approvals: h?.approvals ?? null,
           pr_red: h?.verdict === "blocked", red_since: h?.verdict === "blocked" ? h.since ?? null : null,
           no_builder: (h?.verdict === "blocked" && !x?.builder_wt) || (us === "dispatched" && (b === "gone" || (b === "unknown" && !readRunning(x?.builder_wt)))),
           ...(bm ? sideHostOf(db, label, topic, bm) : {}),

@@ -1038,6 +1038,25 @@ jt "threads U5: a PR with no rounds has no thread lists" "$TMP/thr.json" "$TU | 
 eq "threads U5: the unit window renders both lists" "$(bun test "$ROOT/tests/loop/board-thread-lists.test.ts" >"$TMP/thr-lists.log" 2>&1 && echo ok || tail -20 "$TMP/thr-lists.log")" "ok"
 rm -f "$SD/thr-sq.json"
 
+# A merge-ready PR that GitHub holds for approving reviews: its row says so, with who was asked for one or that nobody was.
+printf '{"status":"running","repo":"path:%s","members":[{"role":"builder","suffix":"p","wt":"wtBp"}],"units":[{"slug":"asked","status":"dispatched","builder_wt":"wtBp","pr":"21196"},{"slug":"unasked","status":"dispatched","builder_wt":"wtBp","pr":"21197"}],"waiting_on_you":[]}' "$QR" > "$SD/apr-sq.json"
+jq '.workers |= map(if .[0] == "wtBp" then .[1] = "idle" else . end)' "$TMP/seed-qpr.json" > "$TMP/seed-apr.json"   # its Builder is done and idle
+SEED="$TMP/seed-apr.json" mkdb "$LBL"
+DS_STATE_ROOT="$DBR" bun -e 'import { open } from "'"$ROOT"'/bin/loop/core/store.ts";
+  import { storedDoc } from "'"$ROOT"'/bin/loop/observers/github.ts";
+  import { reviewsDoc } from "'"$ROOT"'/tests/loop/approvals-fixture.ts";
+  const s = open(), now = Math.floor(Date.now() / 1000);
+  for (const [pr, slug, asked] of [[21196, "asked", ["reviewer-a"]], [21197, "unasked", []]])
+    s.upsert("observed_prs", { project: "'"$LBL"'", ref: "apr-sq/" + slug }, { repo: "acme/app", pr, unit: "apr-sq/" + slug, state: "OPEN", detail: null,
+      mergeable: "MERGEABLE", verdict: "ready", reasons: "[]", since: now, doc: JSON.stringify(storedDoc({ headRefOid: "x", ...reviewsDoc(0, 3, { asked }) }, "me")), observed_at: now });
+  s.close();' 2>"$TMP/apr.err" || { fail=$((fail+1)); echo "  FAIL: approvals: seeding failed: $(head -c 300 "$TMP/apr.err")" >&2; }
+SEED="$TMP/seed-apr.json" render "$LBL" --json > "$TMP/apr.json"
+SEED="$TMP/seed-apr.json" render "$LBL" --topic apr-sq > "$TMP/apr.txt"
+jt "approvals: a unit's row says what its PR waits for, and is neither stuck nor slow" "$TMP/apr.json" '[.flow.cards[] | select(.squad=="apr-sq") | [.slug, .note, .stuck, .slow]] | sort == [["asked","waits for approvals (0 of 3) · asked: reviewer-a",false,false],["unasked","waits for approvals (0 of 3) · no reviewer asked",false,false]]' '[.flow.cards[] | select(.squad=="apr-sq")]'
+jt "approvals: the squad line says it too" "$TMP/apr.json" '.squads[] | select(.topic=="apr-sq") | .why == "Waits for approvals (0 of 3) on PR #21196. Asked: reviewer-a. Goes on by itself once approved. +1 more"' '.squads[] | select(.topic=="apr-sq") | .why'
+eq "approvals: the text board's squad line" "$(grep -cF 'Waits for approvals (0 of 3) on PR #21196. Asked: reviewer-a.' "$TMP/apr.txt")" "1"
+rm -f "$SD/apr-sq.json"
+
 # plan-approval-view U1: a question links its document (doc_path); plan approvals carry the plain section (or the
 # PROBLEM/DONE fallback) and counted facts; a bad plan or a missing document gives nulls. plan-full has the recorded
 # plan_approval, the other plan-* entries are older ones (doc_path only); plan-shape is an ordinary question beside a
