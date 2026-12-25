@@ -96,6 +96,7 @@ import { intents, pause, paused } from "../pause/pause.ts";
 import { sendMessage } from "../messages/messages.ts";
 import { headOf, liveThinker } from "../squad/pr-ready.ts";
 import { approvalHolds } from "../squad/approval.ts";
+import { approvalsWait } from "../squad/approvals-wait.ts";
 import { autoOn, reasonsOf } from "./lifecycle.ts";
 import { envInt } from "../core/tick.ts";
 import { allDone } from "../pause/wake.ts";
@@ -722,6 +723,10 @@ function prRowOf(store: Store, project: string, a: Row, text: string): Row | nul
   const rows = store.db.query("SELECT * FROM observed_prs WHERE project = ? AND pr = ? ORDER BY observed_at DESC").all(project, Number(n)) as Row[];
   return rows.find((r) => r.state === "OPEN") ?? rows[0] ?? null;
 }
+// A PR GitHub holds for missing approvals (squad/approvals-wait.ts) needs nobody here, so its card goes; not when
+// auto-merge could not be armed (`arm_failed`, on a card from before: its title or text), as nothing merges that one
+// later. A "left open" card of a failed arm that names missing approvals goes once they are in: the next one says so.
+const ARM_FAILED = /could not (be armed|arm auto-merge)|direct merge failed/;
 // An "Auto-merge still on" card (lifecycle.ts, `disarm` set) also goes once its PR is no longer armed or no longer held.
 function mergeCardGone(store: Store, project: string, a: Row, text: string, now: number): string | false | null {
   const row = prRowOf(store, project, a, text);
@@ -730,7 +735,11 @@ function mergeCardGone(store: Store, project: string, a: Row, text: string, now:
   if (row.state === "CLOSED") return "the PR closed";
   const head = headOf(row);
   if (typeof a.head === "string" && a.head && head && head !== a.head) return "the PR has a newer head";
-  if (a.disarm !== true) return false;
+  if (a.disarm !== true) {
+    const asks = approvalsWait(row.doc), failed = a.arm_failed === true || /Auto-merge not armed$/.test(String(a.title ?? "")) || ARM_FAILED.test(text);
+    if (asks) return failed && !autoOn(row) ? false : "the PR waits for approvals";
+    return a.lacks_approvals === true ? "the approvals are in" : false;
+  }
   if (!autoOn(row)) return "auto-merge is off";
   return approvalHolds(store, project, row, now).length || reasonsOf(row).length ? false : "the PR is no longer held";
 }

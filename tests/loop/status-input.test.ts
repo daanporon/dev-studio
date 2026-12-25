@@ -9,6 +9,7 @@ import { importConfig } from "../../bin/loop/db/import-config.ts";
 import { open, type Row } from "../../bin/loop/core/store.ts";
 import { pause, type PauseOptions } from "../../bin/loop/pause/pause.ts";
 import { collect, MAX_LINES, render } from "../../bin/commands/status-input.ts";
+import { reviewsDoc } from "./approvals-fixture.ts";
 
 const REPO = join(import.meta.dir, "..", "..");
 const NOW = Date.UTC(2027, 0, 15, 12) / 1000;
@@ -258,6 +259,12 @@ describe("verdict", () => {
     f.s.db.run("INSERT INTO events (at, project, squad, unit, kind, payload) VALUES (?, 'p', 'a', 'u1', 'unit_pr', ?)", [NOW - 2000 * MIN, JSON.stringify({ pr: 7 })]);
     return f;
   };
+
+  test("a ready PR that waits for approvals is not stalled, however long", () => {
+    const f = ready();
+    f.s.db.run("UPDATE observed_prs SET doc = ? WHERE project = 'p'", [JSON.stringify(reviewsDoc(0))]);
+    expect(f.facts().stalled_units.length).toBe(0);
+  });
 
   test("a stuck ready PR says who it waits on, not that nobody works", () => {
     const x = ready().facts();

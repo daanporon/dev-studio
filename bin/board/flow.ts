@@ -23,6 +23,7 @@
 // changes Building's since or its stuck threshold.
 
 import type { ReviewState } from "../loop/observers/reviews.ts";   // type only: flow.ts stays pure
+import { approvalsFor, approvalsNote, askedText, type ApprovalsWait } from "../loop/squad/approvals-wait.ts";
 
 export type Stage = "queued" | "building" | "pr_open" | "needs_you" | "merging";
 
@@ -41,6 +42,7 @@ export type FlowUnit = {
   question: { id: string | null; since: number | null } | null;   // the open question naming it or its PR
   pr: FlowPr | null;
   lead_merge?: boolean;                 // auto_merge is off and the loop told the Lead to merge the ready PR
+  approvals?: ApprovalsWait | null;     // the approving reviews GitHub still wants on its PR (approvals-wait.ts)
   verdict: string | null;               // PR health verdict (ready | blocked | …)
   reasons: string | null;
   pr_red: boolean;                      // its PR health verdict is blocked
@@ -155,6 +157,8 @@ function redWhy(c: { noBuilder: boolean; stuck: boolean; slow: boolean; reasons:
 
 const FINISH_WAIT = "ready · waiting for finish-unit", LEAD_WAIT = "ready · waiting on the Lead";
 const OPEN_PR = (s: string | null | undefined) => s !== "merged" && s !== "closed";
+// A ready PR GitHub holds for approving reviews, armed or not: nobody of the squad can act on it.
+const approvalsOn = (u: FlowUnit): ApprovalsWait | null => (u.verdict === "ready" && u.pr && OPEN_PR(u.pr.status) ? u.approvals ?? null : null);
 
 // One open unit's stage, group, entry time and note.
 const REVIEW_GROUP: Record<ReviewState, string> = { stopped: "review stopped", reviewing: "reviewing", fixing: "fixing findings", coding: "coding" };
@@ -183,9 +187,10 @@ export function unitStage(u: FlowUnit, t: Times = NO_TIMES, depsDoneAt: number |
     // Builder to run finish-unit.sh and nothing merges until it does.
     // No event records when the verdict turned ready, so the wait counts from the PR's last GitHub update
     // (else its latest unit_pr); never observed_prs.since, which restarts on every ready observation.
-    const waiting = prOpen && u.verdict === "ready" && !armed;
-    if (waiting) return { stage: "merging", group: null, since: u.pr?.updated_at ?? lastPr, note: paused ?? (u.lead_merge ? LEAD_WAIT : FINISH_WAIT), open_pr: true };
-    return { stage: "merging", group: null, since: firstFrom(t.armed, lastPr), note: paused, open_pr: prOpen };
+    // Missing approvals come before both: neither the Lead nor the Builder can merge it.
+    const waiting = prOpen && u.verdict === "ready" && !armed, asks = approvalsOn(u), says = paused ?? (asks ? approvalsNote(asks) : null);
+    if (waiting) return { stage: "merging", group: null, since: u.pr?.updated_at ?? lastPr, note: says ?? (u.lead_merge ? LEAD_WAIT : FINISH_WAIT), open_pr: true };
+    return { stage: "merging", group: null, since: firstFrom(t.armed, lastPr), note: says, open_pr: prOpen };
   }
   if (prOpen) return { stage: "pr_open", group: prGroup(u), since: firstPr, note: paused, open_pr: true };
   if (u.status === "dispatched" || seated) {
@@ -331,6 +336,8 @@ function unitWait(u: FlowUnit, c: StandingCard, open: Set<string>): Wait | "movi
   if (c.stage === "needs_you") return null;   // the card under Needs you says it
   const starting = u.pick?.slot === 1 && u.pick.wait_until == null;   // its Builder's start is in flight
   if (c.stage === "merging") {
+    const asks = u.paused ? null : approvalsOn(u);
+    if (asks) return { what: `Waits for ${approvalsFor(asks)} on PR #${u.pr?.num}`, since: c.since, next: `${askedText(asks).replace(/^./, (l) => l.toUpperCase())}. Goes on by itself once approved.` };
     if (c.note === LEAD_WAIT) return { what: `Waits for the merge of PR #${u.pr?.num}`, since: c.since, next: "The Lead has to merge it." };
     if (c.note !== FINISH_WAIT) return null;
     if (starting) return "moving";
@@ -417,7 +424,9 @@ export function flowOf(input: FlowInput) {
     // its note says why and its time is the pause's, while since / in_stage_s stay the stage's.
     const isPaused = u.paused && (s.stage === "building" || s.stage === "pr_open" || s.stage === "merging");
     const open = !u.paused && u.status === "dispatched";
-    const noBuilder = open && u.no_builder, red = open && u.pr_red;
+    // A PR that waits for approvals is never stuck, slow or without a Builder: it waits on people outside the squad.
+    const asks = s.stage === "merging" && !!approvalsOn(u);
+    const noBuilder = open && u.no_builder && !asks, red = open && u.pr_red;
     const redS = red && u.red_since != null ? Math.max(0, now - u.red_since) : null;
     const opened = first(times.get(k)?.pr ?? []);
     const redFor = redS ?? (opened == null ? null : Math.max(0, now - opened));
@@ -426,7 +435,7 @@ export function flowOf(input: FlowInput) {
     // Builder, and a ready PR waiting for its Builder to run finish-unit, are stuck whatever the activity.
     const quiet = (input.quiet_min?.[u.project] ?? 20) * 60;
     const idle = u.active_at == null || now - u.active_at > quiet;
-    const live = !u.paused && s.stage !== "needs_you" && s.stage !== "queued";
+    const live = !u.paused && !asks && s.stage !== "needs_you" && s.stage !== "queued";
     const stuck = live && (noBuilder || (red ? idle : late && (readyWait || idle)));
     const slow = live && !stuck && (red ? redLate : late);
     const why = live && (noBuilder || red)

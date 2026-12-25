@@ -133,6 +133,7 @@ import { blockerText } from "../squad/blocker-kinds.ts";
 import { roundKey, STALE_KINDS, staleRound } from "../squad/stale-rounds.ts";
 import { AFK_HOLD, mergeHolds, stopHolds } from "../squad/afk.ts";
 import { APPROVAL_GATE, APPROVAL_HOLD, APPROVE, approvalHolds } from "../squad/approval.ts";
+import { approvalsLacking, approvalsWait, type ApprovalsWait } from "../squad/approvals-wait.ts";
 
 const MERGE_TRIES = 3;
 const DISARM_CARD = "merge-disarm-card:";
@@ -324,6 +325,19 @@ function disarm(store: Store, project: string, topic: string, slug: string, pr: 
     out.push({ ...who, kind: "merge-disarm", episode: round ? `${base}#r${round + 1}` : base,
       payload: { n: Number(pr.pr), repo: nwo, ref, unit: slug, topic, head } });
   return out;
+}
+// A ready PR GitHub still wants approving reviews on (squad/approvals-wait.ts) is nobody's here to merge: its gap clock
+// stands still. The row (episode_key the PR's ref) says `waiting` while it does and `landed` once they are in, which
+// starts the gaps again. Its started_at is part of the card's and the pokes' episodes, because the actuator takes an
+// episode once and a card cleared meanwhile has to come back. The merge action keeps its own key: it goes out once.
+const APPROVALS = "lifecycle:approvals";
+type Approvals = { part: string; landed: boolean };
+function approvalsStep(store: Store, project: string, topic: string, slug: string, ref: string, wait: ApprovalsWait | null, ready: boolean, t: number): Approvals {
+  const k = { project, subject: `${topic}/${slug}`, kind: APPROVALS }, row = store.get("episodes", k), cur = row?.episode_key === ref ? row : null;
+  const to = wait ? "waiting" : ready && cur?.state === "waiting" ? "landed" : null;
+  if (!to || cur?.state === to) return { part: cur ? `#a${cur.started_at}` : "", landed: false };
+  store.upsert("episodes", k, { squad: topic, episode_key: ref, state: to, source: "loop", started_at: t, observed_at: t });
+  return { part: `#a${t}`, landed: to === "landed" };
 }
 // The card's claim goes once the PR is no longer armed and held, so a later stretch on the same head raises it again.
 function endDisarmCard(store: Store, project: string, ref: string): void {
@@ -537,13 +551,14 @@ export function run(ctx: TickCtx): Action[] {
       const askHere = pr ? askState(pr, extraGates, expected) : null;
       const gateFailOnly = !!askHere && askHere.gates.length > 0 && askHere.blockers.every((b) => b === "checks-running");
       const sk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:stale" }, row = store.get("episodes", sk);
-      const mk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:merge-ready" }, mr = store.get("episodes", mk);
+      const mk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:merge-ready" };
+      let mr = store.get("episodes", mk);
       const sl = { project, subject: `${topic}/${slug}`, kind: "lifecycle:stale-lead" }, slr = store.get("episodes", sl);
       const nk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:news" }, nr = store.get("episodes", nk);
       const rk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:required-wait" }, rwr = store.get("episodes", rk);
       const hk = { project, subject: `${topic}/${slug}`, kind: "lifecycle:finish-hold" }, hr = store.get("episodes", hk);
       const hn = store.get("episodes", { project, subject: `${topic}/${slug}`, kind: HOLD_NEWS });
-      if (!open || !pr) { end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); end(hn); end(store.get("episodes", { project, subject: `${topic}/${slug}`, kind: STALE_KINDS })); continue; }
+      if (!open || !pr) { end(store.get("episodes", { project, subject: `${topic}/${slug}`, kind: APPROVALS })); end(row); end(mr); end(slr); end(nr); end(rwr); end(hr); end(hn); end(store.get("episodes", { project, subject: `${topic}/${slug}`, kind: STALE_KINDS })); continue; }
       // feedback-fixes-plan U1: a PR that a unit marked for a person's approval records (squad/approval.ts) waits on a
       // release of its head, whichever unit reaches it. Until then an auto-merge armed on it (before the mark, or by
       // hand) is turned off, whatever else holds it.
@@ -737,22 +752,34 @@ export function run(ctx: TickCtx): Action[] {
       const afkHeld = ready && !held && mergeHolds(store, project, topic, slug).length > 0;
       // U1: nor one whose unit waits on a person's approval of this head; the loop's PR question asks for it.
       const approvalHeld = ready && !held && !afkHeld && approval;
+      const mergeable = ready && !held && !afkHeld && !approvalHeld && !!lead;
+      const asks = u.status === "dispatched" ? approvalsWait(pr.doc) : null;
+      const ap = approvalsStep(store, project, topic, slug, String(pr.ref), asks, mergeable, t);
       // GitHub re-reading mergeability is not the PR going unready: keep the episode (and a
       // merge-failed state) across the flap, as the pr-news episode does.
       if (!ready || held || afkHeld || approvalHeld) { if (!rereading) end(mr); }
       else if (lead) {
         const ref = String(pr.ref), head = headOf(pr), key = head ? `${ref}|${head}` : ref;
-        const method = autoMerge(store, project);
+        const method = autoMerge(store, project), card = `merge-ready:${ref}${ap.part}`;
         if (method !== "off") {
+          const tries = store.get("episodes", { project, subject: ref, kind: "merge-tries" });
+          const base = `merge-ready:${key}#auto`, tried = String(tries?.episode_key ?? "").startsWith(base), spent = tried && Number(tries!.count ?? 0) >= MERGE_TRIES;
+          // An arm that failed on this head (merge-failed, or alerted after it) and nobody armed by hand since.
+          const armFailed = !autoOn(pr) && mr?.episode_key === key && (mr.state === "merge-failed" || (mr.state === "alerted" && spent));
+          if (ap.landed && mr?.episode_key === key) {
+            const armed = Number(mr.count ?? 0) > 0;
+            store.upsert("episodes", mk, { count: armed ? 1 : 0, state: armFailed ? "merge-failed" : armed ? "merge-armed" : "merge-unclaimed", next_at: t + (armed ? gap : 2 * gap), ended_at: null, observed_at: t });
+            mr = store.get("episodes", mk);
+          }
+          // Waiting on approvals, no gap runs and no card is raised, unless the arm failed: then nothing merges it once they are in.
+          const still = !!asks && !armFailed;
           const n = mr?.episode_key === key ? Number(mr.count ?? 0) : 0;
           // U249: the episode follows the actuator's claim, not this reconciler's own emit. The action is
           // emitted again every tick until the actuator has claimed it (a busy slot or subject turns it down
           // before the claim, and that wrote nothing). Safe: the actuator takes an episode once.
-          const base = `merge-ready:${key}#auto`, claim = store.get("episodes", { project, subject: ref, kind: "action:merge" });
+          const claim = store.get("episodes", { project, subject: ref, kind: "action:merge" });
           const ck = String(claim?.episode_key ?? ""), round = ck === base ? 1 : ck.startsWith(`${base}#r`) ? Number(ck.slice(base.length + 2)) || 0 : 0;
           const mine = round > 0 ? claim : null;
-          const tries = store.get("episodes", { project, subject: ref, kind: "merge-tries" });
-          const tried = String(tries?.episode_key ?? "").startsWith(base);
           const claimed = (!!mine && ["acted", "running", "done", "pending"].includes(String(mine.state))) || tried || mr?.state === "merge-failed";
           const send = (ep: string) => out.push({ project, squad: topic, member: lead, subject: ref, kind: "merge", episode: ep,
             payload: { n: pr.pr, repo: nwo, method, unit: slug, topic, base: dflt, ref, head, ep: key } });
@@ -767,8 +794,8 @@ export function run(ctx: TickCtx): Action[] {
           if (!claimed && !runWait) {
             send(afkDropped ? `${base}#r${round + 1}` : base);
             if (!mr || mr.episode_key !== key) store.upsert("episodes", mk, { squad: topic, episode_key: key, count: 0, state: "merge-unclaimed", next_at: t + 2 * gap, source: "loop", started_at: t, observed_at: t, ended_at: null });
-            else if (n === 0 && mr.state === "merge-unclaimed" && t >= Number(mr.next_at ?? 0)) {
-              out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: `merge-ready:${ref}`,
+            else if (!still && n === 0 && mr.state === "merge-unclaimed" && t >= Number(mr.next_at ?? 0)) {
+              out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: card,
                 payload: { title: "Merge-ready PR left open", card: "merge_card", fields: { ref, head },
                   text: `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two merge_ready_nudge_min gaps; the loop never started its merge (no free background slot or the action was not claimed) and keeps trying — merge it by hand if this stays.` } });
               store.upsert("episodes", mk, { state: "merge-unclaimed-alerted", next_at: null, observed_at: t });
@@ -778,7 +805,7 @@ export function run(ctx: TickCtx): Action[] {
           // action of the loop's is running or waiting: arm it again, whatever the count. A merge the actuator
           // settled and GitHub still doesn't show is a new round, once the PR was read after the settle.
           if (claimed && mine?.state === "done" && mr?.state !== "merge-failed" && noAuto(pr) && round < MERGE_TRIES
-              && !(tried && Number(tries!.count ?? 0) >= MERGE_TRIES) && Number(pr.observed_at ?? 0) > Number(mine.observed_at ?? 0)) send(`${base}#r${round + 1}`);
+              && !spent && Number(pr.observed_at ?? 0) > Number(mine.observed_at ?? 0)) send(`${base}#r${round + 1}`);
           // U286: a merge GitHub refused for its rate limit (before U286 that counted as a try and ended
           // merge-failed, or alerted) is armed again once the budget is back: a new round, with its own tries.
           else if (mine?.state === "done" && isRateLimit(String(mine.result ?? "")) && noAuto(pr) && hasBudget(budgetOf(store), t)) {
@@ -786,20 +813,26 @@ export function run(ctx: TickCtx): Action[] {
             if (mr?.episode_key !== key || mr.state !== "merge-armed")
               store.upsert("episodes", mk, { squad: topic, episode_key: key, count: 1, state: "merge-armed", result: null, next_at: t + gap, source: "loop", started_at: t, observed_at: t, ended_at: null });
           }
-          if (n === 1 && t >= Number(mr!.next_at ?? 0)) {
+          if (still) { /* its approvals are not in: the clock stands still */ }
+          else if (n === 1 && t >= Number(mr!.next_at ?? 0)) {
             // Keep the row's state: a failed arm (merge-failed, written by the fulfiller) stays failed.
             store.upsert("episodes", mk, { count: 2, state: mr!.state ?? "merge-armed", next_at: t + gap, observed_at: t });
           } else if (n === 2 && t >= Number(mr!.next_at ?? 0)) {
             const failed = mr!.state === "merge-failed";
             const armed = autoOn(pr);
-            out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: `merge-ready:${ref}`,
-              payload: { title: "Merge-ready PR left open", card: "merge_card", fields: { ref, head }, text: failed
-                ? `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two merge_ready_nudge_min gaps; auto-merge (${method}) could not be armed (see "Auto-merge not armed") — arm it or merge it by hand, then dispatch what the merge unblocked.`
+            out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: card,
+              payload: { title: "Merge-ready PR left open", card: "merge_card", fields: { ref, head, ...(failed ? { arm_failed: true, ...(asks ? { lacks_approvals: true } : {}) } : {}) }, text: failed
+                ? `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two merge_ready_nudge_min gaps; auto-merge (${method}) could not be armed (see "Auto-merge not armed") — arm it or merge it by hand, then dispatch what the merge unblocked.${approvalsLacking(asks)}`
                 : armed ? `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two merge_ready_nudge_min gaps with auto-merge (${method}) armed on GitHub; it has not merged.`
                 : `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two merge_ready_nudge_min gaps; GitHub shows no auto-merge (${method}) on it, so the loop's merge did not take hold; the loop tries again — merge it by hand if this stays.` } });
             store.upsert("episodes", mk, { count: 3, state: "alerted", next_at: null, ended_at: t, observed_at: t });
           }
         } else {
+          // auto_merge off: the Lead cannot merge it either before the approvals are in, so it hears nothing until then.
+          if (ap.landed && mr?.episode_key === ref) {
+            store.upsert("episodes", mk, { count: 0, state: "approved", next_at: null, ended_at: null, observed_at: t });
+            mr = store.get("episodes", mk);
+          }
           const n = mr?.episode_key === ref ? Number(mr.count ?? 0) : 0;
           // With auto_merge off only the Lead merges: after the alert it hears again every repoke gap, so a PR it
           // held for a check of its own is not left waiting.
@@ -807,17 +840,18 @@ export function run(ctx: TickCtx): Action[] {
           const again = n >= 3 && repoke > 0 && t >= Number(mr!.next_at ?? 0);
           const text = `dev-studio loop: PR #${pr.pr} for unit ${slug} is ${again ? "still " : ""}merge-ready into ${dflt} (${greenText(store, project, pr)}, no open review threads, mergeable). Merge it (KTD17): confirm its base is ${dflt}, merge it, then dispatch what the merge unblocked.`
             + (again ? " It waits on you. If you are holding it for a check of your own, look at that check now." : "");
-          if (again) {
-            const w = wake(ctx, lead, text, "merge-ready", `${ref}#${n + 1}`);
+          if (asks) { /* nothing to do for the Lead */ }
+          else if (again) {
+            const w = wake(ctx, lead, text, "merge-ready", `${ref}${ap.part}#${n + 1}`);
             out.push(...w.actions);
             if (w.status === "sent") store.upsert("episodes", mk, { count: n + 1, state: "lead-alerted", next_at: t + repoke, observed_at: t });
           } else if (n === 0 || (n === 1 && t >= Number(mr!.next_at ?? 0))) {
-            const w = wake(ctx, lead, text, "merge-ready", `${ref}#${n + 1}`);
+            const w = wake(ctx, lead, text, "merge-ready", `${ref}${ap.part}#${n + 1}`);
             out.push(...w.actions);
             if (w.status === "sent") store.upsert("episodes", mk, { squad: topic, episode_key: ref, count: n + 1, state: "poked", next_at: t + gap, source: "loop", started_at: n ? mr!.started_at : t, observed_at: t });
           } else if (n === 2 && t >= Number(mr!.next_at ?? 0)) {
-            out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: `merge-ready:${ref}`,
-              payload: { title: "Merge-ready PR left open", card: "merge_waits_lead", text: `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two pokes to the Lead. It waits on the Lead: auto_merge is off.`
+            out.push({ project, squad: topic, member: lead, subject: lead, kind: "alert", episode: card,
+              payload: { title: "Merge-ready PR left open", card: "merge_waits_lead", fields: { ref }, text: `PR #${pr.pr} (${topic}/${slug}) is merge-ready into ${dflt} and still open after two pokes to the Lead. It waits on the Lead: auto_merge is off.`
                 + (repoke ? ` The loop pokes the Lead again every ${repoke / 60} min while it stays open.` : "") } });
             store.upsert("episodes", mk, { count: 3, state: "lead-alerted", next_at: t + repoke, ended_at: t, observed_at: t });
           }

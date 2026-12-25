@@ -17,9 +17,11 @@ import { since } from "../../bin/loop/core/events.ts";
 import { alertGone } from "../../bin/loop/reconcilers/alerts.ts";
 import lifecycle from "../../bin/loop/reconcilers/lifecycle.ts";
 import merge, { forgetAutoMerge, setBranchRuns } from "../../bin/loop/fulfil/merge.ts";
+import pending from "../../bin/loop/fulfil/pending.ts";
 import type { BranchRun } from "../../bin/loop/observers/github.ts";
 import { sendMessage } from "../../bin/loop/messages/messages.ts";
 import { finishGate, finishKeyParts, workMark } from "../../bin/loop/squad/finish-gate.ts";
+import { reviewsDoc } from "./approvals-fixture.ts";
 
 const FIXTURE = join(import.meta.dir, "..", "fixtures", "loop", "state");
 const T = 1_800_000_000;
@@ -827,5 +829,150 @@ describe("a run started after the merge action", () => {
     const [a] = merges(await loop(s).tick(T));
     setBranchRuns(async () => [run("completed", "failure")]);
     expect(await exec(a, T + 1)).toEqual({ dropped: "stale: run hold: Verify (failure)" });
+  });
+});
+
+// A merge-ready PR that GitHub holds for approving reviews (squad/approvals-wait.ts): nobody of the squad can merge it,
+// so no gap runs, no card is raised and the Lead hears nothing until they are in.
+describe("a ready PR GitHub holds for approvals", () => {
+  const GAP = 15 * 60;
+  const ready = (s: Store, at: number, reviews: Row, armed = false) => pr(s, 7, { base: "main", mergeable: "MERGEABLE", verdict: "ready", since: T, observed_at: at,
+    doc: JSON.stringify({ headRefOid: "aaa", autoMergeRequest: armed ? { enabledAt: "x" } : null, ...reviews }) });
+  const cards = (a: Action[]) => a.filter((x) => x.kind === "alert").map((x) => x.payload as { title: string; text: string; fields: Row });
+  function rig(method: "squash" | "off", reviews: Row) {
+    const { s, root } = squad([{ slug: "u1", pr: "7" }]);
+    mkdirSync(join(root, "fx"), { recursive: true });
+    s.upsert("config", { project: "fx", file: "limits.conf", key: "auto_merge" }, { value: method, observed_at: T });
+    worker(s, LEAD, "idle");
+    ready(s, T, reviews);
+    return { s, root, l: loop(s) };
+  }
+  // The merge action's claim, as the actuator leaves it.
+  const claimed = (s: Store, state = "done") => s.upsert("episodes", { project: "fx", subject: `${NWO}#7`, kind: "action:merge" },
+    { squad: "lc", episode_key: `merge-ready:${NWO}#7|aaa#auto`, state, source: "loop", started_at: T, observed_at: T + 1 });
+  // One tick each gap from `from`, GitHub read again before each; every action of them.
+  async function gaps(r: ReturnType<typeof rig>, from: number, n: number, reviews: Row, armed: boolean): Promise<Action[]> {
+    const out: Action[] = [];
+    for (let i = 0; i < n; i++) { ready(r.s, from + i * GAP, reviews, armed); out.push(...await r.l.tick(from + i * GAP)); }
+    return out;
+  }
+
+  test("armed with 0 of 3: one merge action and no card after any number of gaps; the gaps start once they are in", async () => {
+    const r = rig("squash", reviewsDoc(0));
+    expect(merges(await r.l.tick(T))).toHaveLength(1);
+    claimed(r.s);
+    const wait = await gaps(r, T + 60, 12, reviewsDoc(0), true);
+    expect(merges(wait).length).toBe(0);
+    expect(cards(wait).map((c) => c.title)).toEqual([]);
+    const at = T + 60 + 12 * GAP;
+    const landed = await gaps(r, at, 2, reviewsDoc(3, 3, { decision: "APPROVED" }), true);
+    expect(cards(landed).map((c) => c.title)).toEqual([]);
+    const late = await gaps(r, at + 2 * GAP, 3, reviewsDoc(3, 3, { decision: "APPROVED" }), true);
+    expect(cards(late).map((c) => c.title)).toEqual(["Merge-ready PR left open"]);
+    expect(merges([...landed, ...late]).length).toBe(0);
+  });
+
+  test("a merge the loop could not start yet raises no card while approvals are missing", async () => {
+    const r = rig("squash", reviewsDoc(0));
+    // No free background slot: ready() turns the merge down before its claim, so tick() gives its cards only.
+    const l = new Loop(r.s, { observers: [], reconcilers: [lifecycle] }, { ready: (a) => a.kind !== "merge", act() {} }, { projects: () => ["fx"] });
+    l.boot(T);
+    r.l = { got: [], tick: async (at) => (await l.tick(at)).acted };
+    expect(cards(await gaps(r, T, 6, reviewsDoc(0), false)).map((c) => c.title)).toEqual([]);
+    const got = await gaps(r, T + 6 * GAP, 3, reviewsDoc(3, 3, { decision: "APPROVED" }), false);
+    expect(cards(got).map((c) => c.text.includes("never started its merge"))).toEqual([true]);
+  });
+
+  test("auto_merge off: no Lead poke until the approvals are in, then the usual two and the card", async () => {
+    const r = rig("off", reviewsDoc(0));
+    const wait = await gaps(r, T, 8, reviewsDoc(2), false);
+    expect(leadPokes(wait).length).toBe(0);
+    expect(cards(wait).length).toBe(0);
+    const at = T + 8 * GAP, first = await gaps(r, at, 1, reviewsDoc(3, 3, { decision: "APPROVED" }), false);
+    expect(leadPokes(first).map((a) => String((a.payload as Row).text).includes("Merge it (KTD17)"))).toEqual([true]);
+    const rest = await gaps(r, at + GAP, 2, reviewsDoc(3, 3, { decision: "APPROVED" }), false);
+    expect(leadPokes(rest)).toHaveLength(1);
+    expect(cards(rest).map((c) => c.title)).toEqual(["Merge-ready PR left open"]);
+  });
+
+  test("auto_merge off, the Lead told before the approvals went missing: it hears nothing more until they are back", async () => {
+    const r = rig("off", {});
+    const first = leadPokes(await r.l.tick(T));
+    expect(first).toHaveLength(1);
+    expect(leadPokes(await gaps(r, T + GAP, 5, reviewsDoc(1), false)).length).toBe(0);
+    const again = leadPokes(await gaps(r, T + 6 * GAP, 1, reviewsDoc(3, 3, { decision: "APPROVED" }), false));
+    expect(again).toHaveLength(1);
+    expect(again[0].episode).not.toBe(first[0].episode);   // the actuator takes an episode once
+  });
+
+  test("an arm that failed keeps both cards, and both name the missing approvals", async () => {
+    const r = rig("squash", reviewsDoc(0, 3, { asked: ["ada"] }));
+    const f = join(r.root, "gh-refuse.sh");
+    writeFileSync(f, `#!/usr/bin/env bash\n[ "$1" = api ] && { echo true; exit 0; }\necho "GraphQL: no permission" >&2; exit 1\n`);
+    chmodSync(f, 0o755);
+    process.env.DS_GH = f;
+    const [a] = merges(await r.l.tick(T));
+    claimed(r.s, "running");
+    await r.l.tick(T + 1);
+    const act = { seat: () => ({}), driver: () => ({ poke: async () => "started" }) };
+    for (const at of [T + 2, T + 182, T + 362]) await (merge.exec as unknown as (a: Action, x: unknown) => Promise<Row>)(a, { store: r.s, now: at, act });
+    claimed(r.s);
+    const lacks = "GitHub also waits for approvals (0 of 3), asked: ada.";
+    const filed = (JSON.parse(readFileSync(join(r.root, "fx", "alerts.json"), "utf8")).alerts as Row[]).filter((x) => x.title === "Auto-merge not armed");
+    expect(filed.map((x) => String(x.question).endsWith(lacks))).toEqual([true]);
+    const open = cards(await gaps(r, T + GAP, 4, reviewsDoc(0, 3, { asked: ["ada"] }), false));
+    expect(open.map((c) => [c.title, c.text.endsWith(lacks)])).toEqual([["Merge-ready PR left open", true]]);
+    const left = { ...open[0].fields, kind: "merge_card", title: "lc · lead: Merge-ready PR left open", question: open[0].text, since: new Date(T * 1000).toISOString() };
+    for (const card of [filed[0], left]) expect(alertGone(r.s, "fx", card, T + 5 * GAP)).toBe(false);
+    // armed by hand since: nobody has to act on either
+    ready(r.s, T + 5 * GAP, reviewsDoc(0), true);
+    for (const card of [filed[0], left]) expect(alertGone(r.s, "fx", card, T + 5 * GAP)).toBe("the PR waits for approvals");
+    // the approvals are in and the arm still failed: the card that names them goes, the next one comes two gaps later
+    ready(r.s, T + 6 * GAP, reviewsDoc(3, 3, { decision: "APPROVED" }));
+    expect(alertGone(r.s, "fx", filed[0], T + 6 * GAP)).toBe(false);
+    expect(alertGone(r.s, "fx", left, T + 6 * GAP)).toBe("the approvals are in");
+    const next = cards(await gaps(r, T + 6 * GAP, 4, reviewsDoc(3, 3, { decision: "APPROVED" }), false));
+    expect(next.map((c) => [c.title, c.text.includes("could not be armed"), c.text.includes("GitHub also waits")])).toEqual([["Merge-ready PR left open", true, false]]);
+  });
+
+  test("a repo without GitHub auto-merge: the direct merge waits with no try and no card, then merges once", async () => {
+    const { s, root } = rig("squash", reviewsDoc(0));
+    const f = join(root, "gh-direct.sh"), log = join(root, "gh.log");
+    writeFileSync(f, `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >> "${log}"\n[ "$1" = api ] && echo false\nexit 0\n`);
+    chmodSync(f, 0o755);
+    process.env.DS_GH = f;
+    // The real actuator and fulfiller: it takes the merge up again by itself.
+    const act = new LoopActuator({ orca: new FakeBackend(), fulfillers: [merge], bgSlots: 6 });
+    const l = new Loop(s, { observers: [], reconcilers: [lifecycle, pending] }, act, { projects: () => ["fx"] });
+    l.boot(T);
+    const alerts: Row[] = [];
+    for (let i = 0; i < 8; i++) {
+      ready(s, T + i * GAP, reviewsDoc(0));
+      alerts.push(...(await l.tick(T + i * GAP)).actions.filter((a) => a.kind === "alert") as unknown as Row[]);
+      await act.drain();
+    }
+    expect(ghMerges(root)).toBe("");
+    expect(s.get("episodes", { project: "fx", subject: `${NWO}#7`, kind: "action:merge" })).toMatchObject({ state: "pending" });
+    expect(s.db.query("SELECT 1 FROM episodes WHERE kind = 'merge-tries'").all().length).toBe(0);
+    expect(alerts.length).toBe(0);
+    ready(s, T + 8 * GAP, reviewsDoc(3, 3, { decision: "APPROVED" }));
+    await l.tick(T + 8 * GAP);
+    await act.drain();
+    expect(ghMerges(root)).toBe("pr merge 7 --repo o/r --squash --match-head-commit aaa");
+    const f2 = join(root, "fx", "alerts.json");
+    expect(existsSync(f2) ? (JSON.parse(readFileSync(f2, "utf8")).alerts as Row[]).filter((x) => /merge/i.test(String(x.title))).length : 0).toBe(0);
+  });
+
+  test("no approval rule, or a row without approval data: the card comes after two gaps as before", async () => {
+    for (const reviews of [{}, { reviewDecision: "REVIEW_REQUIRED" }, reviewsDoc(0, 3, { decision: "" })]) {
+      const r = rig("squash", reviews);
+      expect(merges(await r.l.tick(T))).toHaveLength(1);
+      claimed(r.s);
+      const got = await gaps(r, T + 60, 4, reviews, true);
+      expect(cards(got).map((c) => c.title)).toEqual(["Merge-ready PR left open"]);
+      expect(got.find((a) => a.kind === "alert")!.episode).toBe(`merge-ready:${NWO}#7`);
+      const off = rig("off", reviews);
+      expect(leadPokes(await off.l.tick(T)).map((a) => a.episode)).toEqual([`merge-ready:${NWO}#7#1#1`]);
+    }
   });
 });

@@ -241,6 +241,22 @@ describe("flow.ts", () => {
     expect(one(ready(1800), [ev("u", "unit_pr", 5000), ev("u", "auto_merge_armed", 4000)], 10)).toMatchObject({ since: N - 4000, note: null, stuck: false });
   });
 
+  test("a ready PR that waits for approvals: its note wins, armed or not, and it is never stuck or slow", () => {
+    const held = (o: Partial<FlowUnit> = {}) => unit("u", { pr: { ...pr("1"), updated_at: N - 90 * D }, verdict: "ready", approvals: { need: 3, have: 0, asked: [] }, ...o });
+    const long = [ev("u", "unit_pr", 90 * D)], note = "waits for approvals (0 of 3) · no reviewer asked";
+    expect(one(held(), long)).toMatchObject({ stage: "merging", note, stuck: false, slow: false });
+    expect(one(held({ lead_merge: true }), long)).toMatchObject({ note, stuck: false, slow: false });
+    expect(one(held({ no_builder: true }), long)).toMatchObject({ note, stuck: false, slow: false });
+    // armed, with a typical time it is far past
+    const armed = flow([held()], [...finished(5, 600), ...long, ev("u", "auto_merge_armed", 80 * D)]).cards.find((c) => c.slug === "u")!;
+    expect(armed).toMatchObject({ stage: "merging", note, stuck: false, slow: false });
+    // enough are in and GitHub still wants one: no count
+    expect(one(held({ approvals: { need: 3, have: 3, asked: ["ada"] } }), long)).toMatchObject({ note: "waits for a required review · asked: ada", stuck: false });
+    // the operator's pause comes first; a PR that is not ready, or merged, waits for no approvals
+    expect(one(held({ paused: true, paused_why: "paused by you" }), long).note).toBe("paused by you");
+    expect(one(held({ verdict: "blocked" }), long).stage).toBe("pr_open");
+  });
+
   test("typical time: 5 finished units give medians, 4 give none and nothing goes red by time", () => {
     expect(flow([], finished(5, 600)).typical_s).toEqual({ [P]: { building: 600, pr_open: 100, merging: 50 } });
     const four = flow([unit("u")], [...finished(4, 60), ev("u", "unit_dispatched", 99999)]);
@@ -463,4 +479,11 @@ test("standing line: a ready PR waiting for finish-unit, and the operator's paus
   expect(line([unit("u1", { pr: pr("12"), verdict: "ready" })])).toBe("Waits for its Builder to finish PR #12. Goes on by itself.");
   expect(line([unit("u1", { paused: true, paused_why: "paused by you", lead_hold: { why: "main is broken", pr: "o/r#9" } })]))
     .toBe("Paused by you. Goes on when you resume it.");
+});
+
+test("standing line: a ready PR waiting for approvals says how many are in and who was asked", () => {
+  const held = (have: number, asked: string[] = [], o: Partial<FlowUnit> = {}) => unit("u1", { pr: pr("12"), verdict: "ready", approvals: { need: 3, have, asked }, ...o });
+  expect(line([held(0)])).toBe("Waits for approvals (0 of 3) on PR #12. No reviewer asked. Goes on by itself once approved.");
+  expect(line([held(1, ["ada", "bo"], { lead_merge: true })])).toBe("Waits for approvals (1 of 3) on PR #12. Asked: ada, bo. Goes on by itself once approved.");
+  expect(line([held(3)])).toBe("Waits for a required review on PR #12. No reviewer asked. Goes on by itself once approved.");
 });
