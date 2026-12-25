@@ -35,7 +35,7 @@ import { squadName } from "./display-name.ts";
 import { fileProjectProposal, proposalTarget } from "./project-proposals.ts";
 import { PlanLineError, UNIT_LINE, leadingTicket, linksProblem, parsePlanLine, slugHasTicket, unitParts, type PlanUnit, type UnitText } from "./plan-lines.ts";
 import { limit } from "../settings/limits.ts";
-import { holdOf, localTime, prRef, untilOf } from "./running-hold.ts";
+import { holdOf, localTime, prRef, untilOf, holdKind, unpark } from "./running-hold.ts";
 import { EXT_REF_FORMS, extStatusDone, NO_REPO, parseExtRef, prRefState, prState, ticketStatus } from "./ext-ref.ts";
 import { mainRead, mainRepo, mainState, redWorkflows, stampMainWaits } from "./main-wait.ts";
 import { defaultTicketService, ticketService } from "../../tracker/source.ts";
@@ -391,14 +391,6 @@ function tryItRefusal(b: Backend, file: string, doc: Doc, units: J[]): string | 
     last = Math.max(last, Number(at ?? 0));
   }
   return mt < last ? `the Try it page is out of date — ${page} is older than the last unit that landed; ${fix}` : null;
-}
-
-// What a held unit's hold is: a plan's HELD line, a parked follow-up, or a freeze with a reason. A hold_by marker
-// wins over a reason; without either, a plan unit's bare hold is the plan's.
-function holdKind(u: J): "plan" | "parked" | "reason" {
-  if (u?.hold_by === "plan" || u?.hold_by === "parked") return u.hold_by;
-  if (alt(u?.hold_reason, "") !== "") return "reason";
-  return alt(u?.plan_unit, "") !== "" ? "plan" : "parked";
 }
 
 // satisfied(s, self): dep slug s counts for dependent self. A dep on a CANCELLED unit counts when its
@@ -1025,7 +1017,7 @@ function main(argv: string[]): void {
         // first; one with only the planned flag falls through to the rules below.
         const held = holdOf(u);
         if (u.status === "dispatched" && (mode === "on" || held)) {
-          if (mode === "off") { units(d, (x) => { const n = { ...x }; delete n.running_hold; return n; }); return; }
+          if (mode === "off") { units(d, (x) => { const n = { ...unpark(x) }; delete n.running_hold; return n; }); return; }
           // On a unit already held, only the reason changes: its --pr and --until stay, and other ones need `off` first.
           if (held) {
             if ((pr !== null && pr !== held.pr) || (until !== null && until !== held.until)) die(1, `squad-state: unit '${a[0]}' is already held (${interp(held.why)}) — set-unit-hold ${a[0]} off first`);
@@ -1035,6 +1027,8 @@ function main(argv: string[]): void {
           if (until !== null) say(`hold on ${a[0]} ends at ${localTime(until)}`);
           return;
         }
+        // A unit started while parked may still carry that hold; on a started unit it means nothing.
+        if (mode === "off" && u.status === "dispatched" && unpark(u) !== u) { units(d, unpark); return; }
         if (until !== null) die(1, `squad-state: set-unit-hold --until is for a dispatched unit (slug '${a[0]}' is ${alt(u.status, "planned")})`);
         if (pr !== null) die(1, `squad-state: set-unit-hold --pr is for a dispatched unit (slug '${a[0]}' is ${alt(u.status, "planned")})`);
         if (mode === "on" && u.status !== "planned") die(1, `squad-state: set-unit-hold on requires a planned or dispatched unit (slug '${a[0]}')`);
@@ -1152,7 +1146,7 @@ function main(argv: string[]): void {
           }
         }
         units(d, (u) => {
-          const n = { ...u, status: st };
+          const n: J = { ...(st === "dispatched" ? unpark(u) : u), status: st };
           if (st === "planned" && u.status === "cancelled" && b instanceof StoreBackend) {
             const m = b.store.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? ORDER BY id DESC").get(b.project, b.topic, u.builder_wt ?? "") as Row | null;
             if (m) clearCancellationWish(b.store, m, a[0]);
