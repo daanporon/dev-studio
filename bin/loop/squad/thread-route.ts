@@ -12,7 +12,7 @@ import type { Ctx, Row } from "../core/store.ts";
 import { wake } from "../pause/wake.ts";
 import { sendMessage } from "../messages/messages.ts";
 import { limitInt } from "../settings/limits.ts";
-import { liveThinker, type GateThread, type ThreadGates } from "./pr-ready.ts";
+import { HOLD_MAX_S, liveThinker, type GateThread, type ThreadGates } from "./pr-ready.ts";
 
 export type ThreadStep = { topic: string; slug: string; u: Row; pr: Row; bwt: string; lead: string | null | undefined; threads: ThreadGates; route: boolean; ev: (u: Row, payload: Row) => Ctx };
 
@@ -20,17 +20,24 @@ const RULE_OF_THUMB = "Rule of thumb: agree when the dispute is sound or the fix
   + "operator, with --recommend, when it is a product call the approved plan does not settle (cite the plan line when it does). Read each finding yourself on GitHub (gh-axi). "
   + "Agreed threads the loop answers and resolves on GitHub; a reject goes back to the Builder; an operator ruling goes on the operator's PR question. No reply to this message is needed: the rulings are the answer.";
 
+const HOLD_RULE = "A HOLD only says: do not merge until a review passed. Rule agree on it only after that review passed on the PR's current head, and name the review and the head in the why. "
+  + `It takes no reject. Until then leave it unruled: whoever opened it replies when the review passed and the loop messages you again. Still unruled after ${HOLD_MAX_S / 3600} hours, it goes on the operator's PR question.`;
+
 // The Thinker's message for a batch: each thread, the previous ruling of a thread routed again, the commands.
 export function batchBody(pr: Row, topic: string, slug: string, batch: { th: GateThread; round: number }[], ruleMin: number): string {
-  const lines = [`PR #${pr.pr} (${topic}/${slug})${pr.url ? ` ${pr.url}` : ""}: the Builder answered ${batch.length} review thread${batch.length === 1 ? "" : "s"} from review bots. Rule on each one:`];
+  const lines = [`PR #${pr.pr} (${topic}/${slug})${pr.url ? ` ${pr.url}` : ""}: ${batch.length} answered review thread${batch.length === 1 ? "" : "s"} from review bots or our own agents. Rule on each one:`];
   batch.forEach(({ th, round }, i) => {
     const prev = [...th.rounds].reverse().find((r) => r.ruling);
-    lines.push("", `${i + 1}. ${th.id} — ${th.who} on ${th.at}${th.url ? ` ${th.url}` : ""}`,
-      `   Builder ${th.tag === "disputed" ? "disputes" : "says fixed"}${th.excerpt ? `: "${th.excerpt}"` : ""}`,
+    const said = th.hold ? "Latest reply" : `Builder ${th.tag === "disputed" ? "disputes" : "says fixed"}`;
+    lines.push("", `${i + 1}. ${th.hold ? "HOLD " : ""}${th.id} — ${th.who} on ${th.at}${th.url ? ` ${th.url}` : ""}`,
+      `   ${said}${th.excerpt ? `: "${th.excerpt}"` : ""}`,
       ...(prev ? [`   Round ${round}; your previous ruling (round ${prev.round}): ${prev.ruling} — ${String(prev.why ?? "").replace(/\s+/g, " ").trim()}`] : []),
-      `   ~/.dev-studio/bin/ds thread rule ${pr.pr} ${th.id} agree|reject|operator "<why>" [--recommend agree|reject]`);
+      `   ~/.dev-studio/bin/ds thread rule ${pr.pr} ${th.id} ${th.hold ? "agree|operator" : "agree|reject|operator"} "<why>" [--recommend agree|reject]`);
   });
-  lines.push("", RULE_OF_THUMB, `Rule within ${ruleMin} minutes (thinker_rule_min): after that, every thread you have not ruled on goes on the operator's PR question.`);
+  lines.push("", RULE_OF_THUMB);
+  const holds = batch.some((b) => b.th.hold);
+  if (holds) lines.push(HOLD_RULE);
+  if (batch.some((b) => !b.th.hold)) lines.push(`Rule within ${ruleMin} minutes (thinker_rule_min): after that, every thread you have not ruled on${holds ? ", holds aside," : ""} goes on the operator's PR question.`);
   return lines.join("\n");
 }
 

@@ -178,7 +178,7 @@ option reads "Done — I resolved the threads / cleared the gates". No Lead ruli
 unanswered thread withdraws the question until the Builder answers it.
 
 **The squad Thinker rules first on bot threads** (review-thread-gate-routing U3; `thinker_threads`, default
-on). An answered thread that a review bot opened and no person wrote in goes to the squad's Thinker before the
+on). An answered thread that a review bot or our own agent opened and no person wrote in goes to the squad's Thinker before the
 operator hears of it: once the PR has no blocker and its Builder has finished, the loop sends the Thinker one
 message (kind `threads`) listing every such thread, and the Thinker rules on each with `ds thread rule <pr>
 <thread-id> agree|reject|operator "<why>" [--recommend agree|reject]`. **Agree** settles it (the loop answers and
@@ -188,7 +188,11 @@ Thinker asks you", with the Thinker's recommendation and why. The operator's que
 with the Thinker or back with the Builder (not while the loop resolves an agreed one), and lists only the operator's threads: a person's
 thread, an operator ruling, a second reject (both sides shown), a thread the Thinker did not rule on, or the
 Builder did not answer, within `thinker_rule_min` (default 60), and every thread when routing is off or the squad
-has no Thinker. A new comment on a thread (a new reply, a bot's rebuttal) voids its round and routes it again. A Builder or Lead never asks the operator
+has no Thinker. A thread is our agent's when its first comment ends, on its own last line, in `<!-- ds:opened finding -->`
+or `<!-- ds:opened hold -->` and comes from the login `gh` runs as; a later comment on it without a `ds:reply` tag
+makes it a person's. A **hold** ("do not merge until a review passed") raises no question and delays none about the
+PR's other gates, but keeps blocking the merge; the Thinker takes no `reject` on it, and only when it is still unruled
+24 hours after its latest routing (not `thinker_rule_min`) does it go on the operator's question. A new comment on a thread (a new reply, a bot's rebuttal) voids its round and routes it again. A Builder or Lead never asks the operator
 about a PR: `ask-operator.sh --pr <n>`, and a question whose title names one of the squad's unit PRs, is
 refused for them with "the loop asks PR questions" and a line naming who posts it: (a) the loop, its
 question is already on the board as `<id>`; (b) the loop, once the Builder has finished, because only human

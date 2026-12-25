@@ -113,6 +113,8 @@ const reasonsOf = (r: Row): string[] => (r.reasons ? String(JSON.parse(String(r.
 // thread while its `answer_url` and `last_url` still match the stored thread's answer and `last`.
 //   pending   eligible for the Thinker (KTD7), no live round for its current binding: routed this tick
 //   routed    a `routed` round within thinker_rule_min of routed_at
+//   held      a `routed` round on a hold thread of ours (`ours: hold`) within HOLD_MAX_S of routed_at: it waits for a
+//             review, so it holds the merge and neither the operator nor the question about the other gates
 //   settling  an agree ruling the loop has not resolved yet (`ruled` or `resolving`)
 //   returned  a reject on its way back to the Builder (`ruled`) or sent (`returned`), within thinker_rule_min
 //   operator  the operator's: an operator ruling, a human thread, a timeout, a second reject, a failed round,
@@ -120,10 +122,11 @@ const reasonsOf = (r: Row): string[] => (r.reasons ? String(JSON.parse(String(r.
 //   settled   resolved by the loop and not changed since
 // `stale` are rounds whose binding no longer matches (the lifecycle voids them; their thread is pending).
 // `unread` counts answered threads the reasons name but the doc does not carry: they are operator gates.
+export const HOLD_MAX_S = 24 * 3600;
 export type ThreadCtx = { now: number; thinker: boolean; on: boolean; ruleMin: number };
-export type GateWhy = "human" | "off" | "no-thinker" | "no-id" | "operator" | "timeout" | "returned-timeout" | "second-reject" | "failed";
-export type GateThread = AnsweredThread & { id: string; last: string | null; answerUrl: string | null; round: Row | null; rounds: Row[]; why?: GateWhy };
-export type ThreadGates = { pending: GateThread[]; routed: GateThread[]; settling: GateThread[]; returned: GateThread[]; operator: GateThread[]; settled: GateThread[]; stale: Row[]; unread: number };
+export type GateWhy = "human" | "off" | "no-thinker" | "no-id" | "operator" | "timeout" | "returned-timeout" | "held-timeout" | "second-reject" | "failed";
+export type GateThread = AnsweredThread & { id: string; hold: boolean; last: string | null; answerUrl: string | null; round: Row | null; rounds: Row[]; why?: GateWhy };
+export type ThreadGates = { pending: GateThread[]; routed: GateThread[]; held: GateThread[]; settling: GateThread[]; returned: GateThread[]; operator: GateThread[]; settled: GateThread[]; stale: Row[]; unread: number };
 // The groups the question waits for. Settling is not one (U3 Done): an agreed thread is no gate, and the loop's
 // resolve (U4) needs no operator, so the question names the operator's threads without waiting for it.
 export const THREAD_WAITS = ["pending", "routed", "returned"] as const;
@@ -136,7 +139,7 @@ const threadNodes = (r: Row): Row[] => {
 };
 
 export function threadGates(r: Row, rounds: Row[], c: ThreadCtx): ThreadGates {
-  const g: ThreadGates = { pending: [], routed: [], settling: [], returned: [], operator: [], settled: [], stale: [], unread: 0 };
+  const g: ThreadGates = { pending: [], routed: [], held: [], settling: [], returned: [], operator: [], settled: [], stale: [], unread: 0 };
   const limitS = c.ruleMin * 60;
   let seen = 0;
   for (const n of threadNodes(r)) {
@@ -147,7 +150,7 @@ export function threadGates(r: Row, rounds: Row[], c: ThreadCtx): ThreadGates {
     const mine = rounds.filter((x) => String(x.thread) === id).sort((x, y) => Number(x.round) - Number(y.round));
     const round = mine[mine.length - 1] ?? null;
     const th: GateThread = { tag: a.tag, who: o.who, at: o.at, url: a.url ? String(a.url) : o.url, excerpt: String(a.excerpt ?? "").replace(/\s+/g, " ").trim(),
-      id, last: n.last == null ? null : String(n.last), answerUrl: a.url == null ? null : String(a.url), round, rounds: mine };
+      id, hold: n.ours === "hold", last: n.last == null ? null : String(n.last), answerUrl: a.url == null ? null : String(a.url), round, rounds: mine };
     const op = (why: GateWhy) => { th.why = why; g.operator.push(th); };
     const human = n.human !== false || mine.some((x) => x.state === "void" && x.error === "human");
     if (!c.on) { op("off"); continue; }
@@ -163,7 +166,10 @@ export function threadGates(r: Row, rounds: Row[], c: ThreadCtx): ThreadGates {
     else if (round && bound && st === "resolved") g.settled.push(th);
     else if (round && st === "failed") op("failed");
     else if (!c.thinker) op("no-thinker");
-    else if (round && bound && st === "routed") { if (since(round.routed_at) >= limitS) op("timeout"); else g.routed.push(th); }
+    else if (round && bound && st === "routed") {
+      if (since(round.routed_at) >= (th.hold ? HOLD_MAX_S : limitS)) op(th.hold ? "held-timeout" : "timeout");
+      else (th.hold ? g.held : g.routed).push(th);
+    }
     else if (round && bound && ((st === "ruled" && round.ruling === "reject") || st === "returned")) {
       if (since(round.done_at ?? round.ruled_at) >= limitS) op("returned-timeout"); else g.returned.push(th);
     } else {
@@ -196,7 +202,7 @@ export function threadCard(store: Store, project: string, squad: string, r: Row,
   const rounds = roundsFor(store, project, r);
   if (!rounds.length) return null;
   const g = gatesOver(store, project, squad, r, rounds, now);
-  const open = new Set([...g.pending, ...g.routed, ...g.returned, ...g.operator].map((t) => t.id));
+  const open = new Set([...g.pending, ...g.routed, ...g.held, ...g.returned, ...g.operator].map((t) => t.id));
   const newest = new Map(rounds.map((x) => [String(x.thread), x]));
   const line = (url: unknown, why: unknown): CardThread => ({ url: url ? String(url) : null, why: String(why ?? "").replace(/\s+/g, " ").trim() });
   const settled = [...newest.values()].filter((x) => x.state === "resolved" && !open.has(String(x.thread))).sort((x, y) => Number(x.id) - Number(y.id))
@@ -292,6 +298,7 @@ export function answeredThreads(r: Row): AnsweredThread[] {
 function gateNote(x: GateThread): string {
   const why = String(x.round?.why ?? "").replace(/\s+/g, " ").trim();
   if (x.why === "timeout") return "the Thinker did not rule in time";
+  if (x.why === "held-timeout") return `a hold until a review passed, and the Thinker has not released it in ${HOLD_MAX_S / 3600} hours`;
   if (x.why === "returned-timeout") return "the Builder did not answer the Thinker's reject";
   if (x.why === "second-reject") return `the Thinker rejected the Builder's answer twice${why ? `: ${why}` : ""}`;
   if (x.why === "failed") return `the loop could not resolve it${x.round?.error ? ` (${String(x.round.error)})` : ""}`;

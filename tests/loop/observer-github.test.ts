@@ -885,10 +885,10 @@ test("runs as a discovered plugin in the loop's tick", async () => {
 
 // U275: every thread selection (open page, full PR, later thread pages) names the thread's place and
 // its first comment's author and url, and never a comment body.
-test("the thread selections ask for id, path, line, first comment author and url, no body; the open page skips the comment (U286)", async () => {
+test("the thread selections ask for id, path, line, first comment author, url and body; the open page skips the comment (U286)", async () => {
   const { buildQuery } = await import("../../bin/loop/observers/github.ts");
   const q = buildQuery([{ nwo: "o/r", page: null, tracked: [7], threads: new Map([[7, "cur"]]) }]);
-  expect(q.split("id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } } } "
+  expect(q.split("id isResolved isOutdated path line comments(first: 1) { nodes { url author { login __typename } body } } "
     + "lastComments: comments(last: 3) { nodes { author { login __typename } url createdAt body } }")).toHaveLength(3);
   expect(q).toContain(" viewer { login }"); // whose ds: tags are the loop's and the Builders'
   expect(q).toContain("reviewThreads(first: 50) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line } }");
@@ -1384,5 +1384,39 @@ describe("a run replaced by a newer run of its workflow", () => {
       await prHealthLine("acme/app", "7");
     } finally { for (const [k, v] of Object.entries(keep)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
     expect(readFileSync(join(dir, "args"), "utf8")).toMatch(want);
+  });
+});
+
+// feedback notes 166/167: the mark of a thread our own agent opened.
+describe("a thread our own agent opened", () => {
+  const me = { login: "op", __typename: "User" }, them = { login: "kim", __typename: "User" };
+  const opened = "A finding\n\n<!-- ds:opened finding -->", reply = "Fixed\n<!-- ds:reply fixed -->";
+  const kept = (first: { author: object; body: string }, viewer: string | null = "op", ...after: { author: object; body: string }[]) => {
+    const all = [first, ...after].map((c, i) => ({ ...c, url: `u/${i}` }));
+    return (storedDoc({ reviewThreads: { nodes: [{ id: "T", comments: { nodes: [all[0]] }, lastComments: { nodes: all.slice(-3) } }] } }, viewer) as any).reviewThreads.nodes[0];
+  };
+  const answered = { author: me, body: reply };
+
+  test("is ours only with the tag as the first comment's last line, from the viewer's login", () => {
+    expect(kept({ author: me, body: opened }, "op", answered)).toMatchObject({ ours: "finding", human: false });
+    expect(kept({ author: me, body: "Wait\n<!-- ds:opened hold -->\n" }, "op", answered)).toMatchObject({ ours: "hold", human: false });
+    for (const [first, viewer] of [[{ author: them, body: opened }, "op"], [{ author: me, body: `${opened}\nquoted above` }, "op"],
+      [{ author: me, body: "text <!-- ds:opened finding -->" }, "op"], [{ author: me, body: opened }, null], [{ author: me, body: reply }, "op"]] as const) {
+      const t = kept(first, viewer, answered);
+      expect(t.human).toBe(true);
+      expect(t.ours).toBeUndefined();
+    }
+  });
+
+  test("an untagged comment after the tagged one is a person's", () => {
+    expect(kept({ author: me, body: opened }, "op", answered, { author: me, body: "hold on" }).human).toBe(true);
+    expect(kept({ author: me, body: opened }, "op", { author: them, body: "no" }, answered).human).toBe(true);
+  });
+
+  test("its opening comment answers nothing, and no body of it is stored", () => {
+    const quoting = kept({ author: me, body: `Reply with <!-- ds:reply fixed -->\n<!-- ds:opened finding -->` });
+    expect(quoting.answer).toBeUndefined();
+    expect(JSON.stringify(quoting)).not.toContain("Reply with");
+    expect(JSON.stringify(kept({ author: them, body: "SECRET words" }, "op", answered))).not.toContain("SECRET");
   });
 });

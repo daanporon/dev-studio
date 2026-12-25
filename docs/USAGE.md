@@ -1449,7 +1449,12 @@ reason and answers again (a second reject comes to you); or it passes the thread
 while threads are with the Thinker or back with the Builder, then lists only yours: under **The Thinker asks
 you** the product calls, with its recommendation and why, and the threads that wait on you anyway (a person's
 thread, which the loop never rules or resolves, a second reject with both sides, a thread nobody ruled or
-answered within `thinker_rule_min`). A PR with nothing left for you raises no thread question. On the board,
+answered within `thinker_rule_min`). A PR with nothing left for you raises no thread question.
+
+A review thread one of your own agents opens from your `gh` login goes the same way when its first comment ends in
+`<!-- ds:opened finding -->`. One ending in `<!-- ds:opened hold -->` means "do not merge until a review passed": it
+blocks the merge without asking you anything, the Thinker releases it once the review passed on the PR's head, and you
+are asked about it only when it is still unreleased after 24 hours. On the board,
 the unit's window shows **Settled by the Thinker (n)** under the PR line, folded, one line per thread with its
 link and why, and **Rejected by the Thinker (n)** for the threads sent back to the Builder.
 

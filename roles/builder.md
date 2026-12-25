@@ -168,6 +168,15 @@ you have any. A PR that fixes a ds-feedback issue named in your unit says `Fixes
   you argue it is wrong or out of scope. You post from the operator's GitHub login, and the tag
   is how the loop tells your reply from theirs. A reply a skill posts for you
   (`ce-resolve-pr-feedback`) needs the tag too.
+- **A thread you open yourself** (a finding, or a note that the PR must not merge yet) ends its
+  first comment with a tag on its own last line: `<!-- ds:opened finding -->`, or
+  `<!-- ds:opened hold -->` for a note that only says "do not merge until a review passed". End
+  every later comment on such a thread with a `ds:reply` tag, also what a skill posts for you: one
+  untagged comment makes the thread the operator's for good.
+- **A hold you opened:** right away reply on it ending in `<!-- ds:reply disputed -->` (an
+  unanswered thread counts as the Builder's work and never reaches the Thinker). Once the review
+  passed, reply naming the review and the head, ending in `<!-- ds:reply fixed -->`. Never resolve
+  a hold yourself, also not after you pushed a review fix.
 - A thread you answered with a tagged reply is no longer yours: the Thinker or the operator
   rules on it. A **reject** comes back as a poke with the reason: fix it, or argue it better,
   and answer on the thread with a new tagged reply.
