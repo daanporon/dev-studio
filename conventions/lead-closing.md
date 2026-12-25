@@ -25,7 +25,8 @@ done: the board shows `parked · N held` and the loop sends you one message, `on
 (<slugs>)`, once per set of held units.
 
 The message goes only once every live member of the squad has been idle for `rest_min` minutes (default
-30; 0 = no extra wait) and no member is still waiting to start.
+30; 0 = no extra wait) and no member is still waiting to start. A member whose agent is gone counts as idle
+from the time the loop first saw its worktree without one.
 
 A held unit that is **a stop written in the approved plan** (the plan says to stop there, say for a review
 or a decision) is **the Thinker's question**, not yours: tell your Thinker the stop is reached
