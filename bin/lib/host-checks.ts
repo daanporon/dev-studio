@@ -15,7 +15,7 @@ import { folderCheck } from "./account-folder.ts";
 import { onMac } from "./account-kinds/claude.ts";
 import { HERDR_VERSION, herdrBin } from "../backend/herdr-bin.ts";
 import { herdrPlace, herdrStray } from "../backend/herdr.ts";
-import { SERVER_BACKENDS, serverSeen, serverStop } from "../backend/project-servers.ts";
+import { SERVER_BACKENDS, serverSeen } from "../backend/project-servers.ts";
 import { desktopSession, LIST_KEYCHAINS, outsideFix, outsideText, seenIn } from "./mac-session.ts";
 import { backendChecks, row, toolsCheck, type Check, type Status } from "./tool-checks.ts";
 import { needsOrca } from "../backend/registry.ts";
@@ -188,7 +188,7 @@ export async function herdrServerChecks(d: Deps, root: string, labels: string[])
 
 /** On a Mac: the loop (this process) and each running terminal server see the login keychain. `all` is true when every
  *  one of them says yes; one that does not know (a server started before the record existed) is no fail and no yes. */
-export async function keychainChecks(d: Deps, root: string, labels: string[], side = false): Promise<{ all: boolean; rows: Check[] }> {
+export async function keychainChecks(d: Deps, root: string, labels: string[]): Promise<{ all: boolean; rows: Check[] }> {
   if (!onMac(d.env)) return { all: false, rows: [] };
   const tmuxUp = async (socket: string) => d.which("tmux") && (await d.run(["tmux", "-L", socket, "list-sessions"], { env: d.env })).rc === 0;
   const [asked, servers] = await Promise.all([d.run(LIST_KEYCHAINS, { env: d.env }),
@@ -196,12 +196,12 @@ export async function keychainChecks(d: Deps, root: string, labels: string[], si
   const loop = seenIn(asked.rc, asked.out), running = servers.filter((s) => s.seen !== null);
   const rows: Check[] = [];
   let desktop: boolean | undefined; // asked only once a row fails
-  const fail = (who: string, project: string | undefined, stops: string[]) => rows.push(row("login keychain", "fail", outsideText(who), outsideFix({ stops, project, desktop: (desktop ??= desktopSession(d.env)) })));
+  const fail = (who: string) => rows.push(row("login keychain", "fail", outsideText(who), outsideFix((desktop ??= desktopSession(d.env)))));
   for (const label of new Set(running.filter((s) => s.seen === "no").map((s) => s.label))) {
     const bad = running.filter((s) => s.label === label && s.seen === "no");
-    fail(`the agents of ${label} run (${bad.map((s) => s.backend).join(" and ")})`, side ? undefined : label, bad.map((s) => serverStop(root, label, s.backend, d.herdr())));
+    fail(`the agents of ${label} run (${bad.map((s) => s.backend).join(" and ")})`);
   }
-  if (loop === "no") fail("the loop runs", undefined, []);
+  if (loop === "no") fail("the loop runs");
   const all = loop === "yes" && running.every((s) => s.seen === "yes");
   if (all) rows.push(row("login keychain", "pass", `the loop${running.length ? " and its terminal servers" : ""} can reach the login keychain`));
   return { all, rows };
@@ -210,8 +210,8 @@ export async function keychainChecks(d: Deps, root: string, labels: string[], si
 /** One host's run is capped here, below the CLI's 60 s wait, so the answer is always written before the CLI gives up. */
 export const HOST_CAP_MS = 40_000;
 /** The projects with a loop folder under a state root. */
-function stateLabels(root: string): string[] {
-  try { return readdirSync(root).filter((n) => !n.startsWith(".") && existsSync(join(root, n, "loop"))); } catch { return []; }
+export function stateLabels(root: string): string[] {
+  try { return readdirSync(root).filter((n) => !n.startsWith(".") && existsSync(join(root, n, "loop"))).sort(); } catch { return []; }
 }
 /** The repo URLs of the projects main runs: what main asks a side host to read. A project with `side_hosts off` is left out. */
 export function mainRepos(store: Store): string[] {
@@ -246,7 +246,7 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   const cap = o.capMs ?? HOST_CAP_MS;
   // A side host's servers carry main's labels, which its own projects table need not hold: it reads the state folders.
   const labels = o.side ? stateLabels(store.root) : projects.map((p) => p.label);
-  const keychain = keychainChecks(d, store.root, labels, o.side);
+  const keychain = keychainChecks(d, store.root, labels);
   const parts = await Promise.all([
     capped("tools", cap, Promise.resolve().then(() => toolsCheck(d, { side: o.side, agents }))),
     capped("github login", cap, keychain.then(({ all }) => githubCheck(d, "loop", all)).then((c) => [c])),

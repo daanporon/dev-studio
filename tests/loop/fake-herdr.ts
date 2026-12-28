@@ -7,7 +7,7 @@ import { HERDR_PROTOCOL, metaTokens } from "../../bin/backend/herdr.ts";
 import { onTestEnd, tempRoot } from "./temp-roots.ts";
 
 export type FakePane = {
-  id: string; cwd: string; label?: string; gen?: string | null; at?: number;
+  id: string; cwd: string; label?: string; group?: string; gen?: string | null; at?: number;
   agent?: string | null;      // null: herdr detects no agent, so the foreground says whether it is at a shell
   status?: string;            // herdr's agent_status
   screen?: string;
@@ -16,8 +16,7 @@ export type FakePane = {
 };
 type Call = { method: string; params: Record<string, unknown> };
 
-export async function fakeHerdr() {
-  const sock = join(tempRoot("zzherdr-"), "h.sock");
+export async function fakeHerdr(sock = join(tempRoot("zzherdr-"), "h.sock")) {
   const panes = new Map<string, FakePane & { tokens: Record<string, string> }>(), calls: Call[] = [], down = new Set<string>();
   const hooks: { before?: (c: Call) => void } = {};
   const answer = ({ method, params }: Call): Record<string, unknown> => {
@@ -25,6 +24,7 @@ export async function fakeHerdr() {
     if (method === "ping") return { result: { protocol: HERDR_PROTOCOL, version: "0.9.5" } };
     if (method === "pane.list")
       return { result: { panes: [...panes.values()].map((p) => ({ pane_id: p.id, tab_id: `t-${p.id}`, workspace_id: "w1", agent: p.agent === undefined ? "claude" : p.agent, agent_status: p.status ?? "idle", tokens: p.tokens })) } };
+    if (method === "server.stop") { server.close(); return { result: {} }; }
     const p = panes.get(String(params.pane_id));
     if (!p) return { error: { code: "pane_not_found", message: "no such pane" } };
     if (method === "pane.read") return p.unreadable ? { error: { code: "internal", message: "no screen" } } : { result: { read: { text: p.screen ?? "❯ " } } };
@@ -52,7 +52,7 @@ export async function fakeHerdr() {
   return {
     sock, panes, calls, down, hooks,
     add(p: FakePane) {
-      const facts = metaTokens({ id: p.id, cwd: p.cwd, label: p.label ?? "builder", group: null, gen: p.gen === undefined ? `g-${p.id}` : p.gen, at: p.at ?? 1 })!;
+      const facts = metaTokens({ id: p.id, cwd: p.cwd, label: p.label ?? "builder", group: p.group ?? null, gen: p.gen === undefined ? `g-${p.id}` : p.gen, at: p.at ?? 1 })!;
       panes.set(p.id, { ...p, tokens: { ...facts, ...p.tokens } });
     },
     of: (method: string) => calls.filter((c) => c.method === method).map((c) => c.params),

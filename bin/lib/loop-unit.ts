@@ -98,15 +98,18 @@ export function ensureHeld(stateRoot: string): boolean {
 }
 
 /** Start the loop as a process of its own, nobody's child, logging to <root>/loop.log. Returns its pid (setsid and nohup exec it). */
-export function spawnLoop(checkout: string, stateRoot: string, env: LoopEnv = {}): number {
+export function spawnLoop(checkout: string, stateRoot: string, env: EnvEdit = {}): number {
   const all: Record<string, string | undefined> = { ...process.env };
   // DS_NOW pins the clock of a test's shell, not the loop's.
   delete all.DS_NOW;
   for (const [k, v] of Object.entries(env)) if (v === null) delete all[k]; else all[k] = v;
-  const log = openSync(join(stateRoot, "loop.log"), "a");
+  const log = openSync(join(stateRoot, "loop.log"), "a"), setsid = Bun.which("setsid");
   try {
-    const p = Bun.spawn([Bun.which("setsid") ?? Bun.which("nohup") ?? "nohup", process.execPath, join(checkout, "bin", "loop", "main.ts"), ...loopArgs(stateRoot)], {
+    const p = Bun.spawn([setsid ?? Bun.which("nohup") ?? "nohup", process.execPath, join(checkout, "bin", "loop", "main.ts"), ...loopArgs(stateRoot)], {
       stdin: "ignore", stdout: log, stderr: log, env: all as Record<string, string>,
+      // macOS has no setsid command, and nohup alone leaves the loop in the Terminal's process group, where a Ctrl-C
+      // ends it. Not beside setsid: that forks when it already leads a group, and the pid would be the wrong one.
+      detached: setsid === null,
     });
     p.unref();
     return p.pid;
@@ -133,6 +136,24 @@ export function startSuccessor(checkout: string, stateRoot: string, env: LoopEnv
 
 /** What install writes into the watchdog line and a running loop cannot know: null takes the variable away. */
 export type LoopEnv = Partial<Record<"PATH" | "ORCA_USER_DATA_PATH" | "DS_ORCA_CLI_BIN_DIR", string | null>>;
+/** Changes to this process's environment for a loop it starts: null takes the variable away. */
+export type EnvEdit = Record<string, string | null | undefined>;
+
+/**
+ * What a loop started from a person's shell needs to run as it does from cron: without that shell's ORCA_* and
+ * CLAUDE*, and with what install wrote into this checkout's watchdog line of `crontab` (install-ts.ts, cronQuote).
+ */
+export function cronLoopEnv(checkout: string, crontab: string, env: Record<string, string | undefined>): EnvEdit {
+  const edit: EnvEdit = { DS_ORCA_CLI_BIN_DIR: null };
+  for (const k of Object.keys(env)) if (/^(ORCA_|CLAUDE)/.test(k)) edit[k] = null;
+  const ensure = ` ${checkout}/bin/loop/loop.sh --ensure `;
+  const line = crontab.split("\n").find((l) => l.includes(ensure) && !l.startsWith("#"));
+  // cron turns \% into % before sh reads the line; then a word is '…' runs and \x escapes.
+  const words = line?.slice(0, line.lastIndexOf(ensure)).replaceAll("\\%", "%") ?? "";
+  for (const [, key, word] of words.matchAll(/ (PATH|ORCA_USER_DATA_PATH|DS_ORCA_CLI_BIN_DIR)=((?:'[^']*'|\\.|[^\s'\\])*)/g))
+    edit[key!] = word!.replace(/'([^']*)'|\\(.)/g, (_, quoted?: string, escaped?: string) => quoted ?? escaped ?? "");
+  return edit;
+}
 /** `now`: asked by the update that holds the checkout (host-update.hold), so the loop need not wait for that hold. */
 export type RestartAsk = { by: string; now: boolean; env: LoopEnv };
 const askFile = (stateRoot: string): string => join(stateRoot, "loop", "restart.request");

@@ -43,6 +43,10 @@ export function desktopSession(env: Env = process.env): boolean {
   return rc === null || rc === 0;
 }
 
+/** Does this process itself run in the desktop session? An SSH session can list the login keychain while it is locked,
+ *  so `loginKeychainSeen` alone does not say so. */
+export const inDesktopSession = (env: Env = process.env): boolean => onMac(env) && ask(["launchctl", "managername"], env).out.trim() === "Aqua";
+
 const recordOf = (log: string): string => `${log}.keychain`;
 
 /** Write what the server just started (its log is `log`) can see; nothing on another host than a Mac. */
@@ -60,16 +64,14 @@ export function recordedServer(log: string, alive: (pid: number) => boolean): Se
   } catch { return null; }
 }
 
-const LOOP = "~/.dev-studio/bin/loop/loop.sh", DS = "~/.dev-studio/bin/ds";
-
 /** What is wrong, in one sentence. The card and `ds doctor` share it. */
 export const outsideText = (who: string): string =>
   `${who} outside the Mac's desktop session and cannot reach the login keychain, so an agent there says "Not logged in" while its account is fine`;
 
-/** The repair by hand: `stops` are the shell lines that stop the terminal servers, `project` the one to bring back up. */
-export function outsideFix(o: { stops: string[]; project?: string; desktop: boolean }): string {
-  if (!o.desktop) return "nobody is logged in on this Mac's desktop: run `security unlock-keychain` in another terminal on the Mac, as Claude's own line says";
-  // The second --stop: cron may have started a loop again while the server stopped.
-  const line = [`${LOOP} --stop`, ...(o.stops.length ? [...o.stops, `${LOOP} --stop`] : []), `${LOOP} --ensure`, ...(o.project ? [`${DS} up ${o.project}`] : []), `${DS} doctor`].join("; ");
-  return `in Terminal on the Mac's own desktop (not over SSH) paste: \`${line}\`${o.stops.length ? ". It stops every agent in that terminal server; they start again from their journals" : ""}`;
-}
+/** The command that repairs it (commands/fix-session.ts), by the path that works in any shell. */
+export const FIX_SESSION = "~/.dev-studio/bin/ds fix-session";
+
+/** How a person repairs it. `desktop`: somebody is logged in on that Mac's desktop. */
+export const outsideFix = (desktop: boolean): string => (desktop
+  ? `in Terminal on the Mac's own desktop (not over SSH) run \`${FIX_SESSION}\`. It lists the agents it stops and asks first; they start again from their journals`
+  : "nobody is logged in on this Mac's desktop: run `security unlock-keychain` in another terminal on the Mac, as Claude's own line says");

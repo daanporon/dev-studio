@@ -1,12 +1,13 @@
 // ds set-orca-depth-ts — set Orca's "Nested worker depth" to >= n safely (U272): what bin/host/set-orca-depth.sh runs.
 // The plain form goes through the backend adapter (Orca must be stopped); --auto stops and starts Orca's systemd --user
 // service around it, and confirms first unless --yes is given.
-import { existsSync, readFileSync, readdirSync, readSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, dsLabel, hostBackendPath, run as runCmd, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { projectOffOrca } from "../lib/contract-here.ts";
 import { parseMember } from "../loop/core/whoami.ts";
 import { inherit } from "../lib/install";
+import { confirmed } from "../lib/upkeep";
 
 export const help = `[<n>=5] [--auto [--yes]] [--project <label>] — set Orca's "Nested worker depth" to >= n; nothing to do for a project off Orca (set-orca-depth.sh)`;
 
@@ -21,17 +22,6 @@ function depthIn(files: string[]): string {
     if (n) return n[0];
   }
   return "";
-}
-
-function readLine(): string {
-  const b = Buffer.alloc(1); let s = "";
-  for (;;) {
-    let n = 0;
-    try { n = readSync(0, b, 0, 1, null); } catch { break; }
-    if (n <= 0 || b[0] === 10) break;
-    s += String.fromCharCode(b[0]);
-  }
-  return s;
 }
 
 export async function run(argv: string[]): Promise<number> {
@@ -65,10 +55,7 @@ export async function run(argv: string[]): Promise<number> {
   }
 
   writeErr(`set-orca-depth: will STOP ${unit} (killing any running sessions), set depth=${want}, then restart it.\n`);
-  if (!yes) {
-    writeErr("Continue? [y/N] ");
-    if (!["y", "Y", "yes", "YES"].includes(readLine())) { writeErr("aborted.\n"); return 1; }
-  }
+  if (!yes && !confirmed()) { writeErr("aborted.\n"); return 1; }
 
   const stopped = await inherit(["systemctl", "--user", "stop", unit]);
   if (stopped !== 0) return stopped;

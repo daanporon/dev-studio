@@ -11,7 +11,6 @@ import { alertId } from "../../bin/loop/core/actuator.ts";
 import type { Action, TickCtx } from "../../bin/loop/core/plugins.ts";
 import { makeLimits, type Pick, type PickArgs } from "../../bin/loop/reconcilers/limits.ts";
 import { clearLogin, holdLogin, loginHold } from "../../bin/loop/capacity/login.ts";
-import { herdrPlace } from "../../bin/backend/herdr.ts";
 import { fakeMac, herdrRecord, restoreMac, tmuxRecord } from "./mac-rig.ts";
 import { LOGGED_IN, LOGIN_KIND, LOGIN_MOVED_KIND, SWITCH_OFF, loginCommand } from "../../bin/loop/capacity/login-card.ts";
 
@@ -137,6 +136,7 @@ describe("login card (claude-login-ended U3)", () => {
 });
 
 describe("the card for a keychain the agents cannot reach", () => {
+  const REPAIR = "in Terminal on the Mac's own desktop (not over SSH) run `~/.dev-studio/bin/ds fix-session`.";
   const LINE = "● Not logged in · Please run /login · Run in another terminal: security unlock-keychain\n❯";
   const PLAIN = "● Not logged in · Please run /login\n❯";
   async function cards(s: Store, at: number): Promise<Action[]> {
@@ -156,8 +156,7 @@ describe("the card for a keychain the agents cannot reach", () => {
     expect(text).toContain("the agents of fx run outside the Mac's desktop session and cannot reach the login keychain");
     expect(text).toContain("builder-u1-spike-loop-as-coordinator (demo)");
     expect(text).toContain("lead (demo)");
-    const loop = "~/.dev-studio/bin/loop/loop.sh";
-    expect(text).toContain(`\`${loop} --stop; tmux -L ds-fx kill-server; ${loop} --stop; ${loop} --ensure; ~/.dev-studio/bin/ds up fx; ~/.dev-studio/bin/ds doctor\``);
+    expect(text).toContain(`To repair it, ${REPAIR}`);
     expect(await cards(s, T + 60)).toEqual([]);
   });
 
@@ -176,45 +175,35 @@ describe("the card for a keychain the agents cannot reach", () => {
     expect(again[0].episode).not.toBe(up[0].episode);
   });
 
-  test("a herdr server recorded no: the card stops that server on its own socket", async () => {
+  test("a herdr server recorded no: the same repair", async () => {
     fakeMac();
     const s = imported("herdr");
     herdrRecord(s.root, "fx", "no");
     onAcct(s, BUILDER, PLAIN);
     const a = await cards(s, T);
     expect(a.map((x) => x.subject)).toEqual(["keychain.card"]);
-    expect(String(pay(a[0]).text)).toMatch(new RegExp(`--stop; HERDR_SOCKET_PATH='${herdrPlace(s.root, "fx").socket}' '[^']+' server stop; `));
+    expect(String(pay(a[0]).text)).toContain(`To repair it, ${REPAIR}`);
   });
 
-  test("agents on a side host: the repair stops that host's tmux server, and points at ds doctor for a herdr one", async () => {
+  test("agents on a side host: the repair runs on that host, whichever backend it uses", async () => {
     fakeMac().desktop(false);   // this host's desktop, not the side host's
-    const side = async (backend?: string) => {
+    for (const backend of [undefined, "tmux", "herdr"]) {
       const s = imported(backend);
       onAcct(s, BUILDER, LINE);
       s.db.run("UPDATE members SET host = 'side1' WHERE wt = ?", [BUILDER]);
-      return String(pay((await cards(s, T))[0]).text);
-    };
-    const loop = "~/.dev-studio/bin/loop/loop.sh", doctor = "~/.dev-studio/bin/ds doctor`";
-    for (const backend of [undefined, "tmux"]) {   // a squad on Orca runs on tmux there
-      const text = await side(backend);
+      const text = String(pay((await cards(s, T))[0]).text);
       expect(text).toContain("builder-u1-spike-loop-as-coordinator (demo) on side1");
-      expect(text).toContain(`To repair it, on side1: in Terminal on the Mac's own desktop (not over SSH) paste: \`${loop} --stop; tmux -L ds-fx kill-server; ${loop} --stop; ${loop} --ensure; ${doctor}`);
-      expect(text).not.toContain("herdr");
+      expect(text).toContain(`To repair it, on side1: ${REPAIR}`);
     }
-    const text = await side("herdr");
-    expect(text).toContain("To repair it, on side1: run `ds doctor` and use the line it gives on the login keychain row of side1");
-    expect(text).not.toContain("HERDR_SOCKET_PATH");
-    expect(text).not.toContain("loop.sh");
   });
 
-  test("agents here and on a side host: one repair each, the side host's by name and without this host's ds up", async () => {
+  test("agents here and on a side host: one repair each, the side host's by name", async () => {
     fakeMac();
     const s = imported("tmux");
     onAcct(s, BUILDER, LINE); onAcct(s, LEAD, LINE);
     s.db.run("UPDATE members SET host = 'side1' WHERE wt = ?", [BUILDER]);
-    const [here, there, more] = String(pay((await cards(s, T))[0]).text).split(". To repair it, ")[1].split(". Also on side1: ");
-    expect(more).toBeUndefined();
-    expect([here, there].map((x) => [x.split("tmux -L ds-fx kill-server").length - 1, x.includes("ds up fx")])).toEqual([[1, true], [1, false]]);
+    const parts = String(pay((await cards(s, T))[0]).text).split(". To repair it, ")[1].split(". Also on side1: ");
+    expect(parts.map((x) => x.split(REPAIR).length - 1)).toEqual([1, 1]);
   });
 
   test("nobody on the Mac's desktop: Claude's own unlock advice, and no command that would restart outside it", async () => {
@@ -223,6 +212,6 @@ describe("the card for a keychain the agents cannot reach", () => {
     onAcct(s, BUILDER, LINE);
     const text = String(pay((await cards(s, T))[0]).text);
     expect(text).toContain("run `security unlock-keychain` in another terminal on the Mac");
-    expect(text).not.toContain("loop.sh");
+    expect(text).not.toContain("fix-session");
   });
 });
