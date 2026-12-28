@@ -89,6 +89,7 @@ import { accountList } from "../capacity/pick.ts";
 import { cardGone, cardGrant, RESET_KIND } from "../capacity/reset-card.ts";
 import { answer } from "../messages/questions.ts";
 import { liveCtx } from "./compaction.ts";
+import { CHASE_REASON } from "./messages.ts";
 import { skillsOf } from "./account-skills.ts";
 import { STRAY_KIND } from "./members.ts";
 import { REFUSAL_KIND } from "../io/refusals.ts";
@@ -512,6 +513,57 @@ function requestMoot(store: Store, project: string, subject: string): string | n
   }
   return null;
 }
+function retestOver(store: Store, project: string, squad: string): boolean {
+  const due = retestDue(store.db, project, squad);
+  return !due || due.deferred !== undefined;
+}
+// A refused poke is never sent again, so nothing else ends its row. It is moot once its member is gone or got a newer
+// terminal, or what it was about is handled: a message or chase wake's messages are read, a resent delivery was taken,
+// the ask of an all-done, retest-due or reload wake is met, or another wake moved on to a new episode.
+function pokeMoot(store: Store, project: string, r: Row): string | null {
+  if (r.kind !== "poke") return null;
+  const subject = String(r.subject), wt = typeof r.member === "string" ? r.member : "";
+  let m: Row | null = null;
+  if (wt) {
+    m = store.db.query(`SELECT * FROM members WHERE project = ? AND wt = ? AND COALESCE(status, '') NOT IN ('gone', 'closed')
+      AND COALESCE(want, '') != 'gone' ORDER BY id DESC`).get(project, wt) as Row | null;
+    if (!m) return "its member is gone";
+    // The Studio has no worker start to compare: its refusal text names the terminal the poke was typed into.
+    const typed = /^poke-terminal (\S+?):/.exec(String(r.text ?? ""))?.[1];
+    if (typed && m.handle && m.handle !== typed) return "its member has a newer terminal";
+    const w = store.db.query("SELECT started_at FROM observed_workers WHERE project = ? AND wt = ? AND gone_at IS NULL").get(project, wt) as { started_at: number | null } | null;
+    if (alive(store, project, wt) && Math.max(Number(w?.started_at ?? 0), lastStart(m)) > Number(r.last_at)) return "its member has a newer terminal";
+  }
+  const delivery = /^deliver:(\d+)$/.exec(subject)?.[1];
+  if (delivery) {
+    const d = store.get("deliveries", { id: Number(delivery) });
+    return !d || d.state === "verified" ? "the poke was taken" : null;
+  }
+  const at = subject.indexOf("|wake:");
+  if (at < 0) return null;
+  const member = subject.slice(0, at), reason = subject.slice(at + "|wake:".length);
+  // The wake episode the refused attempt belonged to, from its claim row (`<reason>:<episode>#<n>`).
+  const tried = String(store.get("episodes", { project, subject, kind: "action:poke" })?.episode_key ?? "");
+  if (!tried.startsWith(`${reason}:`)) return null;
+  const episode = tried.slice(reason.length + 1).replace(/#\d+$/, "");
+  if (reason === "msg" || reason === CHASE_REASON) {
+    const last = Number(/:(\d+)$/.exec(episode)?.[1]);
+    if (!last) return null;
+    const msg = store.get("messages", { id: last });
+    // A msg wake names its batch's newest message; a chase names its oldest, and covers what had reached the member.
+    const covered = reason === "msg" ? "id <= ?" : "delivered_at <= ?";
+    const unread = msg && store.db.query(`SELECT 1 FROM messages WHERE project = ? AND squad = ? AND to_role = ? AND to_suffix = ? AND read_at IS NULL AND ${covered}`)
+      .get(project, String(msg.squad), String(msg.to_role), String(msg.to_suffix), reason === "msg" ? last : Number(r.last_at));
+    return unread ? null : "its message was handled";
+  }
+  const squad = String(r.squad ?? m?.squad ?? "");
+  const met = reason === "all-done" ? !allDone(store, project, squad) || store.get("squads", { project, topic: squad })?.status === "done"
+    : reason === "retest-due" ? retestOver(store, project, squad)
+    : reason === "reload" ? m?.reload_at != null && Number(m.reloaded_at ?? 0) >= Number(m.reload_at)
+    : false;
+  const wake = store.get("episodes", { project, subject: member, kind: `wake:${reason}` });
+  return met || !wake || wake.episode_key !== episode ? "what it was about is handled" : null;
+}
 // A card of an archived squad: its newest squads row reads `closed`, or wants `gone` with a `done…` result.
 // Exempt: the archive's own cards (the debrief and the dropped-questions card are meant to be read) and a
 // failed late stop, which stays because something may still be listening. A refusal card keeps its own rule, which also ends its refusals row.
@@ -649,7 +701,8 @@ export function alertGone(store: Store, project: string, a: Row, now = Math.floo
   if (a.kind === REFUSAL_KIND) {
     const subject = String(a.subject ?? ""), fingerprint = String(a.fingerprint ?? "");
     if (!store.get("refusals", { project, subject, fingerprint })) return "the refusal no longer stands";
-    const moot = requestMoot(store, project, subject);
+    const row = store.get("refusals", { project, subject, fingerprint })!;
+    const moot = requestMoot(store, project, subject) ?? pokeMoot(store, project, row);
     if (moot) store.db.run("DELETE FROM refusals WHERE project = ? AND subject = ?", [project, subject]);   // so ready() never cards it again
     return moot ?? false;
   }
