@@ -222,5 +222,59 @@ set +e; (cd "$TMP" && DS_LOOP_CHILD=1 bin/commands/close-squad.sh fx t1 >/dev/nu
 ck "child close-squad: still just the wish (exit 0)" "$rc" "0"
 ck "child close-squad: no backend call" "$(cat "$FAKE_LOG")" ""
 
+# `ds restart`: every member of each squad that is not suspended, and the Studio through the wish the
+# board's Restart Studio files (the loop's compare leaves the Studio member out).
+(
+  S="$TMP/state-restart"; export DS_STATE_ROOT="$S"; unset DS_NOW
+  mkdir -p "$S/rs/squads" "$S/bare/squads"
+  squad() { printf '{"topic":"%s","repo":"rs","type":"feature","status":"%s","lead_wt":"%s-l","worktrees":["%s-l"],"members":[{"role":"lead","wt":"%s-l"},{"role":"builder","suffix":"u","wt":"%s-b"}],"units":[]}\n' "$2" "$3" "$2" "$2" "$2" "$2" > "$S/$1/squads/$2.json"; }
+  echo '{"home_repo":"rs","studio_wt":"repo::/tmp/zz-rs-studio","agent":"claude"}' > "$S/rs/dispatcher.json"; echo '{"home_repo":"rs"}' > "$S/bare/dispatcher.json"
+  squad rs a running; squad rs b running; squad rs c suspended; squad bare d running
+  "$TMP/bin/ds" import >/dev/null
+  : > "$S/.loop-migrated"
+  "$bun" "$ROOT/tests/board-studio-db.ts" rs >/dev/null
+  write() { "$bun" -e 'const { openDb } = require(process.env.OPEN_DB); openDb(process.argv[1]).exec(process.argv[2])' "$S/loop.db" "$1"; }
+  clear() { write "UPDATE members SET restart_at = NULL; DELETE FROM episodes WHERE kind = 'studio:restart-approved'"; }
+  wished() { sql "SELECT group_concat(squad || '/' || role, ' ') FROM (SELECT squad, role FROM members WHERE project = '$1' AND restart_at IS NOT NULL ORDER BY squad, role)"; }
+  studio() { sql "SELECT json_extract(result, '\$.mode'), json_extract(result, '\$.source') FROM episodes WHERE project = 'rs' AND kind = 'studio:restart-approved' AND ended_at IS NULL"; }
+  restart() { rc=0; run bin/ds restart "$@" >"$TMP/out" 2>"$TMP/err" || rc=$?; }
+  said() { grep -cF -- "$2" "$TMP/$1" || true; }
+
+  clear; restart rs
+  ck "restart: exits 0" "$rc $(cat "$TMP/err")" "0 restart-squads: c is suspended — skipped"
+  ck "restart: both running squads" "$(wished rs)" "a/builder a/lead b/builder b/lead"
+  ck "restart: the Studio, now" "$(studio)" "now	command"
+  ck "restart: counts the Studio" "$(said out 'wrote 5 restart wish(es)')" "1"
+  ck "restart: the loop turns it into a Studio move" "$("$bun" -e 'const { open } = require(process.argv[1] + "/bin/loop/core/store.ts"); const { restartStudio } = require(process.argv[1] + "/bin/loop/reconcilers/studio.ts");
+    console.log(restartStudio({ store: open(), project: "rs", now: Math.floor(Date.now() / 1000) }).map((a) => a.kind + " " + a.payload.why).join())' "$ROOT")" "studio-move restart"
+
+  clear; restart rs --topic a
+  ck "restart --topic: that squad" "$rc $(wished rs)" "0 a/builder a/lead"
+  ck "restart --topic: not the Studio" "$(studio)" ""
+  clear; restart rs --role lead
+  ck "restart --role: that role" "$rc $(wished rs)" "0 a/lead b/lead"
+  ck "restart --role: not the Studio" "$(studio)" ""
+  clear; restart rs --role studio
+  ck "restart --role studio: no squad member" "$rc $(wished rs)" "0 "
+  ck "restart --role studio: the Studio" "$(studio)" "now	command"
+  clear; restart rs --role studio --topic a
+  ck "restart --role studio --topic: refused" "$rc $(studio)$(wished rs)" "2 "
+
+  restart bare
+  ck "restart, no Studio: the squad only, nothing said" "$rc $(wished bare) $(cat "$TMP/err")" "0 d/builder d/lead "
+  restart bare --role studio
+  ck "restart --role studio, no Studio: said" "$rc $(said err 'the Studio is not running')" "0 1"
+  clear; write "UPDATE observed_terminals SET gone_at = 1; UPDATE members SET handle = NULL WHERE squad = '_studio'"
+  restart rs
+  ck "restart, Studio down: said, the squads still restart" "$rc $(said err 'the Studio is not running') $(wished rs)$(studio)" "0 1 a/builder a/lead b/builder b/lead"
+
+  restart nope
+  ck "restart, unknown project: refused and named" "$rc $(said err "no project 'nope'")" "1 1"
+  restart
+  ck "restart, no project: usage" "$rc $(said err 'usage: ds restart <project>')" "2 1"
+  echo "$pass $fail" > "$TMP/tally"
+)
+read -r pass fail < "$TMP/tally"
+
 echo "lifecycle-wishes: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -37,7 +37,7 @@ The commands:
 - `ds-q` — Pop this squad's pending operator questions into a picker and answer them
 - `ds-reclaim` — Free leaked Orca long-poll slots (settled dispatches) that pile up across restarts
 - `ds-reload` — Reload dev-studio instructions — yourself (in a role terminal) or all squads (in the Studio)
-- `ds-restart` — Restart running roles (hard reset) — a whole project, one squad, or one role
+- `ds-restart` — Restart running roles (hard reset) — a whole project and its Studio, one squad, or one role
 - `ds-resume` — Resume paused work fresh from its journal; use --suspended for an existing suspended squad
 - `ds-review` — Start a self-review round now — a squad that looks back at the week and asks which fixes to do
 - `ds-roles` — View or configure the squad role roster (agent + model per role)
