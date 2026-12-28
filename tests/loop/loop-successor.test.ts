@@ -7,7 +7,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostUpdateHold } from "../../bin/loop/core/code-watch.ts";
-import { alive, askRestart, ensureLockFile, loopPid, restartAsked, writeSideConfig } from "../../bin/lib/loop-unit.ts";
+import { RECONCILE } from "../../bin/loop/db/reconcile-mark.ts";
+import { alive, askRestart, ensureLockFile, loopPid, restartAsked, writeSideConfig, type LoopEnv } from "../../bin/lib/loop-unit.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const MAIN = join(ROOT, "bin", "loop", "main.ts");
@@ -55,12 +56,13 @@ function envOf(pid: number): Record<string, string> {
   return Object.fromEntries(readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
 }
 
-type Opts = { env?: Record<string, string>; side?: boolean; watch?: "0" | "1"; path?: string; home?: string; viaSh?: boolean };
+type Opts = { env?: Record<string, string>; side?: boolean; watch?: "0" | "1"; path?: string; home?: string; viaSh?: boolean; ask?: LoopEnv };
 function start(o: Opts = {}) {
   const state = join(tmp("state"), "state"), code = tmp("repo");
   states.push(state);
   mkdirSync(join(state, "loop"), { recursive: true });
   if (o.side) writeSideConfig(state, { main: "http://127.0.0.1:9", name: "side-a" });
+  if (o.ask) askRestart(state, "install", { env: o.ask });
   git(code, "init", "-q", "-b", "main");
   newCode(code);
   const env: Record<string, string> = {};
@@ -200,11 +202,19 @@ test("an update that holds the checkout asks: the loop replaces itself at once",
   const l = start({ watch: "0" });
   await until("the first tick", () => l.ticking(l.p.pid));
   writeFileSync(hostUpdateHold(l.state), JSON.stringify({ pid: process.pid }));
+  // What an update leaves for the next loop: a look at the files, and requests still open.
+  writeFileSync(join(l.state, RECONCILE), "");
+  const db = new Database(join(l.state, "loop.db"));
+  db.run("PRAGMA busy_timeout = 5000");
+  db.run("INSERT INTO requests (project, kind, created_at) VALUES ('alpha', 'made-up', ?)", [Math.floor(Date.now() / 1000) - 60]);
+  db.close();
   askRestart(l.state, "update-host", { now: true });
   expect(await l.exit()).toBe(75);
   const pid = await l.next(l.p.pid);
   expect(envOf(pid).SESSION).toBe("desk");
-  expect(l.payloads("loop_exit").map((e) => e.why)).toEqual(["restart asked by update-host"]);
+  expect(l.payloads("loop_replaced")).toEqual([{ by: "update-host" }]);
+  expect(existsSync(join(l.state, RECONCILE))).toBe(false);
+  expect(l.payloads("queued_given_up")).toEqual([]);
   // Answered: the new loop does not restart again.
   expect(restartAsked(l.state)).toBeNull();
   await Bun.sleep(1500);
@@ -225,6 +235,28 @@ test("an install's new PATH and data path wait for the update, then reach the su
   expect(env.PATH).toBe(path);
   expect(env.ORCA_USER_DATA_PATH).toBeUndefined();
   expect(env.SESSION).toBe("desk");
+}, 120_000);
+
+test("an ask that comes while the loop hands over for new code still reaches the successor", async () => {
+  const l = start(), path = `${tmp("newbin")}:${process.env.PATH}`;
+  await until("the first tick", () => l.ticking(l.p.pid));
+  writeFileSync(ensureLockFile(l.state), `${process.pid}\n`);
+  newCode(l.code);
+  await Bun.sleep(1500);
+  askRestart(l.state, "install", { env: { PATH: path } });
+  rmSync(ensureLockFile(l.state));
+  expect(await l.exit()).toBe(75);
+  expect(envOf(await l.next(l.p.pid)).PATH).toBe(path);
+  expect(restartAsked(l.state)).toBeNull();
+}, 120_000);
+
+test("an ask that a starting loop finds is acted on, once", async () => {
+  const path = `${tmp("newbin")}:${process.env.PATH}`, l = start({ watch: "0", ask: { PATH: path } });
+  expect(await l.exit()).toBe(75);
+  const pid = await l.next(l.p.pid);
+  expect(envOf(pid).PATH).toBe(path);
+  await Bun.sleep(1500);
+  expect(loops(l.state)).toEqual([pid]);
 }, 120_000);
 
 test("a later ask keeps the environment an earlier one named", () => {

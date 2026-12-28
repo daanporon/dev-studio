@@ -160,6 +160,16 @@ rm -f "$ASK"
 : > "$LOOP_LOG"
 ( cd "$REPO" && FAKE_NOENABLE=1 ORCA_USER_DATA_PATH="$TMP/asked2" PATH="$STUB" ./bin/host/install.sh "$DEST" >/dev/null 2>&1 )
 if grep -q '^--stop|' "$LOOP_LOG" && [ ! -e "$ASK" ]; then good; else bad "a loop with a unit should be stopped, not asked: $(cat "$LOOP_LOG")"; fi
+# The whole environment goes along: a rerun reads the new cron line as unchanged and would not ask again.
+rm -f "$ASK" "$UNIT"; cp "$CRONTAB" "$TMP/crontab.was"
+mkdir -p "$TMP/asked-cli"; cp "$TMP/clibin/orca" "$TMP/asked-cli/orca"
+ORCA_CLI_BIN_DIR="$TMP/asked-cli" ORCA_USER_DATA_PATH="$HOME/.config/orca" install_nosd >/dev/null
+if grep -qF "\"PATH\":\"$TMP/asked-cli:$STUB\"" "$ASK" && grep -qF "\"DS_ORCA_CLI_BIN_DIR\":\"$TMP/asked-cli\"" "$ASK" && grep -qF '"ORCA_USER_DATA_PATH":null' "$ASK"; then good; else bad "the ask should carry PATH, the CLI pin and the default data path: $(cat "$ASK" 2>&1)"; fi
+# A loop that hands over has no pid for a moment, but holds the ensure lock.
+rm -f "$ASK" "$REPO/state/loop.pid"; echo "$RUNNER_PID" > "$REPO/state/loop/ensure.lock"
+ORCA_USER_DATA_PATH="$TMP/asked3" install_nosd >/dev/null
+if grep -qF "\"ORCA_USER_DATA_PATH\":\"$TMP/asked3\"" "$ASK"; then good; else bad "a loop that hands over should be asked: $(cat "$LOOP_LOG" "$ASK" 2>&1)"; fi
+rm -f "$ASK" "$REPO/state/loop/ensure.lock"; cp "$TMP/crontab.was" "$CRONTAB"
 kill "$RUNNER_PID" 2>/dev/null || true
 rm -f "$REPO/state/loop.pid"
 # Neither a unit nor a crontab can drive the required loop.

@@ -90,6 +90,13 @@ export function takeEnsureLock(file: string): (() => void) | undefined {
   return undefined;
 }
 
+/** A live process holds the --ensure lock: a loop is being started, or is handing over to its successor. */
+export function ensureHeld(stateRoot: string): boolean {
+  let raw = "";
+  try { raw = readFileSync(ensureLockFile(stateRoot), "utf8").trim(); } catch { return false; }
+  return /^[0-9]+$/.test(raw) && alive(Number(raw));
+}
+
 /** Start the loop as a process of its own, nobody's child, logging to <root>/loop.log. Returns its pid (setsid and nohup exec it). */
 export function spawnLoop(checkout: string, stateRoot: string, env: LoopEnv = {}): number {
   const all: Record<string, string | undefined> = { ...process.env };

@@ -36,7 +36,7 @@ import { migrateLoopFiles, reconcile } from "./db/migrate-host.ts";
 import { loadAll, type Role } from "./core/plugins.ts";
 import { sideActuator } from "./core/side-actuator.ts";
 import type { SideLink } from "../link/side.ts";
-import { dropRestartAsk, ensureLockFile, restartAsked, startsSuccessor, startSuccessor, takeEnsureLock, type LoopEnv } from "../lib/loop-unit.ts";
+import { dropRestartAsk, ensureLockFile, restartAsked, startsSuccessor, startSuccessor, takeEnsureLock } from "../lib/loop-unit.ts";
 import { queuedWork } from "./messages/replay.ts";
 import { now, open, ROOT, stateRoot } from "./core/store.ts";
 import { RECONCILE } from "./db/reconcile-mark.ts";
@@ -90,22 +90,24 @@ if (!side) {
   migrateLoopFiles(root);
   reconcile(root);
 }
-dropRestartAsk(root);
 writeFileSync(pidFile, `${process.pid}\n`);
 
 let stopping = false, busy = false;
 const store = open(root);
 let link: SideLink | null = null;
-// Set when this process starts its own successor: the ensure lock's release and what to change in its environment.
-let handOver: { release: () => void; env: LoopEnv } | null = null;
+// Set when this process starts its own successor: the ensure lock's release.
+let handOver: (() => void) | null = null;
 function finish(code = 0): never {
   link?.stop();
   try { if (readFileSync(pidFile, "utf8").trim() === String(process.pid)) rmSync(pidFile); } catch { /* gone already */ }
   store.close();
   closeSync(lock);
+  // Read as late as possible, so an ask from during the drain counts; the new loop takes up a later one itself.
+  const ask = code === 75 ? restartAsked(root) : null;
+  if (ask) dropRestartAsk(root);
   if (handOver) {
-    if (!stopping && !startSuccessor(ROOT, root, handOver.env)) console.error("loop: the successor did not come up; cron starts one within a minute");
-    handOver.release();
+    if (!stopping && !startSuccessor(ROOT, root, ask?.env)) console.error("loop: the successor did not come up; cron starts one within a minute");
+    handOver();
   }
   process.exit(code);
 }
@@ -139,11 +141,12 @@ async function restartDue(): Promise<boolean> {
       if (stopping || Date.now() >= end) return false;
       await Bun.sleep(100);
     }
-    handOver = { release, env: ask?.env ?? {} };
+    handOver = release;
   }
   // A start in flight records its worker first, as the rollback waits; bounded, so a hung one cannot hold it.
   if (!side) await Promise.race([actuator.drain(), Bun.sleep(ROLLBACK_DRAIN_MS)]);
-  if (ask) store.event("loop_exit", { payload: { why: `restart asked by ${ask.by}` } });
+  // Not `loop_exit`: that is a rollback's, and the next loop gives up what was queued before it (db/migrate-host.ts).
+  if (ask) store.event("loop_replaced", { payload: { by: ask.by } });
   else if (c?.kind === "restart") store.fact("loop_code_changed", [], { payload: { from_rev: c.from, to_rev: c.to, files: c.files.slice(0, 10), count: c.files.length } });
   return true;
 }
