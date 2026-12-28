@@ -2121,8 +2121,10 @@ ends with `ds doctor`. Its agents stop with the server and start again from thei
 agent of the project shows the state. When nobody is logged in on the Mac's desktop, the card says to run
 `security unlock-keychain` instead. A terminal server that was started before dev-studio kept this record counts as
 unknown: `ds doctor` then says nothing about it, and the plain line reads as a login that ended.
-For agents on a side host that is a Mac, paste the line on that Mac. The loop here cannot read that host's record, so it
-takes the plain line there as a login that ended: check **login keychain** under that host in `ds doctor` first.
+When agents on a side host are affected, the card gives that host its own repair, by name: paste that line on that Mac,
+not here. For a herdr server on a side host it gives no line and points at the **login keychain** row of that host in
+`ds doctor`. The loop here cannot read a side host's record, so it takes the plain line there as a login that ended:
+check that row first.
 
 **`--dir`: a folder that is already logged in.** dev-studio uses the folder where it is. It never moves,
 copies, writes or deletes it. On the board, give its full path in **Existing folder**, or press **Add** on a
