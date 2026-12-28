@@ -17,6 +17,7 @@ import { accountBlock, pick } from "../../bin/loop/capacity/pick.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
 import { clearLogin, heldNotice, liveLoginHolds, loginHold, LOGIN_HOLD_S } from "../../bin/loop/capacity/login.ts";
 import { loginWorksAgain } from "../../bin/loop/squad/handoff.ts";
+import { switchFacts } from "../../bin/loop/capacity/switches.ts";
 import lift from "../../bin/loop/fulfil/lift.ts";
 import { fakeMac, restoreMac, SECRET, tmuxRecord, WITHOUT_LOGIN } from "./mac-rig.ts";
 
@@ -330,6 +331,18 @@ describe("a keychain the agents cannot reach is not an ended login", () => {
     await tick(s, T);
     const a = mine(decided(s, T), THINKER);
     expect([stops(a), tells(a)]).toEqual([[], []]);
+  });
+
+  test("its account switched off with room on another: a working member moves, one without the keychain stays", async () => {
+    const moved = async (screen: string) => {
+      const s = imported();
+      on(s, THINKER, screen);
+      await tick(s, T);
+      setAccountEnabled(s, { agent: "claude", account: ACCT, enabled: false, by: "test" }, T + 5);
+      return switchFacts(s, s.db.query("SELECT * FROM members WHERE wt = ?").get(THINKER) as Row, T + 10).stop?.why ?? null;
+    };
+    expect(await moved("● Done.\n❯")).toBe("account");
+    expect(await moved(`● ${UNLOCK}\n❯`)).toBeNull();
   });
 
   test("no keychain content reaches a row, an event or a card", async () => {
