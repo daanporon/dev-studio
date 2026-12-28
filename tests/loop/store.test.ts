@@ -629,14 +629,17 @@ describe("write paths", () => {
     const { row } = s.want("member", "fx/demo/builder/u3", "running", { payload: replay });
     const id = Number(row.id), set = (sql: string) => s.db.run(`UPDATE members SET ${sql} WHERE id = ?`, [id]);
     set("status = 'running'");
-    const p = Bun.spawn([DS, "--state", root, "want", "member", String(id), "running", "--payload", JSON.stringify(replay), "--wait", "10"], { stdout: "pipe", stderr: "pipe" });
-    await Bun.sleep(300);
     set("want_result = 'retrying: restart-role.sh exit 1: boom'");
-    await Bun.sleep(300);
-    set("want_result = 'failed: restart-role.sh exit 1: boom'");
+    const p = Bun.spawn([DS, "--state", root, "want", "member", String(id), "running", "--payload", JSON.stringify(replay), "--wait", "10"], { stdout: "pipe", stderr: "pipe" });
+    await Bun.sleep(300); // an exit on 'retrying' would show here
+    // A ds that starts late takes 'failed' for a re-ask and clears it, so write it until ds exits (--wait bounds this).
+    while (p.exitCode === null) {
+      set("want_result = 'failed: restart-role.sh exit 1: boom'");
+      await Bun.sleep(50);
+    }
     expect(await p.exited).toBe(1);
     expect(await new Response(p.stderr).text()).toContain(`the loop gave up (row ${id}): failed: restart-role.sh exit 1: boom`);
-  });
+  }, 30_000);
 
   test("a wish for another state without a payload drops the old payload", () => {
     const root = tmp(), s = store(root);
