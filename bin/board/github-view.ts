@@ -1,7 +1,7 @@
 // github-view.ts — what the board shows of the loop's GitHub API budget (U287; pure).
 // board-data.ts reads the PR observer's schedule row (observed_github, repo '') and the open merge-ready PRs
 // and hands them here; nothing is written, so the card below is gone the moment the budget is back or the
-// PRs merge.
+// PRs merge; the no-login card goes on the next good read.
 import { isRateLimit, NO_LOGIN, NO_LOGIN_FIX } from "../loop/io/github-budget.ts";
 
 export type GithubRow = { remaining?: unknown; rate_limit?: unknown; cost?: unknown; reset_at?: unknown; interval_s?: unknown; error?: unknown } | null | undefined;
@@ -49,7 +49,7 @@ export type WaitingPr = { project: string; num: string };
 // is open; null otherwise.
 export function budgetCard(project: string, g: GithubView | null, waiting: WaitingPr[]) {
   if (g?.level === "nologin") {
-    const text = `${NO_LOGIN}: the loop cannot read or merge PRs. ${NO_LOGIN_FIX} This card goes away on the loop's next good read, which can take up to an hour.`;
+    const text = `${NO_LOGIN_FIX} Until then the loop cannot read or merge PRs. This card goes away on the loop's next good read, which can take up to an hour.`;
     return { project, id: `github-login:${project}`, kind: "github_login", title: NO_LOGIN, text, reset_at: null };
   }
   const mine = waiting.filter((p) => p.project === project);
