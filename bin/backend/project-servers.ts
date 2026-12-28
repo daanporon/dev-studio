@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { recordedServer, type Seen } from "../lib/mac-session.ts";
+import { run } from "../lib/shared.ts";
 import type { Terminal } from "./contract.ts";
 import { herdrAbsent, herdrPlace, projectHerdr, stopHerdr } from "./herdr.ts";
 import { serverAlive } from "./server-unit.ts";
@@ -29,9 +30,7 @@ export async function serverSeen(root: string, project: string, backend: ServerB
 
 export type ProjectServer = { project: string; backend: ServerBackend };
 
-const tmuxAnswers = async (socket: string): Promise<boolean> => {
-  try { return (await Bun.spawn(["tmux", "-L", socket, "list-sessions"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" }).exited) === 0; } catch { return false; }
-};
+const tmuxAnswers = async (socket: string): Promise<boolean> => (await run(["tmux", "-L", socket, "list-sessions"])).rc === 0;
 
 /** The servers of these projects that run now. A tmux socket's name does not hold the state root, so a tmux server
  *  counts only when this root has its log: another root's project of the same name is not ours to stop. */

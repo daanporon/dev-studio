@@ -131,7 +131,7 @@ export function skippedLine(names: string[]): string | undefined {
 
 export type LoopControl = ReturnType<typeof loopControl>;
 
-/** Start and stop the loop of a state root, by systemd or as a detached process. The caller holds the ensure lock. */
+/** Start and stop the loop of a state root, by systemd or as a detached process. */
 export function loopControl(STATE_ROOT: string) {
   const UNIT = loopUnit(STATE_ROOT);
   // DS_ROOT is only how loop.sh named this checkout for this command (ROOT holds it); the shell version passed

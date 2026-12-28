@@ -7,7 +7,8 @@
 // start a loop in between: stop the loop, stop this state root's herdr and tmux servers, start the loop. After that
 // `ds up` for each project whose Studio ran in one; the loop starts the other agents again from their journals.
 // Every server is restarted, also one recorded as seeing the keychain: an SSH session lists it while it is locked.
-// Exit 0 done or not needed, 1 stopped halfway or answered no, 2 refused (nothing was stopped).
+// Exit 0 done or not needed, 1 not finished (answered no, the lock stayed taken, or something did not stop or start),
+// 2 refused (nothing was stopped).
 import { basename, join } from "node:path";
 import { hasServer, runningServers, serverTerminals, stopServerOf, type ProjectServer } from "../backend/project-servers.ts";
 import { herdrPlace } from "../backend/herdr.ts";
