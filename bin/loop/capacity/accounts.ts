@@ -22,7 +22,8 @@
 // state it already has changes nothing and records nothing.
 // U2 (provider-billing-fallback): enabling an account with a live credits hold also clears the hold
 // (credits.ts clearCredits, one `account_credits_cleared` event), even when it was not disabled. So does
-// a live login hold (claude-login-ended U2: login.ts clearLogin, one `account_login_cleared` event).
+// a live login hold (claude-login-ended U2: login.ts clearLogin, one `account_login_cleared` event). `holds` names
+// what was cleared.
 import { existsSync } from "node:fs";
 import { KEYCHAIN_MOVE, keychainRelogin } from "../../lib/account-folder.ts";
 import { join } from "node:path";
@@ -39,14 +40,19 @@ export function accountDisabled(store: Store, agent: string, account: string | n
   return store.get("accounts", { agent, account })?.state === DISABLED;
 }
 
-export function setAccountEnabled(store: Store, req: { agent: string; account: string; enabled: boolean; by: string }, at = now()): { changed: boolean; state: string | null; cleared?: boolean } {
+// The holds an enable cleared, as the operator reads them.
+export type Hold = "out-of-credits" | "login";
+
+export function setAccountEnabled(store: Store, req: { agent: string; account: string; enabled: boolean; by: string }, at = now()): { changed: boolean; state: string | null; cleared?: true; holds?: Hold[] } {
   const { agent, account, enabled, by } = req;
   const r = switchAccount(store, req, at);
   if (!enabled) return r;
-  const credits = creditsHold(store, agent, account, at) !== null, login = loginHold(store, agent, account, at) !== null;
-  if (credits) clearCredits(store, agent, account, by, at);
-  if (login) clearLogin(store, agent, account, by, at);
-  return credits || login ? { changed: true, state: r.state, cleared: true } : r;
+  const holds: Hold[] = [];
+  if (creditsHold(store, agent, account, at) !== null) holds.push("out-of-credits");
+  if (loginHold(store, agent, account, at) !== null) holds.push("login");
+  if (holds.includes("out-of-credits")) clearCredits(store, agent, account, by, at);
+  if (holds.includes("login")) clearLogin(store, agent, account, by, at);
+  return holds.length ? { changed: true, state: r.state, cleared: true, holds } : r;
 }
 
 function switchAccount(store: Store, req: { agent: string; account: string; enabled: boolean; by: string }, at: number): { changed: boolean; state: string | null } {

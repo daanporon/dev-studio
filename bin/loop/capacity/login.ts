@@ -13,8 +13,10 @@
 //   - the operator clears it: `ds account enable <agent>:<account>` or `ds limit-lift`, or
 //   - an hour passes with no evidence.
 // A clear (clearLogin) lifts every block of the account (account-lift.ts), ends the hold, marks each
-// member's open login episode `cleared` (the limits reconciler keeps it closed while that same line is on
-// its screen) and records one `account_login_cleared` event with `by`. After an operator clear only a
+// member's open login episode `cleared` and records one `account_login_cleared` event with `by`. Claude prints
+// the same line every time, so a line still on a screen is told from a new one by when that worker last had
+// a turn: only a turn after the clear (loginClearedAt) that ended in the line holds the account again
+// (limits.ts oldLogin). A restart a person asked for may start on a held account (pick.ts). After an operator clear only a
 // `login ended` reading taken after the clear (its `updated`, the refresh's time: the state observer bumps
 // observed_at on every pass) holds the account again; after the probe's own clear a note that comes back
 // holds it at once.
@@ -76,6 +78,12 @@ export function clearLogin(store: Store, agent: string, account: string, by: str
     store.event("account_login_cleared", { payload: { ...r, by } });
     return r;
   });
+}
+
+// When the account's hold was cleared, 0 while nothing cleared it since its last hold started.
+export function loginClearedAt(store: Store, agent: string, account: string): number {
+  const hold = store.get("episodes", loginKey(agent, account));
+  return hold?.episode_key === "cleared" ? Number(hold.ended_at ?? 0) : 0;
 }
 
 // A member's limited episode key (`<agent>/<account>|<notice>`) is a login one: its notice is Claude's

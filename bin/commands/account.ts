@@ -36,7 +36,8 @@
 // A name is an account id, else a unique accounts.tsv label (such as an email); an unknown or
 // ambiguous name is refused with exit 2. Disabling moves and restarts nobody: no pick puts a member
 // on the account any more, and members running on it switch at their next restart. Enabling an account
-// that is out of credits (a live credits hold, U2) also clears the hold: the operator fixed the billing.
+// that is out of credits (a live credits hold, U2) also clears the hold: the operator fixed the billing. The same
+// for a live login hold: the operator logged it in again. The answer names each hold it cleared.
 import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { open, type Row, type Store } from "../loop/core/store.ts";
@@ -73,8 +74,8 @@ export async function run(args: string[]): Promise<number> {
       return 0;
     }
     const enabled = verb === "enable";
-    const { changed, cleared } = setAccountEnabled(s, { ...r, enabled, by: opt.by ?? "cli" });
-    console.log(`${r.agent}:${r.account} ${enabled ? "enabled" : "disabled"}${changed ? "" : " (already)"}${cleared ? "; out-of-credits hold cleared" : ""}`);
+    const { changed, holds = [] } = setAccountEnabled(s, { ...r, enabled, by: opt.by ?? "cli" });
+    console.log(`${r.agent}:${r.account} ${enabled ? "enabled" : "disabled"}${changed ? "" : " (already)"}${holds.map((h) => `; ${h} hold cleared`).join("")}`);
     return 0;
   } finally { s.close(); }
 }

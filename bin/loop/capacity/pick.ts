@@ -76,6 +76,7 @@ import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { movable, pinnedSide, placeSide, sideBrake } from "./place.ts";
 import { sideAllowed } from "../settings/limits.ts";
 import { onSide } from "../squad/backend.ts";
+import { lastStart } from "../squad/member-state.ts";
 import { shipMode } from "../settings/ship-mode.ts";
 export { shipMode };
 
@@ -101,7 +102,8 @@ export const rungTag = (r: { agent: string; model: string; plan?: string | null 
 export const accountPlan = (store: Store, agent: string, account: string | null): string | null =>
   account ? (store.get("observed_accounts", { agent, account })?.plan as string | null) ?? null : null;
 export const matchesPlan = (plan: string | null, actual: string | null) => !plan || plan === actual;
-type Acct = { plan: string | null; account: string; pct: number; reset: number | null; weekly: number; wreset: number | null; noWindow: boolean; unknown: boolean; until: number; draining: boolean; disabled: boolean; credits?: boolean; login?: boolean; same: string[] };
+// `until`: when every hold on it is over; `rest`: the same without its login hold and what only repeats that.
+type Acct = { plan: string | null; account: string; pct: number; reset: number | null; weekly: number; wreset: number | null; noWindow: boolean; unknown: boolean; until: number; rest: number; draining: boolean; disabled: boolean; credits?: boolean; login?: boolean; same: string[] };
 
 export const ENV: Record<string, string> = { pick_session_max: "DS_PICK_SESSION_MAX", pick_weekly_max: "DS_PICK_WEEKLY_MAX" };
 const DEFAULTS: Record<string, string> = {
@@ -353,10 +355,11 @@ function accounts(store: Store, agent: string, now: number, limited: string[]): 
     const noWindow = !r.unknown && fetched && sp === null && sr === null;
     const over = sr !== null && sr <= now;   // a reset in the past: that window is over, 0 %
     const same = table.same(String(r.account)), held = login.get(String(r.account)) ?? 0;
+    const rest = Math.max(0, ...same.map((id) => until.get(id) ?? 0));
     return {
-      same,
+      same, rest,
       plan: (r.plan as string | null) || null, account: String(r.account), pct: over ? 0 : sp ?? 0, reset: sr !== null && sr > now ? sr : null, weekly: wr !== null && wr <= now ? 0 : wp ?? 0,
-      wreset: wr !== null && wr > now ? wr : null, noWindow, unknown: !!r.unknown || !fetched, until: Math.max(held > now ? held : 0, alone.get(String(r.account)) ?? 0, ...same.map((id) => until.get(id) ?? 0)), draining: r.state === "draining", disabled: r.state === DISABLED,
+      wreset: wr !== null && wr > now ? wr : null, noWindow, unknown: !!r.unknown || !fetched, until: Math.max(held > now ? held : 0, alone.get(String(r.account)) ?? 0, rest), draining: r.state === "draining", disabled: r.state === DISABLED,
       ...(same.some((id) => credits.has(id)) ? { credits: true } : {}),
       ...(login.has(String(r.account)) ? { login: true } : {}),
     };
@@ -475,7 +478,7 @@ export function pick(store: Store, req: PickReq, now: number): PickResult {
   // critical, goes to the first side host that takes it (place.ts). None takes it: the Builder waits as before, the
   // Tester or Researcher starts on main. The reason keeps main's wait on the same line, never at a line start (SLOT_WAIT).
   // U19: a start that is not placed runs where its row says, and takes only that host's logins.
-  if (!req.place || !movable(store, m, req.role)) return held ?? choose(store, req, m, squad, now, onSide(m?.host) ? String(m!.host) : null);
+  if (!req.place || !movable(store, m, req.role)) return held ?? chooseFor(store, req, m, squad, now, onSide(m?.host) ? String(m!.host) : null);
   const role = String(m?.role ?? req.role);
   const mainCrit = role !== "builder" ? hostCrit(mainSample(store), (k) => wholeLimit(store, req.project, k), now) : null;
   const why = held ? held.reason.replace(/^WAIT /, "") : mainCrit ? `host: ${mainCrit}` : null;
@@ -484,20 +487,36 @@ export function pick(store: Store, req: PickReq, now: number): PickResult {
   // `side_hosts off`: the project's new starts stay on main; no host is walked.
   const allowed = sideAllowed(store, req.project);
   const side = why && allowed ? placeSide(store, role, now, m ? Number(m.id) : null, (h) => {
-    const r = choose(store, req, m, squad, now, h);
+    const r = chooseFor(store, req, m, squad, now, h);
     there.set(h, r);
     return "agent" in r ? null : `no usable login: ${"wait" in r ? r.reason.replace(/; wait until .*$/, "") : r.error}`;
   }) : null;
   const note = allowed ? side?.skipped.join(", ") : store.db.query("SELECT 1 FROM hosts WHERE status = 'accepted'").get() ? "off for this project" : "";
   if (held && !side?.host) return note ? { ...held, reason: `${held.reason}; side hosts: ${note}` } : held;
-  const r = side?.host ? there.get(side.host)! : choose(store, req, m, squad, now, null);
+  const r = side?.host ? there.get(side.host)! : chooseFor(store, req, m, squad, now, null);
   if (!("agent" in r)) return r;
   return side?.host ? { ...r, host: side.host, reason: `${r.reason}; on side host ${side.host} (main ${why})` } : { ...r, host: null };
 }
 
+// A restart a person asked for that finds no other account may start on one whose login ended: they may have
+// logged it in again, and if not, the agent's own screen says so. Nothing else that blocks an account is passed.
+function chooseFor(store: Store, req: PickReq, m: Row | null, squad: string | null, now: number, host: string | null): PickResult {
+  const r = choose(store, req, m, squad, now, host);
+  return "wait" in r && personRestart(store, m) ? choose(store, req, m, squad, now, host, true) : r;
+}
+
+// A person's restart wish the member's last start has not met. The loop's own, the import's and the one an
+// update writes are automatic.
+const AUTOMATIC = new Set(["loop", "seed", "update-squads"]);
+function personRestart(store: Store, m: Row | null): boolean {
+  if (!m?.restart_at || AUTOMATIC.has(String(m.restart_by ?? ""))) return false;
+  const w = m.wt ? store.get("observed_workers", { project: m.project, wt: m.wt }) : null;
+  return Number(m.restart_at) > Math.max(Number(w?.started_at ?? 0), lastStart(m));
+}
+
 // The ladder and the account for a start that may go ahead (pick, after slot, brake and placement); `host` is the
-// side host it runs on (only accounts with a login there, U19), null for main.
-function choose(store: Store, req: PickReq, m: Row | null, squad: string | null, now: number, host: string | null): PickResult {
+// side host it runs on (only accounts with a login there, U19), null for main; `passLogin` lets a login hold through.
+function choose(store: Store, req: PickReq, m: Row | null, squad: string | null, now: number, host: string | null, passLogin = false): PickResult {
   const repo = squad ? (store.get("squads", { project: req.project, topic: squad })?.repo as string | null) ?? null : null;
   const ov = overrideOf(store, m);
   const lad = ladder(store, req, repo);
@@ -566,7 +585,7 @@ function choose(store: Store, req: PickReq, m: Row | null, squad: string | null,
     }
     if (account) {
       const a = accts.find((x) => x.account === account);
-      accts = [a ?? { plan: null, account: String(account), pct: 0, reset: null, weekly: 0, wreset: null, noWindow: false, unknown: true, until: 0, draining: false, disabled: accountDisabled(store, r.agent, String(account)), same: [String(account)] }];
+      accts = [a ?? { plan: null, account: String(account), pct: 0, reset: null, weekly: 0, wreset: null, noWindow: false, unknown: true, until: 0, rest: 0, draining: false, disabled: accountDisabled(store, r.agent, String(account)), same: [String(account)] }];
     } else {
       // One row per login: the first of its accounts, in tableOf's order, that this rung could offer.
       const here = new Set(accts.map((a) => a.account));
@@ -587,10 +606,11 @@ function choose(store: Store, req: PickReq, m: Row | null, squad: string | null,
       if (a.disabled) { why.push(`${a.account} ${DISABLED}`); if (account) off = true; continue; }
       if (a.draining && !account) { why.push(`${a.account} draining`); continue; }
       const blocks: (number | null)[] = [];
-      if (a.until > now) {
-        blocks.push(a.until); why.push(`${a.account} ${a.credits ? OUT_OF_CREDITS : a.login ? LOGIN_ENDED : "limited"}`);
+      const loginEnded = a.login && !passLogin, until = a.login && passLogin ? a.rest : a.until;
+      if (until > now) {
+        blocks.push(until); why.push(`${a.account} ${a.credits ? OUT_OF_CREDITS : loginEnded ? LOGIN_ENDED : "limited"}`);
         if (a.credits) broke.add(`${r.agent}:${a.account}`);
-        else if (a.login) loggedOut.add(`${r.agent}:${a.account}`);
+        else if (loginEnded) loggedOut.add(`${r.agent}:${a.account}`);
       }
       if (["claude", "muse"].includes(r.agent) && a.weekly >= wmax) { blocks.push(a.wreset); why.push(`${a.account} weekly ${a.weekly}% >= ${wmax}%`); }
       if (!account && !a.noWindow) {

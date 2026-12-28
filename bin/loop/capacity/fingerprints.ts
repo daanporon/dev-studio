@@ -137,7 +137,7 @@ export function limitReset(text: string, anchor: number, noroll = false): number
 }
 
 export type Gate = { agent?: string | null; state: string; since: number | null; lastOutput: number | null; now: number; silentMin: number };
-export type LimitRow = { reset: number | null; notice: string; dialog: boolean; kind?: "credits" | "login" | "keychain"; link?: string };
+export type LimitRow = { reset: number | null; notice: string; dialog: boolean; kind?: "credits" | "login" | "keychain"; link?: string; prompted?: true };
 
 // `cut -c1-NOTICE_MAX`: GNU cut counts bytes, so a split character decodes as U+FFFD, as the
 // sweep's file read back as UTF-8 does. The notice keys the sweep's imported markers.
@@ -153,6 +153,8 @@ const bytes = (s: string) => new TextEncoder().encode(s).length;
 // ended login (kind "login", claude-login-ended U2) is read the same way; its notice always keeps the
 // `· Please run /login` tail (a long line is cut in its middle), which names it a login one. With
 // the `security unlock-keychain` suffix the kind is "keychain", read the same way and never an ended login.
+// `prompted`: a message was sent after the login line (its row and the input box's are both below it), so the
+// newest turn did not end in that line.
 export function scan(tail: string, g: Gate): LimitRow | null {
   let anchor: number, timeless = false, recent = false;
   if (g.state === "idle" || g.state === "done") {
@@ -166,7 +168,8 @@ export function scan(tail: string, g: Gate): LimitRow | null {
     if (g.lastOutput === null) return null;
     anchor = g.lastOutput;
   } else return null;
-  const lines = tail.replace(/\n$/, "").split("\n").slice(-WINDOW).filter((l) =>
+  const rows = tail.replace(/\n$/, "").split("\n").slice(-WINDOW);
+  const lines = rows.filter((l) =>
     !/dev-studio (sweep|board)/.test(l) && !/^\s*(?:❯|•)?\s*dev-studio loop:/.test(l));
   const isCredits = (l: string) => ((!g.agent || g.agent === "claude") && CLAUDE_CREDITS_RE.test(l)) || (g.agent === "muse" && MUSE_CREDITS_RE.test(l)) || (g.agent === "codex" && CODEX_CREDITS_RE.test(l));
   // A narrow pane wraps the login line: its rows indented under it are read with it.
@@ -191,7 +194,8 @@ export function scan(tail: string, g: Gate): LimitRow | null {
   if (login) {
     const line = login.replace(/^[^A-Za-z0-9]+/, "").replace(/\s+$/, "");
     const kind = CLAUDE_KEYCHAIN_RE.test(login) ? "keychain" : "login", end = kind === "keychain" ? KEYCHAIN_TAIL : LOGIN_TAIL;
-    return { reset: null, notice: bytes(line) <= NOTICE_MAX ? line : cut(line, NOTICE_MAX - bytes(end)).replace(/\uFFFD$/, "") + end, dialog: false, kind };
+    const prompted = rows.slice(rows.lastIndexOf(lines[at]) + 1).filter((l) => /^\s*❯/.test(l)).length >= 2;
+    return { reset: null, notice: bytes(line) <= NOTICE_MAX ? line : cut(line, NOTICE_MAX - bytes(end)).replace(/\uFFFD$/, "") + end, dialog: false, kind, ...(prompted ? { prompted } : {}) };
   }
   let text = full;
   for (let i = at + 1; i < lines.length && /[^ \t]/.test(lines[i]) && indent(lines[i]) > indent(lines[at]); i++) text += ` ${lines[i].trim()}`;

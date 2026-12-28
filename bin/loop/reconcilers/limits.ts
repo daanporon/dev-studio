@@ -59,7 +59,9 @@ import { liveAccount, liveOf } from "./record.ts";
 import { liveSquads } from "./liveness.ts";
 import { MOVE, STUDIO_SQUAD, studioReady, studioRestartCmd, studioView } from "../squad/studio.ts";
 import { creditsHoldS, holdCredits, probeCredits } from "../capacity/credits.ts";
-import { heldNotice, holdLogin, isLoginKey, loginHold, LOGIN_HOLD_S, loginTold, probeLogin } from "../capacity/login.ts";
+import { heldNotice, holdLogin, isLoginKey, loginClearedAt, loginHold, loginKey, LOGIN_HOLD_S, loginTold, probeLogin } from "../capacity/login.ts";
+import { lastStart } from "../squad/member-state.ts";
+import { onContract } from "../squad/backend.ts";
 import { creditsCards } from "../capacity/credits-card.ts";
 import { KEYCHAIN, keychainCard, loginCards, serverOf } from "../capacity/login-card.ts";
 import { serverRecord } from "../../backend/project-servers.ts";
@@ -91,7 +93,7 @@ const hhmm = (t: number) => { const d = new Date(t * 1000); return `${String(d.g
 export type Worker = { m: Row | null; wt: string; state: string; since: number | null; lastOutput: number | null; tail: string; ow: Row;
   squad: string; role: string; suffix: string; who: string; key: string; agent: string; account: string; model: string; expired?: boolean; cleared?: boolean };
 // `probe`: a login limit read off the account's hold, not off this worker's screen (loginOf).
-type Limit = { reset: number | null; notice: string; dialog: boolean; kind: string; link?: string; probe?: true };
+type Limit = { reset: number | null; notice: string; dialog: boolean; kind: string; link?: string; probe?: true; prompted?: true };
 export type Listed = { wt: string; who: string; topic: string; line: string; since: number; wait_until?: number; switching?: true };
 
 export function makeLimits(opts: { pick?: Picker } = {}): Reconciler {
@@ -305,10 +307,14 @@ function limitOf(ctx: TickCtx, w: Worker, S: { limitPct: number; silentMin: numb
       if (server && serverRecord(store.root, ctx.project, server) === "no") lim.kind = KEYCHAIN;
     }
     if (lim.kind === KEYCHAIN) return lim;
-    if (lim.kind === "credits" || lim.kind === "login") {
+    if (lim.kind === "login") {
+      if (!oldLogin(store, w, lim)) return lim;
+      w.cleared = true;
+      return null;
+    }
+    if (lim.kind === "credits") {
       // U2: the operator (or the probe) cleared this account while the notice is still on screen: the
-      // old notice stays cleared; a new billing line (another request_id) opens a new episode. Same for
-      // an ended login's line (claude-login-ended U2).
+      // old notice stays cleared; a new billing line (another request_id) opens a new episode.
       const ep = store.get("episodes", { project: ctx.project, subject: w.wt, kind: "limited" });
       if (ep?.source === "loop" && ep.state === "cleared" && ep.episode_key === `${w.agent}/${w.account}|${lim.notice}`) { w.cleared = true; return null; }
       return lim;
@@ -334,6 +340,18 @@ function limitOf(ctx: TickCtx, w: Worker, S: { limitPct: number; silentMin: numb
   return usageFor(store, w, S.limitPct, t, S.silentMin);
 }
 
+// The account's login hold was cleared and this worker's `· Please run /login` line is from before that: it had
+// no turn since, or one that did not end in the line. On Orca the last output also moves when a person types or
+// the screen is redrawn, so an idle worker's own state time must be past the clear too; the other backends date
+// a state by when the loop first saw it, which can miss a short turn, and their last output is the transcript's.
+function oldLogin(store: Store, w: Worker, lim: Limit): boolean {
+  const at = loginClearedAt(store, w.agent, w.account);
+  if (!at) return false;
+  if (lim.prompted || (w.lastOutput ?? w.since ?? 0) <= at) return true;
+  return w.state !== "working" && w.since !== null && w.since <= at
+    && !onContract(store, String(w.m?.project ?? w.ow.project), w.squad, w.m?.host);
+}
+
 // Its account (the live one when known, else the record's) is no longer on the agent's list. No
 // account, or `system`, counts as listed.
 function onRemoved(store: Store, w: Worker, t: number): boolean {
@@ -348,10 +366,13 @@ function goneOf(ctx: TickCtx, w: Worker): Limit | null {
 }
 
 // claude-login-ended U2: the account it runs on has a live login hold (login.ts) and its own screen shows
-// no login line: it reads limited all the same, with no reset, so it moves off the account.
+// no login line: it reads limited all the same, with no reset, so it moves off the account. Not a worker
+// that started during the hold: a person asked for that restart (pick.ts), so only its own line counts.
 function loginOf(ctx: TickCtx, w: Worker): Limit | null {
   const account = w.m ? liveAccount(w.ow, w.m, ctx.now) : w.account;
   if (!account || account === "-" || loginHold(ctx.store, w.agent, account, ctx.now) === null) return null;
+  const started = Number(w.ow.started_at ?? 0) || (w.m ? lastStart(w.m) : 0);
+  if (started > Number(ctx.store.get("episodes", loginKey(w.agent, account))?.started_at ?? 0)) return null;
   return { reset: null, notice: heldNotice(w.agent, account), dialog: false, kind: "login", probe: true };
 }
 
