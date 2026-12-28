@@ -656,11 +656,19 @@ describe("write paths", () => {
     expect(s.db.query("SELECT key FROM requests WHERE id = ?").get(Number(a.row.id))).toEqual({ key: null });
     expect(s.request("finish-unit", { argv: ["x"] }, { key: "finish-unit:fx/demo/u1@abc" }).created).toBe(false);
     const p = Bun.spawn([DS, "--state", root, "nudge", "poke", "--json", '{"text":"x"}', "--key", "poke:k", "--wait", "10"], { stdout: "pipe", stderr: "pipe" });
-    await Bun.sleep(300);
+    // The UPDATE must find the row: a loaded host can take longer to start ds than any fixed sleep.
+    const until = Date.now() + 8000;
+    while (!s.db.query("SELECT 1 FROM requests WHERE key = 'poke:k'").get()) {
+      if (Date.now() > until) {
+        p.kill();
+        throw new Error("ds nudge --key poke:k wrote no requests row within 8 s");
+      }
+      await Bun.sleep(20);
+    }
     s.db.run("UPDATE requests SET done_at = 2, result = ? WHERE key = 'poke:k'", [JSON.stringify({ ok: false, error: "boom" })]);
     expect(await p.exited).toBe(1);
     expect(await new Response(p.stderr).text()).toContain("the loop gave up");
-  });
+  }, 30_000);
 
   test("two processes creating, migrating and writing one new file at once both succeed", async () => {
     const root = tmp();
