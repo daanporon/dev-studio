@@ -61,7 +61,9 @@ import { MOVE, STUDIO_SQUAD, studioReady, studioRestartCmd, studioView } from ".
 import { creditsHoldS, holdCredits, probeCredits } from "../capacity/credits.ts";
 import { heldNotice, holdLogin, isLoginKey, loginHold, LOGIN_HOLD_S, loginTold, probeLogin } from "../capacity/login.ts";
 import { creditsCards } from "../capacity/credits-card.ts";
-import { loginCards } from "../capacity/login-card.ts";
+import { KEYCHAIN, keychainCard, loginCards, serverOf } from "../capacity/login-card.ts";
+import { serverRecord } from "../../backend/project-servers.ts";
+import { onMac } from "../../lib/account-kinds/claude.ts";
 import { accountDisabled } from "../capacity/accounts.ts";
 import { type Lifted, liftAccount } from "../capacity/account-lift.ts";
 
@@ -146,6 +148,8 @@ function run(ctx: TickCtx, pick: Picker): Action[] {
   guarded("credits-card", () => { actions.push(...creditsCards(ctx, pick, running)); });
   // claude-login-ended U3: one Needs-you card per account whose login ended with a member on it (login-card.ts).
   guarded("login-card", () => { actions.push(...loginCards(ctx, pick, running)); });
+  // One Needs-you card per project whose agents cannot reach the Mac's login keychain (login-card.ts).
+  guarded("keychain-card", () => { actions.push(...keychainCard(ctx, running)); });
   guarded("limited.json", () => exportLimited(store.root, P, listed));
   return actions;
 }
@@ -272,7 +276,7 @@ function endLimited(ctx: TickCtx, wt: string, squad: string | null, episode: unk
 }
 
 function kindOf(r: LimitRow): string {
-  return r.kind === "credits" || r.kind === "login" ? r.kind : r.dialog ? "dialog" : /429|cooling down/i.test(r.notice) ? "pool" : /weekly/i.test(r.notice) ? "weekly" : "notice";
+  return r.kind ? r.kind : r.dialog ? "dialog" : /429|cooling down/i.test(r.notice) ? "pool" : /weekly/i.test(r.notice) ? "weekly" : "notice";
 }
 
 // The notices accounts-refresh.sh's skip list calls the pool's, not the account's. Not kindOf's
@@ -286,7 +290,9 @@ function accountUntil(store: Store, wt: string, notice: string): number | null {
 
 // The worker's limit now, or null. Also asks the Orca observer to re-read a silent working
 // worker's screen (its state and tokens stand still while it sits on the dialog).
-function limitOf(ctx: TickCtx, w: Worker, S: { limitPct: number; silentMin: number }): Limit | null {
+// On a Mac a plain "Not logged in" line in a terminal server recorded as not seeing the login keychain is Claude's
+// keychain line without its suffix: the account is fine. Any other server, or no record: the login ended.
+function limitOf(ctx: TickCtx, w: Worker, S: { limitPct: number; silentMin: number }, isStudio = false): Limit | null {
   const { store, now: t } = ctx;
   const r = scan(w.tail, { agent: w.agent, state: w.state, since: w.since, lastOutput: w.lastOutput, now: t, silentMin: S.silentMin });
   if (!r && silent(w, t, S.silentMin) && Number(w.ow.tail_at ?? 0) <= Number(w.lastOutput ?? 0) + S.silentMin * 60 && !w.ow.suspect) {
@@ -294,6 +300,11 @@ function limitOf(ctx: TickCtx, w: Worker, S: { limitPct: number; silentMin: numb
   }
   if (r) {
     const lim = { ...r, kind: kindOf(r) };
+    if (lim.kind === "login" && onMac(process.env)) {
+      const server = serverOf(store, ctx.project, w, isStudio);
+      if (server && serverRecord(store.root, ctx.project, server) === "no") lim.kind = KEYCHAIN;
+    }
+    if (lim.kind === KEYCHAIN) return lim;
     if (lim.kind === "credits" || lim.kind === "login") {
       // U2: the operator (or the probe) cleared this account while the notice is still on screen: the
       // old notice stays cleared; a new billing line (another request_id) opens a new episode. Same for
@@ -373,27 +384,29 @@ const accountLimitKey = (agent: string, account: string) => ({ project: "", subj
 // claude-login-ended U2: an ended login (kind login) holds the account through login.ts, renewed while its
 // line stays on screen (a limit read off the hold, `probe`, renews nothing); the episode's until is the
 // hold's end. Its line and the hold's notice on the same account are one episode, as for credits.
+// A keychain the agent cannot reach has no end, no hold and no stamp: the account is fine for everyone else.
 function open(ctx: TickCtx, w: Worker, lim: Limit, S: { limitPct: number; limitS: number; creditsS: number }): { until: number; first: number } {
   const { store, project: P, now: t } = ctx;
   const key = { project: P, subject: w.wt, kind: "limited" }, ek = `${w.agent}/${w.account}|${lim.notice}`;
   const ep = store.get("episodes", key);
-  const credits = lim.kind === "credits", login = lim.kind === "login";
+  const credits = lim.kind === "credits", login = lim.kind === "login", keychain = lim.kind === KEYCHAIN;
   const same = ep && ep.state !== "closed" && ep.state !== "expired" && ep.state !== "cleared"
-    && (ep.episode_key === ek || ((credits || login) && ep.state === lim.kind && Number(ep.ended_at ?? 0) > t && String(ep.episode_key ?? "").startsWith(`${w.agent}/${w.account}|`)));
+    && (ep.episode_key === ek || ((credits || login) && ep.state === lim.kind && Number(ep.ended_at ?? 0) > t && String(ep.episode_key ?? "").startsWith(`${w.agent}/${w.account}|`))
+      || (keychain && ep.state === KEYCHAIN));
   const first = same ? Number(ep.started_at ?? t) : t;
   const acct = w.account && w.account !== "-" ? w.account : null;
   if (login && !lim.probe && acct) holdLogin(store, { agent: w.agent, account: acct, from: "screen", project: P, notice: lim.notice }, t);
-  const until = credits ? first + S.creditsS
+  const until = keychain ? 0 : credits ? first + S.creditsS
     : login ? (acct ? loginHold(store, w.agent, acct, t) : null) ?? t + LOGIN_HOLD_S
     : accountUntil(store, w.wt, lim.notice) ?? lim.reset ?? first + S.limitS;
   if (same && ep.episode_key !== ek) store.upsert("episodes", key, { episode_key: ek, observed_at: t });
   if (!same) {
-    store.fact("limited", [{ table: "episodes", key, set: { squad: w.squad || null, started_at: t, ended_at: until, count: 1, state: lim.kind, episode_key: ek, source: "loop", observed_at: t, picked: null } }],
-      { project: P, squad: w.squad || null, member: w.wt, payload: { kind: lim.kind, account: `${w.agent}/${w.account}`, notice: lim.notice, until, ...(lim.link ? { link: lim.link } : {}) } });
+    store.fact("limited", [{ table: "episodes", key, set: { squad: w.squad || null, started_at: t, ended_at: until || null, count: 1, state: lim.kind, episode_key: ek, source: "loop", observed_at: t, picked: null } }],
+      { project: P, squad: w.squad || null, member: w.wt, payload: { kind: lim.kind, account: `${w.agent}/${w.account}`, notice: lim.notice, ...(until ? { until } : {}), ...(lim.link ? { link: lim.link } : {}) } });
   } else if (Number(ep.ended_at) !== until || ep.state !== lim.kind) {
-    store.upsert("episodes", key, { ended_at: until, state: lim.kind, observed_at: t });
+    store.upsert("episodes", key, { ended_at: until || null, state: lim.kind, observed_at: t });
   }
-  const stamp = POOL_NOTICE.test(lim.notice) || lim.kind === "gone" || lim.kind === "disabled" ? null : until;
+  const stamp = keychain || POOL_NOTICE.test(lim.notice) || lim.kind === "gone" || lim.kind === "disabled" ? null : until;
   // A worker moving away does not reset the account's allowance. Keep the block host-wide,
   // even if usage becomes unknown and the member's limited episode closes on its new account.
   // An ended login is held by login.ts (above), not by a stamp here.
@@ -499,7 +512,7 @@ function endWait(ctx: TickCtx, w: Worker): Action[] {
 
 function studio(ctx: TickCtx, w: Worker, S: Settings, pick: Picker, actions: Action[], listed: Listed[]): void {
   const { store, project: P, now: t } = ctx;
-  const lim = limitOf(ctx, w, S) ?? goneOf(ctx, w) ?? disabledOf(ctx, w) ?? loginOf(ctx, w);
+  const lim = limitOf(ctx, w, S, true) ?? goneOf(ctx, w) ?? disabledOf(ctx, w) ?? loginOf(ctx, w);
   // The sweep's .alerted memory (imported) holds the episodes it already alerted on.
   const alerted = (subject: string, episode: string) => {
     const a = store.get("episodes", { project: P, subject, kind: "alerted" });
@@ -552,6 +565,8 @@ function studio(ctx: TickCtx, w: Worker, S: Settings, pick: Picker, actions: Act
   upGone(ctx, w, actions);
   const { until, first } = open(ctx, w, lim, S);
   listed.push({ wt: w.wt, who: "studio", topic: "", line: lim.notice, since: quietSince(w, t) });
+  // Every account would fail the same way: no pick, no move, and the project's keychain card says what to do.
+  if (lim.kind === KEYCHAIN) { endMoveHold(store, P, t); collapse(null); resolve("studio.limit"); return; }
   const base = `limit|${w.wt}|${w.agent}/${w.account}|${lim.notice}`;
   // The held card's episode is this one plus "|held" (below), so strip that to keep one episode per limit.
   const last = previous?.replace(/\|held$/, "") ?? null;

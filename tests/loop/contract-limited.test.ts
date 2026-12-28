@@ -52,3 +52,9 @@ test("an ended login on herdr is a login row; a quiet screen and a working recen
   expect(rows[0].split("\t").slice(0, 1)).toEqual(["local::/w/h1"]);
   expect(rows[0]).toMatch(/\t-\tlogin$/);
 });
+
+test("a keychain the agent cannot reach is a keychain row, not a login row", () => {
+  const s = fixture();
+  seed(s, "herdr", "h1", "local::/w/h1", "  ⎿  Not logged in · Please run /login · Run in another terminal: security unlock-keychain\n");
+  expect(contractLimited(s, T).split("\n").filter(Boolean).map((r) => r.split("\t").slice(3))).toEqual([["-", "keychain"]]);
+});

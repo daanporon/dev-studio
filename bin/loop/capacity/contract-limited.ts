@@ -21,7 +21,7 @@ export function contractLimited(store: Store, now: number, silentMin = 10): stri
   for (const r of rows) {
     const lim = scan(String(r.tail), { agent: (r.agent as string) || "claude", state: String(r.state), since: epoch(r.since), lastOutput: epoch(r.last_output_at), now, silentMin });
     if (!lim) continue;
-    const kind = lim.kind === "login" ? "\t-\tlogin" : lim.kind === "credits" ? "\t-\tcredits" : lim.dialog ? "\tdialog" : "";
+    const kind = lim.kind ? `\t-\t${lim.kind}` : lim.dialog ? "\tdialog" : "";
     out += `${r.wt}\t${lim.reset ?? "-"}\t${lim.notice}${kind}\n`;
   }
   return out;

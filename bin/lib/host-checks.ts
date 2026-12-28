@@ -3,7 +3,7 @@
 // `runChecks` inside the loop's own process, so every check sees the loop's env and PATH, never a shell's.
 // Each check is a function over an injectable Run (a command with a timeout), so tests feed fixtures.
 // Nothing here changes a setting or starts work: a check only reads.
-import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Store } from "../loop/core/store.ts";
@@ -15,6 +15,8 @@ import { folderCheck } from "./account-folder.ts";
 import { onMac } from "./account-kinds/claude.ts";
 import { HERDR_VERSION, herdrBin } from "../backend/herdr-bin.ts";
 import { herdrPlace, herdrStray } from "../backend/herdr.ts";
+import { SERVER_BACKENDS, serverSeen, serverStop } from "../backend/project-servers.ts";
+import { desktopSession, LIST_KEYCHAINS, outsideFix, outsideText, seenIn } from "./mac-session.ts";
 import { backendChecks, row, toolsCheck, type Check, type Status } from "./tool-checks.ts";
 import { needsOrca } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
@@ -71,12 +73,13 @@ export function defaultDeps(env: Record<string, string | undefined> = process.en
 
 export const KEYRING_FIX = "run `gh auth login --insecure-storage`";
 
-/** `gh` present and logged in; a github.com token in the keyring fails (the loop, run from cron or a service, cannot read it). */
-export async function githubCheck(d: Deps, loop = "loop"): Promise<Check> {
+/** `gh` present and logged in; a github.com token in the keyring fails (the loop, run from cron or a service, cannot
+ *  read it), unless `keyring` says the loop and every terminal server see it (`keychainChecks`, a Mac only). */
+export async function githubCheck(d: Deps, loop = "loop", keyring = false): Promise<Check> {
   if (!d.which("gh")) return row("github login", "fail", "gh is not installed", "install it (https://cli.github.com/) and run `gh auth login`");
   const st = await d.run(["gh", "auth", "status"], { env: d.env });
   if (st.rc !== 0) return row("github login", "fail", "gh is not logged in", "run `gh auth login` (and `gh auth setup-git` for https remotes)");
-  if (/\(keyring\)/.test(`${st.out}\n${st.err}`)) return row("github login", "fail", `gh keeps its token in the system keyring, which the ${loop} (run from cron or a service) cannot read`, KEYRING_FIX);
+  if (!keyring && /\(keyring\)/.test(`${st.out}\n${st.err}`)) return row("github login", "fail", `gh keeps its token in the system keyring, which the ${loop} (run from cron or a service) cannot read`, KEYRING_FIX);
   return row("github login", "pass", "gh is logged in");
 }
 
@@ -183,8 +186,33 @@ export async function herdrServerChecks(d: Deps, root: string, labels: string[])
   return rows.filter((r): r is Check => r !== null);
 }
 
+/** On a Mac: the loop (this process) and each running terminal server see the login keychain. `all` is true when every
+ *  one of them says yes; one that does not know (a server started before the record existed) is no fail and no yes. */
+export async function keychainChecks(d: Deps, root: string, labels: string[], side = false): Promise<{ all: boolean; rows: Check[] }> {
+  if (!onMac(d.env)) return { all: false, rows: [] };
+  const tmuxUp = async (socket: string) => d.which("tmux") && (await d.run(["tmux", "-L", socket, "list-sessions"], { env: d.env })).rc === 0;
+  const [asked, servers] = await Promise.all([d.run(LIST_KEYCHAINS, { env: d.env }),
+    Promise.all(labels.flatMap((label) => SERVER_BACKENDS.map(async (backend) => ({ label, backend, seen: await serverSeen(root, label, backend, tmuxUp) }))))]);
+  const loop = seenIn(asked.rc, asked.out), running = servers.filter((s) => s.seen !== null);
+  const rows: Check[] = [];
+  let desktop: boolean | undefined; // asked only once a row fails
+  const fail = (who: string, project: string | undefined, stops: string[]) => rows.push(row("login keychain", "fail", outsideText(who), outsideFix({ stops, project, desktop: (desktop ??= desktopSession(d.env)) })));
+  for (const label of new Set(running.filter((s) => s.seen === "no").map((s) => s.label))) {
+    const bad = running.filter((s) => s.label === label && s.seen === "no");
+    fail(`the agents of ${label} run (${bad.map((s) => s.backend).join(" and ")})`, side ? undefined : label, bad.map((s) => serverStop(root, label, s.backend, d.herdr())));
+  }
+  if (loop === "no") fail("the loop runs", undefined, []);
+  const all = loop === "yes" && running.every((s) => s.seen === "yes");
+  if (all) rows.push(row("login keychain", "pass", `the loop${running.length ? " and its terminal servers" : ""} can reach the login keychain`));
+  return { all, rows };
+}
+
 /** One host's run is capped here, below the CLI's 60 s wait, so the answer is always written before the CLI gives up. */
 export const HOST_CAP_MS = 40_000;
+/** The projects with a loop folder under a state root. */
+function stateLabels(root: string): string[] {
+  try { return readdirSync(root).filter((n) => !n.startsWith(".") && existsSync(join(root, n, "loop"))); } catch { return []; }
+}
 /** The repo URLs of the projects main runs: what main asks a side host to read. A project with `side_hosts off` is left out. */
 export function mainRepos(store: Store): string[] {
   const rows = store.db.query("SELECT label, owner, name FROM projects").all() as { label: string; owner: string | null; name: string | null }[];
@@ -216,9 +244,13 @@ export async function runChecks(store: Store, o: Opts): Promise<Check[]> {
   const limit = Math.max(limitInt(store, "", "disk_card_free_pct", 20), ...projects.map((p) => limitInt(store, p.label, "disk_card_free_pct", 20)));
   const roots = o.roots ?? [process.env.DS_STATE_ROOT ?? "/", accountsRoot(d.env)];
   const cap = o.capMs ?? HOST_CAP_MS;
+  // A side host's servers carry main's labels, which its own projects table need not hold: it reads the state folders.
+  const labels = o.side ? stateLabels(store.root) : projects.map((p) => p.label);
+  const keychain = keychainChecks(d, store.root, labels, o.side);
   const parts = await Promise.all([
     capped("tools", cap, Promise.resolve().then(() => toolsCheck(d, { side: o.side, agents }))),
-    capped("github login", cap, githubCheck(d).then((c) => [c])),
+    capped("github login", cap, keychain.then(({ all }) => githubCheck(d, "loop", all)).then((c) => [c])),
+    capped("login keychain", cap, keychain.then(({ rows }) => rows)),
     capped("repo access", cap, repoChecks(d, repos)),
     capped("agent logins", cap, Promise.resolve().then(() => loginChecks(accts, d.env))),
     capped("backend", cap, backends.length ? backendChecks(d, backends) : Promise.resolve([])),

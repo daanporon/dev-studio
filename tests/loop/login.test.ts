@@ -17,7 +17,9 @@ import { accountBlock, pick } from "../../bin/loop/capacity/pick.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
 import { clearLogin, heldNotice, liveLoginHolds, loginHold, LOGIN_HOLD_S } from "../../bin/loop/capacity/login.ts";
 import { loginWorksAgain } from "../../bin/loop/squad/handoff.ts";
+import { switchFacts } from "../../bin/loop/capacity/switches.ts";
 import lift from "../../bin/loop/fulfil/lift.ts";
+import { fakeMac, restoreMac, SECRET, tmuxRecord, WITHOUT_LOGIN } from "./mac-rig.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const FIXTURE = join(ROOT, "tests", "fixtures", "loop", "state");
@@ -30,17 +32,23 @@ const WS = "0a1b2c3d-0000-4000-8000-00000000d3a0::/home/user/orca/workspaces/dem
 const LEAD = `${WS}lead-demo`, THINKER = `${WS}thinker-demo`, BUILDER = `${WS}builder-u1-spike-loop-as-coordinator-demo`;
 const ACCT = "6b9a19e7-e78f-4a78-ba77-b573b3c9f95d";
 const H = LOGIN_HOLD_S;
+const PLAIN = "● Not logged in · Please run /login\n❯";
+const UNLOCK = "Not logged in · Please run /login · Run in another terminal: security unlock-keychain";
 
 const temps: string[] = [], stores: Store[] = [];
 afterEach(() => {
+  restoreMac();
   for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
 });
-function imported(): Store {
+// `backend`: the demo squad's, written once before the import (Orca without it).
+function imported(backend?: string): Store {
   const d = mkdtempSync(join(tmpdir(), "zzlogin-")); temps.push(d);
   cpSync(FIXTURE, d, { recursive: true });
   rmSync(join(d, "fx", "loop", "limited.json"), { force: true });
-  const s = open(d); stores.push(s); importJson(s, d, () => {});
+  const s = open(d); stores.push(s);
+  if (backend) s.upsert("squads", { project: "fx", topic: "demo" }, { backend, observed_at: T, updated_at: T });
+  importJson(s, d, () => {});
   for (const [key, value] of [["lead", "claude sonnet spawn -"], ["thinker", "claude opus spawn -"], ["builder", "claude opus spawn -"]])
     s.upsert("config", { project: "fx", file: "roles.conf", key }, { value, observed_at: T });
   s.upsert("accounts", { agent: "claude", account: ACCT }, { observed_at: T });
@@ -97,6 +105,20 @@ describe("the screen line (fingerprints.ts CLAUDE_LOGIN_RE)", () => {
     expect(r.kind).toBe("login");
     expect(Buffer.byteLength(r.notice)).toBeLessThanOrEqual(160);
     expect(r.notice).toEndWith("· Please run /login");
+  });
+  test("the line with the unlock-keychain advice is its own kind, in each shape Claude draws it", () => {
+    const shapes = {
+      dot: `● ${UNLOCK}\n❯`, record: `⏺ ${UNLOCK}\n❯`, result: `● Bash(make)\n  ⎿  ${UNLOCK}\n❯`,
+      "no-break space": `●\u00a0${UNLOCK}\n❯`,
+      wrapped: `● Not logged in · Please run /login · Run in another\n  terminal: security unlock-keychain\n❯`,
+    };
+    for (const [name, screen] of Object.entries(shapes))
+      expect([name, scan(screen, g("claude"))]).toEqual([name, { reset: null, notice: UNLOCK, dialog: false, kind: "keychain" }]);
+    expect(scan(shapes.dot, g("codex"))).toBeNull();
+    expect(scan(`  the line reads: ${UNLOCK}\n❯`, g("claude"))).toBeNull();
+    expect(scan(`● ${UNLOCK}\n● Back at work.\n❯`, g("claude"))).toBeNull();
+    const long = scan(`● ${"x".repeat(400)} · Please run /login · Run in another terminal: security unlock-keychain\n❯`, g("claude"))!;
+    expect([long.kind, Buffer.byteLength(long.notice) <= 160, long.notice.endsWith("· security unlock-keychain")]).toEqual(["keychain", true, true]);
   });
 });
 
@@ -248,5 +270,100 @@ describe("U2: a member on a held account moves, with no tell while held and one 
     expect(told.map((x) => (x.payload as Row).text)).toEqual([loginWorksAgain]);
     expect(told[0].episode).toStartWith(`login-ok:login-ok|claude/${ACCT}|`);
     expect((told[0].payload as Row).reason).toBe("login-ok");
+  });
+});
+
+describe("a keychain the agents cannot reach is not an ended login", () => {
+  // [the member's episode kind, whether the account is held]
+  const seen = (s: Store, at = T) => [episode(s, BUILDER)?.state ?? null, loginHold(s, "claude", ACCT, at) !== null];
+
+  test("the unlock-keychain line: the account is not held or stamped, in any server", async () => {
+    const s = imported();
+    on(s, BUILDER, `● ${UNLOCK}\n❯`);
+    await tick(s, T);
+    expect(seen(s)).toEqual(["keychain", false]);
+    expect(episode(s, BUILDER)!.ended_at).toBeNull();
+    expect(ended(s)).toEqual([]);
+    expect(accountBlock(s, "claude", ACCT, T)).toBeNull();
+    on(s, BUILDER, `● ${UNLOCK}\n❯`, ACCT, T + 7200);
+    await tick(s, T + 7200);
+    expect(seen(s, T + 7200)).toEqual(["keychain", false]);
+    expect(said(s, "limited")).toEqual([{ kind: "keychain", account: `claude/${ACCT}`, notice: UNLOCK }]);
+  });
+
+  test("the plain line follows the server's record, not what the loop itself sees", async () => {
+    const cases: [string, "yes" | "no" | "unknown" | null, boolean, string, boolean][] = [
+      ["server no, loop yes", "no", true, "keychain", false],
+      ["server yes, loop no", "yes", false, "login", true],
+      ["server unknown", "unknown", false, "login", true],
+      ["no record", null, false, "login", true],
+    ];
+    for (const [name, record, loopSees, kind, held] of cases) {
+      const mac = fakeMac(), s = imported("tmux");
+      if (!loopSees) mac.sees(WITHOUT_LOGIN);
+      if (record) tmuxRecord(s.root, "fx", record);
+      on(s, BUILDER, PLAIN);
+      await tick(s, T);
+      expect([name, ...seen(s)]).toEqual([name, kind, held]);
+      restoreMac();
+    }
+  });
+
+  test("a record of a server that is gone, one on Orca, and one on Linux say nothing about the plain line", async () => {
+    const held = async (platform: "darwin" | "linux", tmux: boolean, pid?: number) => {
+      const mac = fakeMac(platform), s = imported(tmux ? "tmux" : undefined);
+      tmuxRecord(s.root, "fx", "no", pid);
+      on(s, BUILDER, PLAIN);
+      await tick(s, T);
+      const got = [...seen(s), mac.calls().filter((c) => c.startsWith("security")).length];
+      restoreMac();
+      return got;
+    };
+    const gone = Bun.spawnSync(["true"]).pid;
+    expect(await held("darwin", true, gone)).toEqual(["login", true, 0]);
+    expect(await held("darwin", false)).toEqual(["login", true, 0]);
+    expect(await held("linux", true)).toEqual(["login", true, 0]);
+  });
+
+  test("a member on a side host: this host's record says nothing about its plain line", async () => {
+    fakeMac();
+    const s = imported("tmux");
+    tmuxRecord(s.root, "fx", "no");
+    on(s, BUILDER, PLAIN);
+    s.db.run("UPDATE members SET host = 'side1' WHERE wt = ?", [BUILDER]);
+    await tick(s, T);
+    expect(seen(s)).toEqual(["login", true]);
+  });
+
+  test("a second account with room: the member stays, with no stop and no tell", async () => {
+    const s = imported();
+    on(s, THINKER, `● ${UNLOCK}\n❯`);   // the same member on an ended login is stopped (above)
+    await tick(s, T);
+    const a = mine(decided(s, T), THINKER);
+    expect([stops(a), tells(a)]).toEqual([[], []]);
+  });
+
+  test("its account switched off with room on another: a working member moves, one without the keychain stays", async () => {
+    const moved = async (screen: string) => {
+      const s = imported();
+      on(s, THINKER, screen);
+      await tick(s, T);
+      setAccountEnabled(s, { agent: "claude", account: ACCT, enabled: false, by: "test" }, T + 5);
+      return switchFacts(s, s.db.query("SELECT * FROM members WHERE wt = ?").get(THINKER) as Row, T + 10).stop?.why ?? null;
+    };
+    expect(await moved("● Done.\n❯")).toBe("account");
+    expect(await moved(`● ${UNLOCK}\n❯`)).toBeNull();
+  });
+
+  test("no keychain content reaches a row, an event or a card", async () => {
+    const mac = fakeMac(), s = imported("tmux");
+    mac.sees(null);
+    tmuxRecord(s.root, "fx", "no");
+    on(s, BUILDER, PLAIN); on(s, THINKER, `● ${UNLOCK}\n❯`);
+    const cards = JSON.stringify(await tick(s, T));
+    expect(cards).toContain("keychain_unseen");
+    const tables = s.db.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((t) => t.name);
+    const rows = tables.map((t) => JSON.stringify(s.db.query(`SELECT * FROM "${t}"`).all())).join("\n");
+    expect([cards.includes(SECRET), rows.includes(SECRET)]).toEqual([false, false]);
   });
 });
