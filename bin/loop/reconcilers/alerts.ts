@@ -557,7 +557,7 @@ function pokeMoot(store: Store, project: string, r: Row): string | null {
     return unread ? null : "its message was handled";
   }
   const squad = String(r.squad ?? m?.squad ?? "");
-  const met = reason === "all-done" ? !allDone(store, project, squad)
+  const met = reason === "all-done" ? !allDone(store, project, squad) || store.get("squads", { project, topic: squad })?.status === "done"
     : reason === "retest-due" ? retestOver(store, project, squad)
     : reason === "reload" ? m?.reload_at != null && Number(m.reloaded_at ?? 0) >= Number(m.reload_at)
     : false;

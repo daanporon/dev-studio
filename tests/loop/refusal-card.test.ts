@@ -148,6 +148,8 @@ test("an all-done poke card stays while every unit is still done", () => {
   wakeRow(s, "all-done", "e");
   s.db.run("UPDATE units SET status = 'done'");
   expect(gone()).toBe(false);
+  s.db.run("UPDATE squads SET status = 'done'");
+  expect(gone()).toBe("what it was about is handled");
 });
 test("another wake's card ends when the wake moved on to a new episode", () => {
   const { s, gone } = pokeSetup("/wt|wake:pr", { episode: "pr:abc#1" });
