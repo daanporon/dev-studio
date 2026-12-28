@@ -426,6 +426,19 @@ describe("the github observer", () => {
     expect(sched(s)).toMatchObject({ remaining: 0, interval_s: 60, reset_at: at + 60, next_at: at + 60 });
   });
 
+  test("a refusal with limit 0 is no login: its own reason, the same wait, and the next good answer clears it", async () => {
+    const s = imported(), gh = fake();
+    const o = githubObserver({ gh: gh.run, resolve: () => APP, budgetMs: 1000, rest: async () => ({ limit: 0, remaining: 0, reset: T + 3600 }) });
+    await o.run(ctx(s, T));
+    gh.rateLimit = 1;
+    await o.run(ctx(s, T + 30));
+    expect(sched(s)).toMatchObject({ error: "GitHub is not logged in on this host", rate_limit: 0, remaining: 0, next_at: T + 3630 });
+    await o.run(ctx(s, T + 3629));
+    expect(gh.calls).toHaveLength(2);
+    await o.run(ctx(s, T + 3630));
+    expect(sched(s)).toMatchObject({ error: null, rate_limit: 5000, remaining: 4999 });
+  });
+
   test("a partial error still writes the repos that answered; the other keeps its rows", async () => {
     const s = imported(), gh = fake(), o = observer(gh.run);
     await o.run(ctx(s, T));

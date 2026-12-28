@@ -631,13 +631,19 @@ amber or red and named (`swap 71%`, `1 failing`, `2 stuck`, `1 login ended`), an
 | Tile | Problems it shows |
 | --- | --- |
 | Builders | the host brake holding units back (red) or on; stuck Builders |
-| PRs | failing checks (red); the GitHub API budget low, or used up (red) |
+| PRs | failing checks (red); the GitHub API budget low, or used up (red); GitHub not logged in (red) |
 | Accounts | no account free (red); ended logins, accounts out of credits, at their limit or near it |
 | Machine | disk, memory, swap and load over their warn or crit limits |
 
 With two or more problems in one tile the worst is big and the others sit right below it, each in its own colour; equal
 ones go in the order of the table (in Machine: disk, memory, swap, load). A machine whose numbers are old or not there
 yet says so and shows no problem. Clicking a tile opens its section.
+
+**GitHub is not logged in on this host** means `gh` calls GitHub without a login (GitHub answers such a call with a
+limit of 0), so the loop can read and merge no PR. The PRs tile, a Needs-you card and the text board say so. Run
+`gh auth login` on the host; on a Mac where the loop cannot read the keychain, `gh auth login --insecure-storage` saves
+the token in a file it can read. It clears on the loop's next good read, which can take up to an hour. A budget that is
+really used up is shown as that, with its reset time.
 
 ### Squad states
 
