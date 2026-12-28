@@ -34,6 +34,7 @@ import { cleanupGlobs, limit, limitInt, limitLine } from "../../bin/loop/setting
 import { clearCredits, creditsHold } from "../../bin/loop/capacity/credits.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
 import { CHECKPOINT_S } from "../../bin/loop/pause/pause.ts";
+import { fakeMac, restoreMac, tmuxRecord } from "./mac-rig.ts";
 
 // U150: a transient refusal is tried again every 15 minutes (DS_LOOP_RETRY_S); these tests step
 // a retry one tick at a time. The spacing itself is tested in actuator.test.ts ("refusals").
@@ -173,6 +174,7 @@ describe("fingerprints (tests/orca-adapter.sh limited)", () => {
 
 const temps: string[] = [], stores: Store[] = [];
 afterEach(() => {
+  restoreMac();
   for (const s of stores.splice(0)) { try { s.close(); } catch { /* closed */ } }
   for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true });
 });
@@ -1192,6 +1194,19 @@ describe("the Studio out of credits (U8, U10)", () => {
     expect(got.map((a) => [a.kind, a.subject])).toEqual([["alert", "keychain.card"]]);
     expect(String((got[0].payload as Row).text)).toContain("Seen on: the Studio.");
     expect(listed(s)[0]).toMatchObject({ wt: STUDIO, who: "studio" });
+  });
+
+  test("the plain line of a Studio on tmux follows its own server's record, not its Lead's backend", async () => {
+    for (const [record, subjects] of [["no", ["keychain.card"]], ["yes", ["studio.limit", "login.card|claude/acct-a"]]] as const) {
+      fakeMac();
+      const s = imported(), { got, loop } = studioLoop(s, { wait: T + 7200 });
+      s.db.run("UPDATE projects SET doc = '{\"studio_backend\":\"tmux\"}' WHERE label = 'fx'");
+      tmuxRecord(s.root, "fx", record);
+      worker(s, STUDIO, "idle", { tail: "● Not logged in · Please run /login\n❯" });
+      await loop.tick(T);
+      expect([record, got.map((a) => a.subject)]).toEqual([record, [...subjects]]);
+      restoreMac();
+    }
   });
 
   test("resolved, then the same notice again: alerted again; the sweep's .alerted is not repeated", async () => {

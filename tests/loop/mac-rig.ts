@@ -3,6 +3,7 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { herdrPlace } from "../../bin/backend/herdr.ts";
 import { tmuxPlace } from "../../bin/backend/tmux.ts";
 
 export const SECRET = "made-up-keychain-content";
@@ -29,9 +30,12 @@ export function fakeMac(platform: "darwin" | "linux" = "darwin"): Mac {
 }
 export function restoreMac(): void { for (const f of undo.splice(0).reverse()) f(); }
 
-/** The project's tmux server is recorded as `seen`, with this test's own pid as the live server. */
-export function tmuxRecord(root: string, project: string, seen: "yes" | "no" | "unknown", pid = process.pid): void {
-  const { log } = tmuxPlace(root, project);
+type Seen = "yes" | "no" | "unknown";
+function record(log: string, seen: Seen, pid: number): void {
   mkdirSync(dirname(log), { recursive: true });
   writeFileSync(`${log}.keychain`, `${seen} ${pid}\n`);
 }
+/** The project's tmux server is recorded as `seen`, with this test's own pid as the live server. */
+export const tmuxRecord = (root: string, project: string, seen: Seen, pid = process.pid): void => record(tmuxPlace(root, project).log, seen, pid);
+/** The same for its herdr server. */
+export const herdrRecord = (root: string, project: string, seen: Seen, pid = process.pid): void => record(join(herdrPlace(root, project).dir, "server.log"), seen, pid);

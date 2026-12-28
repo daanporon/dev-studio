@@ -8,7 +8,7 @@ import { backendChecks, bunRun, diskChecks, gitIdentityCheck, gitSigningCheck, g
 import { HERDR_VERSION, herdrPinnedBin } from "../../bin/backend/herdr-bin.ts";
 import { HERDR_PROTOCOL, herdrPlace } from "../../bin/backend/herdr.ts";
 import { open, type Store } from "../../bin/loop/core/store.ts";
-import { fakeMac, restoreMac, tmuxRecord, WITH_LOGIN, WITHOUT_LOGIN } from "./mac-rig.ts";
+import { fakeMac, herdrRecord, restoreMac, tmuxRecord, WITH_LOGIN, WITHOUT_LOGIN } from "./mac-rig.ts";
 
 const temps: string[] = [], stores: Store[] = [];
 afterEach(() => {
@@ -166,23 +166,27 @@ describe("disk", () => {
 
 describe("login keychain", () => {
   const KEYRING = "  ✓ Logged in to github.com account me (keyring)";
-  // `loop` is what `security list-keychains` prints for the loop, `server` the tmux server's record.
-  async function doctor(loop: string, server: "yes" | "no" | "unknown" | null, platform: "darwin" | "linux" = "darwin") {
+  // `loop` is what `security list-keychains` prints for the loop, `server` the record of the tmux server (or `backend`'s).
+  // `up`: that server runs; without a record it only answers. `side`: a side host, whose loop.db holds no project.
+  type Case = { platform?: "darwin" | "linux"; backend?: "tmux" | "herdr"; up?: boolean; side?: boolean };
+  async function doctor(loop: string, server: "yes" | "no" | "unknown" | null, { platform = "darwin", backend = "tmux", up = server !== null, side = false }: Case = {}) {
     fakeMac(platform);
     const s = open(temp()); stores.push(s);
-    s.db.run("INSERT INTO projects (label, doc, observed_at) VALUES ('zzp', '{}', 1)");
-    if (server) tmuxRecord(s.root, "zzp", server);
+    if (!side) s.db.run("INSERT INTO projects (label, doc, observed_at) VALUES ('zzp', '{}', 1)");
+    if (server) (backend === "tmux" ? tmuxRecord : herdrRecord)(s.root, "zzp", server);
+    const place = herdrPlace(s.root, "zzp"), herdr = backend === "herdr" && up ? createServer((c) => c.destroy()) : null;
+    if (herdr) { mkdirSync(place.dir, { recursive: true }); await new Promise<void>((res) => herdr.listen(place.socket, () => res())); }
     const asked: string[] = [];
     const run: Run = async (cmd) => {
       asked.push(cmd[0]!);
       if (cmd[0] === "security") return { rc: 0, out: loop, err: "" };
-      if (cmd[0] === "tmux") return { rc: 1, out: "", err: "" };
+      if (cmd[0] === "tmux") return { rc: up && backend === "tmux" && cmd.includes("ds-zzp") ? 0 : 1, out: "", err: "" };
       return { rc: 0, out: cmd[0] === "gh" ? KEYRING : "", err: "" };
     };
-    const rows = await runChecks(s, { side: false, deps: { ...deps({ run }), env: { ...process.env } }, repos: [], roots: [] });
+    const rows = await runChecks(s, { side, deps: { ...deps({ run, herdr: "/h/herdr" }), env: { ...process.env } }, repos: [], roots: [] }).finally(() => herdr?.close());
     restoreMac();
     const of = (n: string) => rows.filter((r) => r.check === n);
-    return { keychain: of("login keychain"), gh: of("github login").map((r) => r.status), security: asked.filter((c) => c === "security").length };
+    return { keychain: of("login keychain"), gh: of("github login").map((r) => r.status), security: asked.filter((c) => c === "security").length, socket: place.socket };
   }
 
   test("both see it: one pass row, and a gh login in the keychain is accepted", async () => {
@@ -198,6 +202,24 @@ describe("login keychain", () => {
       fix: expect.stringContaining("tmux -L ds-zzp kill-server") }]);
     expect(r.gh).toEqual(["fail"]);
   });
+  test("a herdr server that does not: the same fail, with that server's own stop line", async () => {
+    const r = await doctor(WITH_LOGIN, "no", { backend: "herdr" });
+    expect(r.keychain.map((c) => c.status)).toEqual(["fail"]);
+    expect(r.keychain[0].detail).toStartWith("the agents of zzp run (herdr) outside the Mac's desktop session");
+    expect(r.keychain[0].fix).toContain(`HERDR_SOCKET_PATH='${r.socket}' '/h/herdr' server stop`);
+  });
+  test("a side host finds the servers in its state folders and brings no project back up", async () => {
+    const r = await doctor(WITH_LOGIN, "no", { side: true });
+    expect(r.keychain.map((c) => [c.status, c.detail.startsWith("the agents of zzp run (tmux)")])).toEqual([["fail", true]]);
+    expect(r.keychain[0].fix).toContain("tmux -L ds-zzp kill-server");
+    expect(r.keychain[0].fix).not.toContain("ds up");
+  });
+  test("a running server without a record, tmux or herdr, is no fail and no yes", async () => {
+    for (const backend of ["tmux", "herdr"] as const) {
+      const r = await doctor(WITH_LOGIN, null, { backend, up: true });
+      expect([backend, r.keychain, r.gh]).toEqual([backend, [], ["fail"]]);
+    }
+  });
   test("the loop does not, the server does: the loop's own fail, whose repair stops no terminal server", async () => {
     const r = await doctor(WITHOUT_LOGIN, "yes");
     expect(r.keychain.map((c) => [c.status, c.detail.startsWith("the loop runs outside the Mac's desktop session")])).toEqual([["fail", true]]);
@@ -211,7 +233,7 @@ describe("login keychain", () => {
     }
   });
   test("Linux never runs `security` and keeps the keyring fix", async () => {
-    const r = await doctor(WITHOUT_LOGIN, "no", "linux");
+    const r = await doctor(WITHOUT_LOGIN, "no", { platform: "linux" });
     expect([r.keychain, r.gh, r.security]).toEqual([[], ["fail"], 0]);
   });
 });

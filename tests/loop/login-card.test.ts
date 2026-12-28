@@ -11,7 +11,8 @@ import { alertId } from "../../bin/loop/core/actuator.ts";
 import type { Action, TickCtx } from "../../bin/loop/core/plugins.ts";
 import { makeLimits, type Pick, type PickArgs } from "../../bin/loop/reconcilers/limits.ts";
 import { clearLogin, holdLogin, loginHold } from "../../bin/loop/capacity/login.ts";
-import { fakeMac, restoreMac, tmuxRecord } from "./mac-rig.ts";
+import { herdrPlace } from "../../bin/backend/herdr.ts";
+import { fakeMac, herdrRecord, restoreMac, tmuxRecord } from "./mac-rig.ts";
 import { LOGGED_IN, LOGIN_KIND, LOGIN_MOVED_KIND, SWITCH_OFF, loginCommand } from "../../bin/loop/capacity/login-card.ts";
 
 const ROOT = join(import.meta.dir, "..", "..");
@@ -173,6 +174,37 @@ describe("the card for a keychain the agents cannot reach", () => {
     const again = await cards(s, T + 180);
     expect(again.map((x) => x.kind)).toEqual(["alert"]);
     expect(again[0].episode).not.toBe(up[0].episode);
+  });
+
+  test("a herdr server recorded no: the card stops that server on its own socket", async () => {
+    fakeMac();
+    const s = imported("herdr");
+    herdrRecord(s.root, "fx", "no");
+    onAcct(s, BUILDER, PLAIN);
+    const a = await cards(s, T);
+    expect(a.map((x) => x.subject)).toEqual(["keychain.card"]);
+    expect(String(pay(a[0]).text)).toMatch(new RegExp(`--stop; HERDR_SOCKET_PATH='${herdrPlace(s.root, "fx").socket}' '[^']+' server stop; `));
+  });
+
+  test("agents on a side host: the repair stops that host's tmux server, and points at ds doctor for a herdr one", async () => {
+    fakeMac().desktop(false);   // this host's desktop, not the side host's
+    const side = async (backend?: string) => {
+      const s = imported(backend);
+      onAcct(s, BUILDER, LINE);
+      s.db.run("UPDATE members SET host = 'side1' WHERE wt = ?", [BUILDER]);
+      return String(pay((await cards(s, T))[0]).text);
+    };
+    const loop = "~/.dev-studio/bin/loop/loop.sh", doctor = "~/.dev-studio/bin/ds doctor`";
+    for (const backend of [undefined, "tmux"]) {   // a squad on Orca runs on tmux there
+      const text = await side(backend);
+      expect(text).toContain("builder-u1-spike-loop-as-coordinator (demo) on side1");
+      expect(text).toContain(`\`${loop} --stop; tmux -L ds-fx kill-server; ${loop} --stop; ${loop} --ensure; ${doctor}`);
+      expect(text).not.toContain("herdr");
+    }
+    const text = await side("herdr");
+    expect(text).toContain(`\`${loop} --stop; ${loop} --ensure; ${doctor}`);
+    expect(text).toContain("For the herdr server on side1, use the line `ds doctor` gives on its login keychain row there.");
+    expect(text).not.toContain("HERDR_SOCKET_PATH");
   });
 
   test("nobody on the Mac's desktop: Claude's own unlock advice, and no command that would restart outside it", async () => {

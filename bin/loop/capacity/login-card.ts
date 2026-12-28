@@ -24,7 +24,7 @@ import type { Row, Store } from "../core/store.ts";
 import { SWITCH_OFF, stuck } from "./credits-card.ts";
 import { hasServer, serverStop, type ServerBackend } from "../../backend/project-servers.ts";
 import { desktopSession, outsideFix, outsideText } from "../../lib/mac-session.ts";
-import { hostOf, onSide, squadBackend } from "../squad/backend.ts";
+import { hostOf, onSide, sideBackend, squadBackend } from "../squad/backend.ts";
 import { studioBackend } from "../squad/studio.ts";
 import { liveLoginHolds, type LoginHold } from "./login.ts";
 import type { Picker, Worker } from "../reconcilers/limits.ts";
@@ -81,9 +81,16 @@ export function keychainCard(ctx: TickCtx, workers: { w: Worker; studio: boolean
   const on = workers.filter(({ w }) => store.get("episodes", { project: P, subject: w.wt, kind: "limited" })?.state === KEYCHAIN);
   if (!on.length) { clear(subject); return actions; }
   if (up(subject)) return actions;
-  const servers = new Set(on.map(({ w, studio }) => serverOf(store, P, w, studio)).filter((b): b is ServerBackend => b !== null));
+  // A tmux server has the same socket name on every host; a herdr one's path follows that host's state root.
+  const stops = new Set<string>(), herdrOn = new Set<string>();
+  for (const { w, studio } of on) {
+    const side = onSide(w.m?.host), b = side ? sideBackend(store, P, w.squad) : serverOf(store, P, w, studio);
+    if (side && b === "herdr") herdrOn.add(hostOf(w.m));
+    else if (b && hasServer(b)) stops.add(serverStop(store.root, P, b));
+  }
   const here = on.some(({ w }) => !onSide(w.m?.host));
-  const fix = outsideFix({ stops: [...servers].map((b) => serverStop(store.root, P, b)), project: here ? P : undefined, desktop: !here || desktopSession() });
+  const fix = outsideFix({ stops: [...stops], project: here ? P : undefined, desktop: !here || desktopSession() })
+    + (herdrOn.size ? `. For the herdr server on ${[...herdrOn].join(" and ")}, use the line \`ds doctor\` gives on its login keychain row there` : "");
   const who = on.map(({ w, studio }) => (studio ? "the Studio" : `${w.who} (${w.squad})`) + (onSide(w.m?.host) ? ` on ${hostOf(w.m)}` : ""));
   actions.push({ project: P, squad: null, member: null, subject, kind: "alert", episode: `keychain|${P}@${t}`, payload: {
     title: "Agents cannot reach the Mac's login keychain", card: KEYCHAIN_CARD,

@@ -325,6 +325,16 @@ describe("a keychain the agents cannot reach is not an ended login", () => {
     expect(await held("linux", true)).toEqual(["login", true, 0]);
   });
 
+  test("a member on a side host: this host's record says nothing about its plain line", async () => {
+    fakeMac();
+    const s = imported("tmux");
+    tmuxRecord(s.root, "fx", "no");
+    on(s, BUILDER, PLAIN);
+    s.db.run("UPDATE members SET host = 'side1' WHERE wt = ?", [BUILDER]);
+    await tick(s, T);
+    expect(seen(s)).toEqual(["login", true]);
+  });
+
   test("a second account with room: the member stays, with no stop and no tell", async () => {
     const s = imported();
     on(s, THINKER, `● ${UNLOCK}\n❯`);   // the same member on an ended login is stopped (above)
