@@ -81,16 +81,20 @@ export function keychainCard(ctx: TickCtx, workers: { w: Worker; studio: boolean
   const on = workers.filter(({ w }) => store.get("episodes", { project: P, subject: w.wt, kind: "limited" })?.state === KEYCHAIN);
   if (!on.length) { clear(subject); return actions; }
   if (up(subject)) return actions;
-  // A tmux server has the same socket name on every host; a herdr one's path follows that host's state root.
-  const stops = new Set<string>(), herdrOn = new Set<string>();
+  // One repair per host, each side host by name: a project's tmux socket is called the same on every host, so a side
+  // host's line pasted here would stop this host's agents. A herdr socket's path is known on its own host only.
+  const servers = new Map<string, Set<ServerBackend>>();
   for (const { w, studio } of on) {
-    const side = onSide(w.m?.host), b = side ? sideBackend(store, P, w.squad) : serverOf(store, P, w, studio);
-    if (side && b === "herdr") herdrOn.add(hostOf(w.m));
-    else if (b && hasServer(b)) stops.add(serverStop(store.root, P, b));
+    const b = onSide(w.m?.host) ? sideBackend(store, P, w.squad) : serverOf(store, P, w, studio), h = hostOf(w.m);
+    const bs = servers.get(h) ?? new Set<ServerBackend>();
+    if (b && hasServer(b)) bs.add(b);
+    servers.set(h, bs);
   }
-  const here = on.some(({ w }) => !onSide(w.m?.host));
-  const fix = outsideFix({ stops: [...stops], project: here ? P : undefined, desktop: !here || desktopSession() })
-    + (herdrOn.size ? `. For the herdr server on ${[...herdrOn].join(" and ")}, use the line \`ds doctor\` gives on its login keychain row there` : "");
+  const fix = [...servers].sort(([a], [b]) => Number(onSide(a)) - Number(onSide(b))).map(([h, bs]) => {
+    const stops = () => [...bs].map((b) => serverStop(store.root, P, b));
+    if (!onSide(h)) return outsideFix({ stops: stops(), project: P, desktop: desktopSession() });
+    return `on ${h}: ${bs.has("herdr") ? `run \`ds doctor\` and use the line it gives on the login keychain row of ${h}, on that Mac's own desktop` : outsideFix({ stops: stops(), desktop: true })}`;
+  }).join(". Also ");
   const who = on.map(({ w, studio }) => (studio ? "the Studio" : `${w.who} (${w.squad})`) + (onSide(w.m?.host) ? ` on ${hostOf(w.m)}` : ""));
   actions.push({ project: P, squad: null, member: null, subject, kind: "alert", episode: `keychain|${P}@${t}`, payload: {
     title: "Agents cannot reach the Mac's login keychain", card: KEYCHAIN_CARD,

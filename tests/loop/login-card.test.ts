@@ -198,13 +198,23 @@ describe("the card for a keychain the agents cannot reach", () => {
     for (const backend of [undefined, "tmux"]) {   // a squad on Orca runs on tmux there
       const text = await side(backend);
       expect(text).toContain("builder-u1-spike-loop-as-coordinator (demo) on side1");
-      expect(text).toContain(`\`${loop} --stop; tmux -L ds-fx kill-server; ${loop} --stop; ${loop} --ensure; ${doctor}`);
+      expect(text).toContain(`To repair it, on side1: in Terminal on the Mac's own desktop (not over SSH) paste: \`${loop} --stop; tmux -L ds-fx kill-server; ${loop} --stop; ${loop} --ensure; ${doctor}`);
       expect(text).not.toContain("herdr");
     }
     const text = await side("herdr");
-    expect(text).toContain(`\`${loop} --stop; ${loop} --ensure; ${doctor}`);
-    expect(text).toContain("For the herdr server on side1, use the line `ds doctor` gives on its login keychain row there.");
+    expect(text).toContain("To repair it, on side1: run `ds doctor` and use the line it gives on the login keychain row of side1");
     expect(text).not.toContain("HERDR_SOCKET_PATH");
+    expect(text).not.toContain("loop.sh");
+  });
+
+  test("agents here and on a side host: one repair each, the side host's by name and without this host's ds up", async () => {
+    fakeMac();
+    const s = imported("tmux");
+    onAcct(s, BUILDER, LINE); onAcct(s, LEAD, LINE);
+    s.db.run("UPDATE members SET host = 'side1' WHERE wt = ?", [BUILDER]);
+    const [here, there, more] = String(pay((await cards(s, T))[0]).text).split(". To repair it, ")[1].split(". Also on side1: ");
+    expect(more).toBeUndefined();
+    expect([here, there].map((x) => [x.split("tmux -L ds-fx kill-server").length - 1, x.includes("ds up fx")])).toEqual([[1, true], [1, false]]);
   });
 
   test("nobody on the Mac's desktop: Claude's own unlock advice, and no command that would restart outside it", async () => {
