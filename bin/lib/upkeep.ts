@@ -1,8 +1,8 @@
 // upkeep.ts — helpers the ported install/upkeep commands share (U191): a child that keeps this
 // process's stdio, the squad-file member walk and ds_is_url.
-import { readJson } from "./shared";
-import { ROOT } from "./shared";
+import { readSync } from "node:fs";
 import { join } from "node:path";
+import { readJson, ROOT, writeErr } from "./shared";
 
 /** Run a command with this process's stdin/stdout/stderr (like a bare command in a script); returns its exit code, 127 when missing. */
 export async function inherit(cmd: string[], opts: { env?: Record<string, string | undefined>; cwd?: string } = {}): Promise<number> {
@@ -35,3 +35,19 @@ export function isUrl(s: string): boolean {
 }
 
 export const dsBin = () => join(ROOT, "bin", "ds");
+
+/** Ask "Continue? [y/N]" on this terminal. No answer (stdin closed) is a no. */
+export function confirmed(): boolean {
+  writeErr("Continue? [y/N] ");
+  return ["y", "Y", "yes", "YES"].includes(readLine());
+}
+function readLine(): string {
+  const b = Buffer.alloc(1); let s = "";
+  for (;;) {
+    let n = 0;
+    try { n = readSync(0, b, 0, 1, null); } catch { break; }
+    if (n <= 0 || b[0] === 10) break;
+    s += String.fromCharCode(b[0]);
+  }
+  return s;
+}
