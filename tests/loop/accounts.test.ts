@@ -182,7 +182,7 @@ describe("ds account", () => {
     expect(ds(s.root, "account", "enable", "claude:acct-c")).toMatchObject({ code: 0, out: "claude:acct-c enabled" });
     expect(events(s, "account_disabled")).toEqual([{ agent: "claude", account: "acct-c", by: "cli" }]);
     // Enabling names the hold it cleared, each by its own name.
-    const at = Math.floor(Date.now() / 1000), hold = { agent: "claude", account: "acct-c", from: "screen" as const };
+    const at = T, hold = { agent: "claude", account: "acct-c", from: "screen" as const };
     const enable = () => ds(s.root, "account", "enable", "claude:acct-c").out;
     holdLogin(s, hold, at);
     expect(enable()).toBe("claude:acct-c enabled; login hold cleared");
