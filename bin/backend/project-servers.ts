@@ -1,11 +1,13 @@
 // project-servers.ts — a project's own terminal servers (herdr, tmux): what each can see of the login keychain on a
-// Mac (lib/mac-session.ts), and the shell line that stops it. Orca is a desktop app with its own session: no server here.
+// Mac (lib/mac-session.ts), the agents in it, and its stop. Orca is a desktop app with its own session: no server here.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { recordedServer, type Seen } from "../lib/mac-session.ts";
-import { herdrBin } from "./herdr-bin.ts";
-import { herdrAbsent, herdrPlace } from "./herdr.ts";
+import { run } from "../lib/shared.ts";
+import type { Terminal } from "./contract.ts";
+import { herdrAbsent, herdrPlace, projectHerdr, stopHerdr } from "./herdr.ts";
 import { serverAlive } from "./server-unit.ts";
-import { tmuxPlace } from "./tmux.ts";
+import { projectTmux, tmuxPlace } from "./tmux.ts";
 
 export const SERVER_BACKENDS = ["herdr", "tmux"] as const;
 export type ServerBackend = (typeof SERVER_BACKENDS)[number];
@@ -26,7 +28,36 @@ export async function serverSeen(root: string, project: string, backend: ServerB
   return (await herdrAbsent(herdrPlace(root, project).socket)) ? null : "unknown";
 }
 
-/** The shell line that stops the project's server of this backend. */
-export const serverStop = (root: string, project: string, backend: ServerBackend, herdr: string | null = herdrBin()): string =>
-  backend === "tmux" ? `tmux -L ${tmuxPlace(root, project).socket} kill-server`
-    : `HERDR_SOCKET_PATH='${herdrPlace(root, project).socket}' '${herdr ?? "herdr"}' server stop`;
+export type ProjectServer = { project: string; backend: ServerBackend };
+
+const tmuxAnswers = async (socket: string): Promise<boolean> => (await run(["tmux", "-L", socket, "list-sessions"])).rc === 0;
+
+/** The servers of these projects that run now. A tmux socket's name does not hold the state root, so a tmux server
+ *  counts only when this root has its log: another root's project of the same name is not ours to stop. */
+export async function runningServers(root: string, projects: string[]): Promise<ProjectServer[]> {
+  const all = projects.flatMap((project) => SERVER_BACKENDS.map((backend) => ({ project, backend })))
+    .filter((s) => s.backend !== "tmux" || existsSync(logOf(root, s.project, "tmux")));
+  const up = await Promise.all(all.map((s) => serverSeen(root, s.project, s.backend, tmuxAnswers)));
+  return all.filter((_, i) => up[i] !== null);
+}
+
+/** The terminals in a server; null when it does not say. */
+export async function serverTerminals(root: string, { project, backend }: ProjectServer): Promise<Terminal[] | null> {
+  try {
+    const b = backend === "tmux" ? projectTmux(project, { stateRoot: root }) : projectHerdr(project, { stateRoot: root });
+    const a = await b.call("terminal.list", {});
+    return a.ok ? a.terminals : null;
+  } catch { return null; }
+}
+
+/** Stop a project's server, whoever started it. True once none answers, so also for one that was gone already. */
+export async function stopServerOf(root: string, { project, backend }: ProjectServer): Promise<boolean> {
+  if (backend === "herdr") return stopHerdr(root, project);
+  await projectTmux(project, { stateRoot: root }).killServer();
+  const { socket } = tmuxPlace(root, project);
+  for (let t = 0; t < 5000; t += 100) {
+    if (!(await tmuxAnswers(socket))) return true;
+    await Bun.sleep(100);
+  }
+  return false;
+}
