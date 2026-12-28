@@ -1,13 +1,14 @@
 // fix-session.test.ts — `ds fix-session` on a made-up Mac (mac-rig.ts): what it asks, what it refuses, and the order in
 // which it stops and starts things. The loop, the servers and `ds up` are fakes that write down each call.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fixSession, type Deps } from "../../bin/commands/fix-session.ts";
 import { herdrPlace } from "../../bin/backend/herdr.ts";
 import { runningServers, serverTerminals, stopServerOf, type ProjectServer } from "../../bin/backend/project-servers.ts";
 import { projectTmux } from "../../bin/backend/tmux.ts";
-import { ensureHeld, ensureLockFile, takeEnsureLock } from "../../bin/lib/loop-unit.ts";
+import { cronLoopEnv, ensureHeld, ensureLockFile, spawnLoop, takeEnsureLock } from "../../bin/lib/loop-unit.ts";
+import { fakeHerdr } from "./fake-herdr.ts";
 import { fakeMac, restoreMac, WITHOUT_LOGIN } from "./mac-rig.ts";
 import { onTestEnd, tempRoot } from "./temp-roots.ts";
 
@@ -82,6 +83,13 @@ describe("the repair", () => {
     fakeMac();
     const r = rig({ running: async () => [] });
     expect([await r.run("--yes"), r.calls]).toEqual([0, ["loop stop", "loop start", "up acme", "up other"]]);
+  });
+
+  test("a server the old loop started while the question was open is stopped too, and named", async () => {
+    fakeMac();
+    const lists = [[ACME], [ACME, OTHER]], r = rig({ running: async () => lists.shift()! });
+    expect([await r.run("--yes"), r.calls]).toEqual([0, ORDER]);
+    expect(r.text()).toContain("the loop started the herdr server of other in the meantime\n");
   });
 
   test("a side host runs no `ds up`: its Studios are on main", async () => {
@@ -202,6 +210,18 @@ describe("the servers of a state root", () => {
     for (const backend of ["tmux", "herdr"] as const) expect(await stopServerOf(root, { project: "zzgone", backend })).toBe(true);
   });
 
+  test("a herdr server: found, its agents listed, then stopped", async () => {
+    const root = tempRoot("zzfix-"), server: ProjectServer = { project: "zzh", backend: "herdr" }, { dir, socket } = herdrPlace(root, "zzh");
+    mkdirSync(dir, { recursive: true });
+    const herdr = await fakeHerdr(socket);
+    herdr.add({ id: "p1", cwd: root, label: "lead", group: "login-page" });
+    expect(await runningServers(root, ["zzh"])).toEqual([server]);
+    expect((await serverTerminals(root, server))?.map((t) => [t.label, t.group])).toEqual([["lead", "login-page"]]);
+    expect(await stopServerOf(root, server)).toBe(true);
+    expect(herdr.of("server.stop").length).toBe(1);
+    expect(await runningServers(root, ["zzh"])).toEqual([]);
+  });
+
   test.skipIf(!Bun.which("tmux"))("a tmux server: found under its own root only, its agents listed, then stopped", async () => {
     const root = tempRoot("zzfix-"), label = `zzfix${process.pid}`, server: ProjectServer = { project: label, backend: "tmux" };
     const tmux = projectTmux(label, { stateRoot: root });
@@ -213,5 +233,28 @@ describe("the servers of a state root", () => {
     expect((await serverTerminals(root, server))?.map((t) => [t.label, t.group])).toEqual([["lead", "login-page"]]);
     expect(await stopServerOf(root, server)).toBe(true);
     expect(await runningServers(root, [label])).toEqual([]);
+  });
+});
+
+describe("the loop it starts", () => {
+  test("gets the cron line's PATH and Orca settings, and none of this shell's ORCA_* and CLAUDE*", () => {
+    const line = "* * * * * [ -x /c/bin/loop/loop.sh ] && PATH='/o:/usr/bin' ORCA_USER_DATA_PATH='/d/it'\\''s 100\\% b'\\\\'c' DS_ORCA_CLI_BIN_DIR='/o' /c/bin/loop/loop.sh --ensure >> /c/state/loop-cron.log 2>&1";
+    const shell = { HOME: "/h", ORCA_PANE: "1", CLAUDECODE: "1", ORCA_USER_DATA_PATH: "/shell" };
+    expect(cronLoopEnv("/c", `# x\n${line}\n`, shell)).toEqual({ ORCA_PANE: null, CLAUDECODE: null, PATH: "/o:/usr/bin", ORCA_USER_DATA_PATH: "/d/it's 100% b\\c", DS_ORCA_CLI_BIN_DIR: "/o" });
+    // Another checkout's line, or none: only the shell's own are taken away.
+    for (const tab of [line.replaceAll("/c/", "/other/"), ""])
+      expect(cronLoopEnv("/c", tab, shell)).toEqual({ ORCA_PANE: null, CLAUDECODE: null, ORCA_USER_DATA_PATH: null, DS_ORCA_CLI_BIN_DIR: null });
+  });
+
+  test("without a setsid command (a Mac) it leads its own process group, so Ctrl-C in the Terminal does not reach it", async () => {
+    const root = tempRoot("zzfix-"), checkout = tempRoot("zzfix-"), bin = tempRoot("zzfix-"), path = process.env.PATH;
+    mkdirSync(join(checkout, "bin", "loop"), { recursive: true });
+    writeFileSync(join(checkout, "bin", "loop", "main.ts"), "setTimeout(() => {}, 20_000);");
+    symlinkSync(Bun.which("nohup")!, join(bin, "nohup"));
+    process.env.PATH = bin;
+    let pid = 0;
+    try { pid = spawnLoop(checkout, root); } finally { process.env.PATH = path; }
+    onTestEnd(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } });
+    expect(Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(pid)]).stdout.toString().trim()).toBe(String(pid));
   });
 });

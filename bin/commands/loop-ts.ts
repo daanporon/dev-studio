@@ -16,7 +16,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, chomp, readJson, run as sh, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { inherit } from "../lib/upkeep";
-import { alive, ensureLockFile, loopPid as loopPidOf, loopUnit, spawnLoop, systemdLoop, takeEnsureLock } from "../lib/loop-unit.ts";
+import { alive, ensureLockFile, loopPid as loopPidOf, loopUnit, spawnLoop, systemdLoop, takeEnsureLock, type EnvEdit } from "../lib/loop-unit.ts";
 
 export { takeEnsureLock };
 
@@ -154,14 +154,14 @@ export function loopControl(STATE_ROOT: string) {
     while (alive(pid) && i < 70) { await Bun.sleep(100); i++; }
   };
 
-  // start [old]: start it and wait (10 s) for a loop other than <old> to hold the lock.
-  const start = async (old?: number): Promise<number> => {
+  // start [old]: start it and wait (10 s) for a loop other than <old> to hold the lock. `env`: for a loop systemd does not run.
+  const start = async (old?: number, env?: EnvEdit): Promise<number> => {
     mkdirSync(STATE_ROOT, { recursive: true });
     if (useSystemd()) {
       const rc = await inherit(["systemctl", "--user", "start", UNIT]);
       if (rc !== 0) return rc;
     } else {
-      spawnLoop(ROOT, STATE_ROOT);
+      spawnLoop(ROOT, STATE_ROOT, env);
     }
     for (let i = 1; i <= 100; i++) {
       const pid = loopPid();

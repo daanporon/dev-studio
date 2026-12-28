@@ -15,9 +15,9 @@ import { herdrPlace } from "../backend/herdr.ts";
 import { tmuxPlace } from "../backend/tmux.ts";
 import { onMac } from "../lib/account-kinds/claude.ts";
 import { stateLabels } from "../lib/host-checks.ts";
-import { ensureLockFile, readSideConfig, takeEnsureLock } from "../lib/loop-unit.ts";
+import { cronLoopEnv, ensureLockFile, readSideConfig, takeEnsureLock } from "../lib/loop-unit.ts";
 import { FIX_SESSION, inDesktopSession, loginKeychainSeen } from "../lib/mac-session.ts";
-import { readJson, stateRoot, writeErr, writeOut } from "../lib/shared";
+import { readJson, ROOT, run as runCommand, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { confirmed, dsBin, inherit } from "../lib/upkeep.ts";
 import { whoAmI } from "../loop/core/whoami.ts";
 import { STUDIO_SQUAD } from "../loop/squad/studio.ts";
@@ -29,7 +29,7 @@ type Env = Record<string, string | undefined>;
 export type Deps = {
   root: string; env: Env;
   out: (s: string) => unknown; err: (s: string) => unknown;
-  loop: Pick<LoopControl, "pid" | "start" | "stop">;
+  loop: Pick<LoopControl, "pid" | "stop"> & { start: () => Promise<number> };
   running: () => Promise<ProjectServer[]>;
   agents: (s: ProjectServer) => Promise<string[] | null>;
   stop: (s: ProjectServer) => Promise<boolean>;
@@ -44,9 +44,10 @@ async function agentsIn(root: string, s: ProjectServer): Promise<string[] | null
 }
 
 function realDeps(): Deps {
-  const root = stateRoot();
+  const root = stateRoot(), loop = loopControl(root);
   return {
-    root, env: process.env, out: writeOut, err: writeErr, loop: loopControl(root), confirmed, lockWaitMs: 30_000,
+    root, env: process.env, out: writeOut, err: writeErr, confirmed, lockWaitMs: 30_000,
+    loop: { ...loop, start: async () => loop.start(undefined, cronLoopEnv(ROOT, (await runCommand(["crontab", "-l"])).out, process.env)) },
     running: () => runningServers(root, stateLabels(root)), agents: (s) => agentsIn(root, s), stop: (s) => stopServerOf(root, s),
     up: (project) => inherit([dsBin(), "up", project, "--no-doctor"]),
   };
@@ -111,7 +112,9 @@ export async function fixSession(argv: string[], d: Deps): Promise<number> {
   const stuck: ProjectServer[] = [];
   try {
     if ((await d.loop.stop()) !== 0 || d.loop.pid() !== undefined) { warn(`the loop did not stop, so the terminal servers were left alone. Run \`${FIX_SESSION}\` again.`); return 1; }
-    for (const s of servers) {
+    // Listed again: until it stopped, the old loop could start a server while the question or the lock wait was open.
+    for (const s of await d.running()) {
+      if (!servers.some((x) => x.project === s.project && x.backend === s.backend)) say(`the loop started the ${s.backend} server of ${s.project} in the meantime`);
       const gone = await d.stop(s).catch(() => false);
       if (gone) say(`stopped the ${s.backend} server of ${s.project}`);
       else { stuck.push(s); warn(`the ${s.backend} server of ${s.project} did not stop: its agents still run outside this session.`); }
