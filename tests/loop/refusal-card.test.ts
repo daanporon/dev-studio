@@ -111,16 +111,43 @@ test.each(["status = 'gone'", "status = 'closed'", "want = 'gone'"])("a poke car
 test("a row left from before, with no member and no claim row, ends on the first pass", () => {
   expect(pokeSetup("/wt|wake:msg", { member: false, episode: null }).gone()).toBe("its member is gone");
 });
-test("another wake's card stays while its episode is open, capped or unsent, and ends when it ended or moved on", () => {
+// The wake row as wake() writes it: poking, not ended.
+const wakeRow = (s: Store, reason: string, episode: string, state = "poking") =>
+  s.db.run("INSERT INTO episodes (project, subject, kind, episode_key, state, source, observed_at) VALUES ('p', '/wt', ?, ?, ?, 'loop', ?)", [`wake:${reason}`, episode, state, T]);
+test.each(["poking", "capped", "unsent"])("another wake's card stays while its episode is the same (%s)", (state) => {
   const { s, gone } = pokeSetup("/wt|wake:pr", { episode: "pr:abc#1" });
-  s.db.run("INSERT INTO episodes (project, subject, kind, episode_key, state, source, observed_at) VALUES ('p', '/wt', 'wake:pr', 'abc', 'poking', 'loop', ?)", [T]);
+  wakeRow(s, "pr", "abc", state);
   expect(gone()).toBe(false);
-  for (const state of ["capped", "unsent"]) {
-    s.db.run("UPDATE episodes SET state = ?, ended_at = ? WHERE kind = 'wake:pr'", [state, T]);
-    expect(gone()).toBe(false);
-  }
-  s.db.run("UPDATE episodes SET state = 'closed' WHERE kind = 'wake:pr'");
+});
+test("a chase poke card ends once the messages that had reached the member are read", () => {
+  const { s, gone } = pokeSetup("/wt|wake:msg-chase", { episode: "msg-chase:sq/builder:1#1" });
+  message(s, 1, T); message(s, 2, null); message(s, 3, null);
+  s.db.run("UPDATE messages SET delivered_at = ? WHERE id = 2", [T - 10]);
+  s.db.run("UPDATE messages SET delivered_at = ? WHERE id = 3", [T + 10]);
+  wakeRow(s, "msg-chase", "sq/builder:1");
+  expect(gone()).toBe(false);
+  s.db.run("UPDATE messages SET read_at = ? WHERE id = 2", [T]);
+  expect(gone()).toBe("its message was handled");
+});
+test("a reload poke card ends once the reload is acknowledged", () => {
+  const { s, gone } = pokeSetup("/wt|wake:reload", { episode: "reload:reload:5#1" });
+  wakeRow(s, "reload", "reload:5");
+  s.db.run("UPDATE members SET reload_at = ?", [T]);
+  expect(gone()).toBe(false);
+  s.db.run("UPDATE members SET reloaded_at = ?", [T + 1]);
   expect(gone()).toBe("what it was about is handled");
+});
+test.each(["all-done", "retest-due"])("a %s poke card ends once the squad no longer asks for it", (reason) => {
+  const { s, gone } = pokeSetup(`/wt|wake:${reason}`, { episode: `${reason}:e#1` });
+  wakeRow(s, reason, "e");
+  // The setup's one unit is still open: not all done, and no retest is due.
+  expect(gone()).toBe("what it was about is handled");
+});
+test("an all-done poke card stays while every unit is still done", () => {
+  const { s, gone } = pokeSetup("/wt|wake:all-done", { episode: "all-done:e#1" });
+  wakeRow(s, "all-done", "e");
+  s.db.run("UPDATE units SET status = 'done'");
+  expect(gone()).toBe(false);
 });
 test("another wake's card ends when the wake moved on to a new episode", () => {
   const { s, gone } = pokeSetup("/wt|wake:pr", { episode: "pr:abc#1" });
