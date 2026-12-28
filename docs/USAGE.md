@@ -2132,6 +2132,14 @@ other account is free, or the role is pinned to this one, it starts on the logge
 gone, the restarted agent says so and the account is held again. Out of credits, a usage limit, the weekly limit and an
 account you switched off still stop it, and a restart the loop or an update makes waits for the login.
 
+**What the board calls it.** A member stopped by its login is labelled **Login ended**, and one that cannot reach
+the Mac's login keychain **Cannot reach the Mac keychain**, on the squad card, in the chat (with a bar above the
+message box) and in the text board. **Usage limit · resets HH:MM** means a real usage limit only.
+
+`/login` sent from the board's chat (or over MCP) types nothing into the agent. The chat answers with the
+`ds account login` line for that agent's account, or, for one that cannot reach the keychain, with the keychain
+repair. A message that only mentions `/login` is sent as usual.
+
 **On a Mac: a login that ended, or a keychain the agents cannot reach.** Claude prints `Not logged in · Please run
 /login` for both, and the repair differs. Only processes started from the Mac's desktop session can search the login
 keychain. When cron starts the loop, the loop, the terminal server it starts (herdr or tmux) and every agent in it run

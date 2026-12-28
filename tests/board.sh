@@ -1358,6 +1358,21 @@ jt "limit: old wait keeps the at-limit indication without a capacity label" "$TM
 jt "limit: old unit wait has no capacity deadline or label" "$TMP/lim3.json" "$LS"' | .units[0].wait_until == null and .units[0].wait_label == null and .units[0].state != "waiting"'
 eq "limit: rendered text has no capacity wait" "$(tb "$LBL" 2>/dev/null | grep -c "parked · resets" || true)" "0"
 has "limit: rendered text retains usage limit" "$(tb "$LBL" 2>/dev/null)" "usage limit: builder-platform"
+# A login stop is named, never as a usage limit; the usage limit keeps its reset time.
+printf '{"status":"running","type":"feature","members":[{"role":"builder","suffix":"login","wt":"wtLg"},{"role":"builder","suffix":"chain","wt":"wtKc"},{"role":"builder","suffix":"usage","wt":"wtUs"}],"units":[]}' > "$SD/lim-sq.json"
+jq -nc '[["wtLg","login"],["wtKc","chain"],["wtUs","usage"]] | map({wt:.[0],who:("builder-"+.[1]),topic:"lim-sq",line:"Not logged in",since:1792144800})' > "$DS_STATE_ROOT/$LBL/loop/limited.json"
+mkdb "$LBL"
+for kv in "wtLg login" "wtKc keychain" "wtUs usage"; do
+  dbw "INSERT INTO episodes (project, subject, kind, squad, started_at, ended_at, episode_key, state, source, observed_at) VALUES ('$LBL', '${kv% *}', 'limited', 'lim-sq', 1, $WU, 'claude/system|x', '${kv#* }', 'loop', 1)"
+done
+render "$LBL" --json > "$TMP/lim4.json"
+jt "limit: a login ended, the keychain and a usage limit are labelled apart" "$TMP/lim4.json" "$LS"' | [.members[].limited.label] | sort == ["Cannot reach the Mac keychain","Login ended","Usage limit"]'
+jt "limit: a login stop has no reset time" "$TMP/lim4.json" "$LS"' | [.members[] | select(.wt!="wtUs") | .limited.wait_label] == [null,null]'
+jt "limit: the usage limit keeps its reset time" "$TMP/lim4.json" "$LS"' | .members[] | select(.wt=="wtUs") | .limited.wait_label | startswith("resets ")'
+LT="$(render "$LBL" 2>/dev/null)"
+has "limit: text board says login ended"     "$LT" "⏸ Login ended: builder-login"
+has "limit: text board says keychain"        "$LT" "⏸ Cannot reach the Mac keychain: builder-chain"
+has "limit: text board keeps the usage limit" "$LT" "⏸ usage limit: builder-usage"
 rm -rf "$DS_STATE_ROOT/$LBL/loop" "$SD/lim-sq.json"
 
 # Per-worker token spend: the loop's --by-worker file (DS_TOKENS_FILE) joins onto members by worktree path.

@@ -283,6 +283,17 @@ test("a limited member: the board data has its reset and a readable line, and th
       expect(bar.querySelector(".cl-txt svg.glyph").getAttribute("data-icon")).toBe("pause");
       expect(t.$(".chat-send").getAttribute("title")).toContain("waits for the usage limit");
     } finally { t.close(); }
+    // The same member stopped by its login: named as that on the bar, with no reset time.
+    const again = openStore(dir);
+    again.db.run("UPDATE episodes SET state = 'login' WHERE kind = 'limited'");
+    const lb = buildBoard("fixture", "", dir) as any;
+    again.close();
+    const lm = lb.squads.find((q: any) => q.topic === "alpha").members.find((x: any) => x.role === "thinker");
+    const t2 = await open({ squads: [{ ...ALPHA, members: ALPHA.members.map((x) => (x.role === "thinker" ? { ...x, limited: lm.limited } : x)) }] }, {}, false);
+    try {
+      const bar = await t2.until(() => t2.$(".chat-limit"), "the login bar");
+      expect(t2.text(bar)).toBe("Login ended · send /login to see the fix");
+    } finally { t2.close(); }
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved);
