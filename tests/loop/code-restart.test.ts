@@ -125,7 +125,8 @@ function spawnLoop(code: string, watch: "0" | "1") {
     HOME: home, DS_STATE_ROOT: state, DS_ORCA_CLI_BIN_DIR: fakeOrca(),
     DS_LOOP_TICK_S: "0.3", DS_LOOP_UPDATE_S: "0", DS_LOOP_CODE_ROOT: code, DS_LOOP_CODE_WATCH: watch, DS_LOOP_CODE_CHECK_MS: "200",
   });
-  const p = Bun.spawn([process.execPath, MAIN], { env, stdout: "ignore", stderr: "ignore" });
+  // As systemd runs it: the loop leaves its successor to systemd (its own: loop-successor.test.ts).
+  const p = Bun.spawn(["sh", "-c", 'SYSTEMD_EXEC_PID=$$ exec "$@"', "sh", process.execPath, MAIN], { env, stdout: "ignore", stderr: "ignore" });
   const db = () => new Database(join(state, "loop.db"), { readonly: true });
   const read = <T>(f: (d: Database) => T): T | null => {
     if (!existsSync(join(state, "loop.db"))) return null;
