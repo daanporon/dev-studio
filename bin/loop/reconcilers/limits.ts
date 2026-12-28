@@ -59,7 +59,7 @@ import { liveAccount, liveOf } from "./record.ts";
 import { liveSquads } from "./liveness.ts";
 import { MOVE, STUDIO_SQUAD, studioReady, studioRestartCmd, studioView } from "../squad/studio.ts";
 import { creditsHoldS, holdCredits, probeCredits } from "../capacity/credits.ts";
-import { heldNotice, holdLogin, isLoginKey, loginClearedAt, loginHold, loginKey, LOGIN_HOLD_S, loginTold, probeLogin } from "../capacity/login.ts";
+import { heldNotice, holdLogin, isLoginKey, loginClearedAt, loginHeldSince, loginHold, LOGIN_HOLD_S, loginTold, probeLogin } from "../capacity/login.ts";
 import { lastStart } from "../squad/member-state.ts";
 import { onContract } from "../squad/backend.ts";
 import { creditsCards } from "../capacity/credits-card.ts";
@@ -367,12 +367,12 @@ function goneOf(ctx: TickCtx, w: Worker): Limit | null {
 
 // claude-login-ended U2: the account it runs on has a live login hold (login.ts) and its own screen shows
 // no login line: it reads limited all the same, with no reset, so it moves off the account. Not a worker
-// that started during the hold: a person asked for that restart (pick.ts), so only its own line counts.
+// that started during the hold (pick.ts lets a restart a person asked for do that): only its own line counts.
 function loginOf(ctx: TickCtx, w: Worker): Limit | null {
   const account = w.m ? liveAccount(w.ow, w.m, ctx.now) : w.account;
   if (!account || account === "-" || loginHold(ctx.store, w.agent, account, ctx.now) === null) return null;
   const started = Number(w.ow.started_at ?? 0) || (w.m ? lastStart(w.m) : 0);
-  if (started > Number(ctx.store.get("episodes", loginKey(w.agent, account))?.started_at ?? 0)) return null;
+  if (started > loginHeldSince(ctx.store, w.agent, account)) return null;
   return { reset: null, notice: heldNotice(w.agent, account), dialog: false, kind: "login", probe: true };
 }
 

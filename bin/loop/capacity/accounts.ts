@@ -40,7 +40,6 @@ export function accountDisabled(store: Store, agent: string, account: string | n
   return store.get("accounts", { agent, account })?.state === DISABLED;
 }
 
-// The holds an enable cleared, as the operator reads them.
 export type Hold = "out-of-credits" | "login";
 
 export function setAccountEnabled(store: Store, req: { agent: string; account: string; enabled: boolean; by: string }, at = now()): { changed: boolean; state: string | null; cleared?: true; holds?: Hold[] } {

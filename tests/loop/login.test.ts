@@ -308,7 +308,6 @@ describe("ds account enable lasts until a login fails again after it", () => {
     expect(held(s, T + 95)).toBe(true);
     expect(ended(s)).toHaveLength(2);
     expect(episode(s, BUILDER)).toMatchObject({ state: "login", ended_at: T + 95 + H });
-    // And a second enable clears that one too.
     enable(s, T + 120);
     await tick(s, T + 125);
     expect(held(s, T + 125)).toBe(false);
@@ -359,7 +358,7 @@ describe("ds account enable lasts until a login fails again after it", () => {
 
 describe("a restart on an account whose login ended", () => {
   const id = (s: Store) => Number(s.get("members", { project: "fx", wt: BUILDER })!.id);
-  // The Builder is pinned to the account; `by` asked for its restart after it last started.
+  // `by` asked for the Builder's restart after it last started.
   function wished(by: string | null, at = T): Store {
     const s = imported();
     on(s, BUILDER, PLAIN);
@@ -367,8 +366,8 @@ describe("a restart on an account whose login ended", () => {
     s.db.run("UPDATE observed_workers SET started_at = ? WHERE wt = ?", [T - 3600, BUILDER]);
     return s;
   }
-  const picked = (s: Store, account: string | null = ACCT) =>
-    pick(s, { project: "fx", role: "builder", squad: "demo", member: id(s), agent: "claude", model: "opus", account, limited: [`claude:${ACCT}=${T + H}`] }, T + 5);
+  const picked = (s: Store, account: string | null = ACCT, limited = [`claude:${ACCT}=${T + H}`]) =>
+    pick(s, { project: "fx", role: "builder", squad: "demo", member: id(s), agent: "claude", model: "opus", account, limited }, T + 5);
   const hold = (s: Store) => holdLogin(s, { agent: "claude", account: ACCT, from: "screen" }, T);
 
   test("a person's goes through; one the loop or an update asked for waits", () => {
@@ -395,10 +394,11 @@ describe("a restart on an account whose login ended", () => {
       disabled: (s) => { setAccountEnabled(s, { agent: "claude", account: ACCT, enabled: false, by: "test" }, T); },
     };
     for (const login of [false, true]) for (const [what, block] of Object.entries(blocks)) {
-      const s = wished("board");
+      const s = wished("board"), waits = () => "wait" in picked(s, ACCT, login ? undefined : []);
       if (login) hold(s);
+      expect([what, login, waits()]).toEqual([what, login, false]);
       block(s);
-      expect([what, login, "wait" in picked(s)]).toEqual([what, login, true]);
+      expect([what, login, waits()]).toEqual([what, login, true]);
     }
   });
 

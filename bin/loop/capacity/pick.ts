@@ -102,7 +102,8 @@ export const rungTag = (r: { agent: string; model: string; plan?: string | null 
 export const accountPlan = (store: Store, agent: string, account: string | null): string | null =>
   account ? (store.get("observed_accounts", { agent, account })?.plan as string | null) ?? null : null;
 export const matchesPlan = (plan: string | null, actual: string | null) => !plan || plan === actual;
-// `until`: when every hold on it is over; `rest`: the same without its login hold and what only repeats that.
+// `until`: when every hold on it is over. `rest`: the same without its login hold and the stamps on a folder that is
+// out for itself (`alone`); a real usage limit has its own account episode, so it stays in `rest`.
 type Acct = { plan: string | null; account: string; pct: number; reset: number | null; weekly: number; wreset: number | null; noWindow: boolean; unknown: boolean; until: number; rest: number; draining: boolean; disabled: boolean; credits?: boolean; login?: boolean; same: string[] };
 
 export const ENV: Record<string, string> = { pick_session_max: "DS_PICK_SESSION_MAX", pick_weekly_max: "DS_PICK_WEEKLY_MAX" };
@@ -606,11 +607,11 @@ function choose(store: Store, req: PickReq, m: Row | null, squad: string | null,
       if (a.disabled) { why.push(`${a.account} ${DISABLED}`); if (account) off = true; continue; }
       if (a.draining && !account) { why.push(`${a.account} draining`); continue; }
       const blocks: (number | null)[] = [];
-      const loginEnded = a.login && !passLogin, until = a.login && passLogin ? a.rest : a.until;
+      const passed = passLogin && a.login, until = passed ? a.rest : a.until;
       if (until > now) {
-        blocks.push(until); why.push(`${a.account} ${a.credits ? OUT_OF_CREDITS : loginEnded ? LOGIN_ENDED : "limited"}`);
+        blocks.push(until); why.push(`${a.account} ${a.credits ? OUT_OF_CREDITS : a.login && !passed ? LOGIN_ENDED : "limited"}`);
         if (a.credits) broke.add(`${r.agent}:${a.account}`);
-        else if (loginEnded) loggedOut.add(`${r.agent}:${a.account}`);
+        else if (a.login && !passed) loggedOut.add(`${r.agent}:${a.account}`);
       }
       if (["claude", "muse"].includes(r.agent) && a.weekly >= wmax) { blocks.push(a.wreset); why.push(`${a.account} weekly ${a.weekly}% >= ${wmax}%`); }
       if (!account && !a.noWindow) {

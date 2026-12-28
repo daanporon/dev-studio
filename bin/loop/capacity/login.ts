@@ -80,6 +80,11 @@ export function clearLogin(store: Store, agent: string, account: string, by: str
   });
 }
 
+// When the account's newest hold started, 0 when it never had one.
+export function loginHeldSince(store: Store, agent: string, account: string): number {
+  return Number(store.get("episodes", loginKey(agent, account))?.started_at ?? 0);
+}
+
 // When the account's hold was cleared, 0 while nothing cleared it since its last hold started.
 export function loginClearedAt(store: Store, agent: string, account: string): number {
   const hold = store.get("episodes", loginKey(agent, account));
