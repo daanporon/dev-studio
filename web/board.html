@@ -3039,6 +3039,10 @@ function OpenCell({ s, onGo }) {
 function githubTile(g) {
   const none = { level: "", detail: "", tip: "" };
   if (!g) return none;
+  if (g.level === "nologin") {
+    const said = "GitHub is not logged in on this host";
+    return { level: "crit", tip: "\n" + said + ". Run gh auth login on this host.", detail: said + " \u2192 gh auth login", value: "GitHub no login", note: "run gh auth login" };
+  }
   const at = (t) => (t ? new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : "?");
   const tip = `\nGitHub API ${g.remaining ?? "?"}/${g.limit ?? "?"} left` + (g.interval_s ? " \u00b7 reads every " + g.interval_s + " s" : "") + (g.reset_at ? " \u00b7 resets " + at(g.reset_at) : "") + (g.error ? " \u00b7 " + g.error : "");
   const resets = "resets " + at(g.reset_at), waiting = " \u00b7 " + (g.waiting || []).length + " waiting to merge";
