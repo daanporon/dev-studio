@@ -424,7 +424,7 @@ async function restart(req: Request) {
     // does nothing there, and one left over from the failed try would refuse every later press.
     const failed = String(m!.want_result ?? "").startsWith("failed");
     const stuck = m!.want === "running" && (failed || crashCapped(s, m!));
-    if (!stuck && pendingMember(m, "restart")) no(409, LOOP_WAIT);
+    if (!stuck && pendingMember(m!, "restart")) no(409, LOOP_WAIT);
     if (stuck) s.want("member", String(m!.id), "running", { by: "board", why: "board restart", rearm: true, ...(failed ? {} : { payload: { why: "start" } }) });   // a capped wish was acted on: not its old prompt
     const w = s.wishOnce(String(m.id), "restart", { by: "board", mode: "now", why: "board restart" });
     return { id: w.row.id } as Row;
