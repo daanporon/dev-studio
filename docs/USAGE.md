@@ -2387,7 +2387,8 @@ then propagate differently:
   next call. Nothing to do.
 - **Loop code** (`bin/**/*.ts`, the migrations) — the running loop compares its commit with
   the checkout's between ticks and, when the new commits change loop code, exits for systemd to
-  start the new code (`bin/loop/core/code-watch.ts`, event `loop_code_changed`). A plain `git pull`
+  start the new code, or starts it itself where there is no systemd (a Mac)
+  (`bin/loop/core/code-watch.ts`, event `loop_code_changed`). A plain `git pull`
   is enough; the loop restarts itself within about 10 seconds, and a pull of docs or tests alone
   restarts nothing.
 - **Instructions** (`roles/*.md`, `conventions/*.md`, `AGENTS.md`) — a running agent

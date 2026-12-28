@@ -5,7 +5,7 @@
 // loop on code from before the board page it served. So main.ts keeps the commit it booted on and,
 // between ticks and at most every CODE_CHECK_MS, reads the checkout's HEAD again. A new HEAD whose diff
 // touches loop code (`isLoopCode`) is a restart: main.ts drains, logs `loop_code_changed` and exits 75,
-// and systemd (Restart=on-failure) or the minutely `loop.sh --ensure` starts the new code. A new HEAD
+// and systemd (Restart=on-failure) or, elsewhere, main.ts itself starts the new code. A new HEAD
 // that changes no loop code (docs, tests, the page, roles) is adopted with no restart. A failed git read
 // skips the check until the next one and never exits. Edits without a commit are not seen, on purpose:
 // roles never edit the host checkout.
@@ -25,7 +25,7 @@ export function codeWatchOn(stateRoot: string, root: string, env: Record<string,
 
 // bin/commands/update-host-ts.ts holds the checkout while it runs (reset, install, maybe a reset back): no
 // restart then, so a failed install's rollback never finds a loop already on (and migrated to) the new commit.
-// update-host restarts the loop itself when it is done. A hold whose pid is gone counts for nothing.
+// update-host has the loop restarted when it is done. A hold whose pid is gone counts for nothing.
 export function hostUpdateHold(stateRoot: string): string { return join(stateRoot, "loop", "host-update.hold"); }
 export function hostUpdateRunning(stateRoot: string): boolean {
   let pid: number;
