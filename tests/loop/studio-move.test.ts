@@ -675,6 +675,15 @@ describe("Studio menu U2: Restart Studio from the board, now or when idle", () =
   const claim = (s: Store, episode: string, state: string, ended: number | null) =>
     s.upsert("episodes", { project: "fx", subject: MOVE, kind: "action:studio-move" }, { episode_key: episode, state, started_at: T, ended_at: ended, source: "loop", observed_at: T });
 
+  test("a restart asked by `ds restart` tells the new Studio that command restarted it", async () => {
+    const s = rig(), r = restarter(s);
+    expect(boardRestart(s, "fx", T, "now", "command")).toBe("wanted");
+    await r.tick(T + 10);
+    const start = r.orca.of("studio-start");
+    expect(start).toHaveLength(1);
+    expect(start[0]!.args[5]).toContain("the operator restarted it with `ds restart`, on claude:acct-a");
+  });
+
   test("an idle restart on a working Studio files no move; the first idle moment restarts it once, on its own account and model", async () => {
     const s = rig({ draft: "half a thought" }), r = restarter(s);
     expect(boardRestart(s, "fx", T, "idle")).toBe("wanted");
