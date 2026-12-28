@@ -153,7 +153,7 @@ Slash commands you type in the Studio:
 | `/ds-q` | Answer a squad's open questions (typed in its Lead or Thinker, not the Studio) |
 | `/ds-pause`, `/ds-resume` | Stop work and keep its worktrees, then carry on |
 | `/ds-suspend <topic>` | Remove a squad's worktrees, keep its state and branches |
-| `/ds-restart` | Start roles fresh: a project, a squad or one role |
+| `/ds-restart` | Start roles fresh: a project and its Studio, a squad or one role |
 | `/ds-close-squad <topic>` | Close a finished squad |
 | `/ds-roles`, `/ds-limits`, `/ds-accounts` | Change models, limits and accounts |
 | `/ds-update` | Pull dev-studio and bring running squads up to date |

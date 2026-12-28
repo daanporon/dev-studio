@@ -187,6 +187,10 @@ eq "the same row without the credits kind would stamp" "$(lim "wt-acct${T}-${T}$
 LOGIN="Invalid API key · Please run /login"
 eq "member with account: ended login -> no limit stamped" "$(lim "wt-acct${T}-${T}$LOGIN${T}-${T}login")" "- - "
 eq "ended login keeps a timing-only episode" "$(cut -f2-4 "$TMP/lim-state/.accounts.episodes" | tr '\t' ' ')" "1003600 - -"
+# a keychain the agent cannot reach (5th field keychain) says nothing about the account either
+UNLOCK="Not logged in · Please run /login · Run in another terminal: security unlock-keychain"
+eq "member with account: unreachable keychain -> no limit stamped" "$(lim "wt-acct${T}-${T}$UNLOCK${T}-${T}keychain")" "- - "
+eq "unreachable keychain keeps a timing-only episode" "$(cut -f2-4 "$TMP/lim-state/.accounts.episodes" | tr '\t' ' ')" "1003600 - -"
 
 # timing-only episode for a skipped notice: recorded without an account, blocks nothing
 lim "wt-noacct${T}-${T}$RESET" >/dev/null

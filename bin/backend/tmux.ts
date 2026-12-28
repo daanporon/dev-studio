@@ -318,14 +318,18 @@ export function tmuxBackend(o: TmuxOptions): TmuxBackend {
   };
 }
 
+const safeName = (project: string): string => project.replace(/[^A-Za-z0-9_.-]/g, "-");
+/** Where a project's tmux server is: its socket name (`-L`) and its log. */
+export const tmuxPlace = (stateRoot: string, project: string): { socket: string; log: string } =>
+  ({ socket: `ds-${safeName(project)}`, log: join(stateRoot, project, "loop", "tmux-server.log") });
+
 // The project's tmux backend: socket `-L ds-<project>`, its server in the unit ds-tmux-<project>,
 // logging to <stateRoot>/<project>/loop/tmux-server.log.
 export function projectTmux(project: string, o: { stateRoot: string } & Partial<TmuxOptions>): TmuxBackend {
-  const safe = project.replace(/[^A-Za-z0-9_.-]/g, "-");
-  const { stateRoot, ...rest } = o;
+  const { stateRoot, ...rest } = o, { socket, log } = tmuxPlace(stateRoot, project);
   return tmuxBackend({
-    socket: `ds-${safe}`,
-    server: { name: `tmux-${safe}`, log: join(stateRoot, project, "loop", "tmux-server.log") },
+    socket,
+    server: { name: `tmux-${safeName(project)}`, log },
     ...rest,
   });
 }

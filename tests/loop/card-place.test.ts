@@ -148,7 +148,7 @@ describe("loopnotes U3: cards that need a person", () => {
 const PLACES: Record<"needs" | "squad" | "quiet", string[]> = {
   needs: ["board_tls", "board_stopped", "link_stopped", "remove_stopped", "pr_read_failing", "ticket_watch_failed", "start_failed",
     "agent_busy", "start_stuck", "start_blocked", "host_tidy", "settings_file", "send_failed",
-    "action_unhandled", "pr_answer_empty", "pr_human_gates", "leftover_stuck", "merge_card", "out_of_credits", "login_ended", "agent_broken",
+    "action_unhandled", "pr_answer_empty", "pr_human_gates", "leftover_stuck", "merge_card", "out_of_credits", "login_ended", "keychain_unseen", "agent_broken",
     "agent_unknown", "agent_rebroke", "studio_limited", "studio_context", "studio_adopt", "studio_start", "studio_move_up",
     "studio_move_backend", "restart_failed", "lifecycle_failed", "cancel_failed", "account_skills", "questions_dropped", "debrief",
     "archive_slow", "permission_prompt", "dialog_held", "self-review", "reset_expiring", "runaway_unit", "runaway_pause",

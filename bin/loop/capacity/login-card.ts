@@ -14,10 +14,18 @@
 // member moved: one quiet card, subject `login.moved|<agent>/<account>`, card kind login_moved, cleared when
 // the hold ends. The members seen on a held account are kept in the episode
 // {subject login.card|<agent>/<account>, kind login-seen}, state {hold, wts}.
+//
+// `keychainCard`: one card per project, subject `keychain.card`, card kind keychain_unseen, while any of its agents
+// cannot reach the Mac's login keychain (an open `limited` episode with state `keychain`, limits.ts). Their accounts
+// are fine, so there is no Log in again: the card gives the repair of the session they run in (lib/mac-session.ts).
 import { alertId } from "../core/actuator.ts";
 import type { Action, TickCtx } from "../core/plugins.ts";
-import type { Row } from "../core/store.ts";
+import type { Row, Store } from "../core/store.ts";
 import { SWITCH_OFF, stuck } from "./credits-card.ts";
+import { hasServer, serverStop, type ServerBackend } from "../../backend/project-servers.ts";
+import { desktopSession, outsideFix, outsideText } from "../../lib/mac-session.ts";
+import { hostOf, onSide, sideBackend, squadBackend } from "../squad/backend.ts";
+import { studioBackend } from "../squad/studio.ts";
 import { liveLoginHolds, type LoginHold } from "./login.ts";
 import type { Picker, Worker } from "../reconcilers/limits.ts";
 
@@ -25,6 +33,8 @@ export const LOGIN_KIND = "login_ended";
 export const LOGIN_MOVED_KIND = "login_moved";
 export const LOGGED_IN = "Logged in";
 export { SWITCH_OFF };
+export const KEYCHAIN = "keychain";                  // the limited episode's state
+export const KEYCHAIN_CARD = "keychain_unseen";      // the card's kind
 const CARD = "login.card|", MOVED = "login.moved|";
 
 type On = { w: Worker; studio: boolean; stuck: boolean };
@@ -42,10 +52,9 @@ export function cardText(label: string, cmd: string, who: string[]): string {
   return `${label}: login ended — press Log in again here if it shows, or run \`${cmd}\`. Stuck on it: ${who.join(", ")}. A login made there ends this by itself; after a /login in a terminal press ${LOGGED_IN}, or ${SWITCH_OFF} to disable the account and restart them.`;
 }
 
-// One tick's cards. `workers` are the project's running members the limits reconciler looked at.
-export function loginCards(ctx: TickCtx, pick: Picker, workers: { w: Worker; studio: boolean }[]): Action[] {
-  const { store, project: P, now: t } = ctx;
-  const actions: Action[] = [];
+// The project's cards as their alert claims tell them: the episode a card is up with, and its clear.
+function claims(ctx: TickCtx, actions: Action[]) {
+  const { store, project: P } = ctx;
   const claim = (subject: string, kind: string) => store.get("episodes", { project: P, subject, kind: `action:${kind}` });
   const up = (subject: string): string | null => {
     const sent = claim(subject, "alert")?.episode_key;
@@ -56,6 +65,46 @@ export function loginCards(ctx: TickCtx, pick: Picker, workers: { w: Worker; stu
     const ep = up(subject);
     if (ep) actions.push({ project: P, squad: null, member: null, subject, kind: "alert-clear", episode: `cleared@${ep}`, payload: { target: "project", id: alertId(subject, ep) } });
   };
+  return { claim, up, clear };
+}
+
+/** The project terminal server a worker runs in: null on Orca (its own app) or on a side host (its record is there). */
+export function serverOf(store: Store, project: string, w: Worker, studio: boolean): ServerBackend | null {
+  if (onSide(w.m?.host)) return null;
+  const b = studio ? studioBackend(store.get("projects", { label: project })) : squadBackend(store, project, w.squad);
+  return hasServer(b) ? b : null;
+}
+
+/** The project's one keychain card: raised while any of `workers` cannot reach the login keychain, else cleared. */
+export function keychainCard(ctx: TickCtx, workers: { w: Worker; studio: boolean }[]): Action[] {
+  const { store, project: P, now: t } = ctx, actions: Action[] = [], { up, clear } = claims(ctx, actions), subject = "keychain.card";
+  const on = workers.filter(({ w }) => store.get("episodes", { project: P, subject: w.wt, kind: "limited" })?.state === KEYCHAIN);
+  if (!on.length) { clear(subject); return actions; }
+  if (up(subject)) return actions;
+  // One repair per host, each side host by name: a project's tmux socket is called the same on every host, so a side
+  // host's line pasted here would stop this host's agents. A herdr socket's path is known on its own host only.
+  const servers = new Map<string, Set<ServerBackend>>();
+  for (const { w, studio } of on) {
+    const b = onSide(w.m?.host) ? sideBackend(store, P, w.squad) : serverOf(store, P, w, studio), h = hostOf(w.m);
+    const bs = servers.get(h) ?? new Set<ServerBackend>();
+    if (b && hasServer(b)) bs.add(b);
+    servers.set(h, bs);
+  }
+  const fix = [...servers].sort(([a], [b]) => Number(onSide(a)) - Number(onSide(b))).map(([h, bs]) => {
+    const stops = () => [...bs].map((b) => serverStop(store.root, P, b));
+    if (!onSide(h)) return outsideFix({ stops: stops(), project: P, desktop: desktopSession() });
+    return `on ${h}: ${bs.has("herdr") ? `run \`ds doctor\` and use the line it gives on the login keychain row of ${h}, on that Mac's own desktop` : outsideFix({ stops: stops(), desktop: true })}`;
+  }).join(". Also ");
+  const who = on.map(({ w, studio }) => (studio ? "the Studio" : `${w.who} (${w.squad})`) + (onSide(w.m?.host) ? ` on ${hostOf(w.m)}` : ""));
+  actions.push({ project: P, squad: null, member: null, subject, kind: "alert", episode: `keychain|${P}@${t}`, payload: {
+    title: "Agents cannot reach the Mac's login keychain", card: KEYCHAIN_CARD,
+    text: `${outsideText(`the agents of ${P} run`)}. Seen on: ${who.join(", ")}. To repair it, ${fix}.` } });
+  return actions;
+}
+
+// One tick's cards. `workers` are the project's running members the limits reconciler looked at.
+export function loginCards(ctx: TickCtx, pick: Picker, workers: { w: Worker; studio: boolean }[]): Action[] {
+  const { store, project: P, now: t } = ctx, actions: Action[] = [], { claim, up, clear } = claims(ctx, actions);
   const live = new Set<string>();
   for (const h of liveLoginHolds(store, t) as LoginHold[]) {
     const key = name(h), base = `login|${key}@${h.started}`, subject = `${CARD}${key}`;

@@ -430,7 +430,7 @@ host, and a host that already runs a main loop's project cannot join.
 
 `ds doctor [--json] [--wait <s>]` asks the running loop to check its own host and prints what it found: tools
 (`git jq bun crontab`, the agents' binaries; the install checks the same list), the `gh` login (a token kept in the system keyring fails, with the
-`--insecure-storage` fix), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` is there, herdr is the pinned version; a `DS_HERDR_BIN` of
+`--insecure-storage` fix; on a Mac it passes when the loop and its terminal servers can reach the login keychain), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` is there, herdr is the pinned version; a `DS_HERDR_BIN` of
 another version only warns; with no project yet, Orca only when it is installed), a project's herdr server of
 another release,
 and free disk. Main's own block adds one `WARN  studio  no Studio running for <label> since <time>` line for each project whose Studio is
@@ -1211,6 +1211,20 @@ Focus and lanes act only when `max_builders` is set; its default is no limit.
 
 Settings (`focus_squad`, `max_builders`, `max_light_builders`, `light_lane_cpu_h`):
 [`settings.md`](settings.md#limits-thresholds-the-board-and-loop-use).
+
+## Restart a project or a squad
+
+```sh
+bin/ds restart your-app                    # every agent of the project, and its Studio
+bin/ds restart your-app --topic login      # one squad, without the Studio
+bin/ds restart your-app --role builder     # one role in every squad, without the Studio
+bin/ds restart your-app --role studio      # only the Studio
+```
+
+The loop stops and starts them; each starts fresh from its journal. A suspended squad is skipped and named. The
+Studio restarts at once, also mid-turn, as with **Restart now** in [the Studio menu](#bring-it-up-per-project): run from the
+Studio, the command ends that session. A Studio that is not running is skipped and said. One that is starting or
+moving, or that the loop cannot tell apart from other terminals, is not restarted and the command exits non-zero.
 
 ## Recover a wedged or dead role
 
@@ -2046,7 +2060,8 @@ each account. On a phone (600 px and narrower) each account is one card.
 a name made from the login folder's path, not in `<folder>/.credentials.json`. dev-studio reads that entry and
 never writes it. `ds doctor`'s **agent logins** rows say whether each Claude login was found by file, by Keychain,
 by neither, or is unknown (a locked Keychain, as after a reboot before you log in; the account is not counted as
-logged out for that). Because the entry belongs to the folder's path:
+logged out for that). Its **login keychain** row fails when the loop or a running terminal server cannot reach that
+Keychain ("Log an account in again", below). Because the entry belongs to the folder's path:
 
 - `ds account move` of such a login is refused: log in again in a new folder (`ds account add`);
 - `ds account login` and the board's **Log in again** are refused too: run the `claude auth login` line the
@@ -2106,6 +2121,30 @@ login it was (`that was <label>'s login, not <account>'s`) and changes nothing; 
 finished within 30 minutes. The scratch folder is removed either way. It is refused for a removed account, an
 agent with no login command (Muse), an account whose login id dev-studio has never read, while an add or login
 of the same account is running, and with `--host` or `--dir`.
+
+**On a Mac: a login that ended, or a keychain the agents cannot reach.** Claude prints `Not logged in · Please run
+/login` for both, and the repair differs. Only processes started from the Mac's desktop session can search the login
+keychain. When cron starts the loop, the loop, the terminal server it starts (herdr or tmux) and every agent in it run
+outside that session, so every account looks logged out there while all of them are fine. To tell them apart:
+
+| What you see | What it is | What to do |
+| --- | --- | --- |
+| Claude's line ends in `· Run in another terminal: security unlock-keychain` | the agent cannot reach the keychain | the card below |
+| The plain line, and `ds doctor` fails on **login keychain** | the same | the card below |
+| The plain line, and **login keychain** passes | the login ended | **Log in again**, above |
+
+For a keychain the agents cannot reach, the board shows one card per project under Needs you, **Agents cannot reach the
+Mac's login keychain**. The account is not held and no agent moves to another account, because every account would fail
+the same way. Logging in again does not help. The card names the agents and gives one line to paste in Terminal on the
+Mac's own desktop, not over SSH: it stops the loop and the project's terminal server, starts both again from there and
+ends with `ds doctor`. Its agents stop with the server and start again from their journals. The card goes away when no
+agent of the project shows the state. When nobody is logged in on the Mac's desktop, the card says to run
+`security unlock-keychain` instead. A terminal server that was started before dev-studio kept this record counts as
+unknown: `ds doctor` then says nothing about it, and the plain line reads as a login that ended.
+When agents on a side host are affected, the card gives that host its own repair, by name: paste that line on that Mac,
+not here. For a herdr server on a side host it gives no line and points at the **login keychain** row of that host in
+`ds doctor`. The loop here cannot read a side host's record, so it takes the plain line there as a login that ended:
+check that row first.
 
 **`--dir`: a folder that is already logged in.** dev-studio uses the folder where it is. It never moves,
 copies, writes or deletes it. On the board, give its full path in **Existing folder**, or press **Add** on a
@@ -2590,7 +2629,7 @@ removal closes the Studio. Use `bin/ds remove-project` or the board ([Remove a p
 - `/ds-accounts [list | disable|enable <agent>:<account|label>]` — list the accounts agents run on (with `state`), or switch one off/on host-wide (`bin/ds account`). No pick uses a disabled account; members running on it switch at their next restart. See `docs/settings.md` (Accounts). The board's Accounts table has a **Free resets** cell per account (`2 · first by 10 Dec` = two resets left, the earliest use-by date; a grant with none left or past its use-by date is not shown or counted; hover for each grant's label, what it refills, use-by date and left/total; `0`, `not reported` for Muse, `?` when unknown), and the text board's account strip adds `free resets <n>`. Click any account row to open it: each grant is listed with what it refills, left/total and use-by date and, when the provider says it is usable now, a **Use** button (it asks first); the opened account also holds its **Enable/Disable** button, and the roles table when it has roles. The closed row shows only the summary and a small marker for a use in the last hour. A grant usable now has a **Use** button: it asks first (a reset cannot be undone), then the loop uses that grant once (`POST /api/account-reset`; a second press waits for the first) and a toast says what happened (`reset used`, `nothing to reset` keeps the grant, `no grant left`, `already used`, `failed`; `skipped` when you pressed **Skip** after the loop had filed its own use); the cell shows `last HH:MM · <outcome>` for an hour (not a `skipped` one while that grant still reads `skipped` in the cell) and the accounts are read again. **A reset is also used automatically before it expires:** 3 hours before its use-by the loop uses a grant that is usable now and has one left, on any account, switched-off ones included (the event feed says so, and the cell shows the same `last HH:MM` line). After `nothing to reset` or a failure it tries again hourly until the use-by; a grant with no use-by date is never used this way. A reset cannot be undone; `reset_auto_use_h` sets the hours, and `0` turns it off (`ds host set local reset_auto_use_h 0`, `docs/settings.md`). **When each reset will be used** is shown per grant, in the cell and in the opened row's **Auto-use** column: `auto-use 10 Dec 20:00`, `skipped`, or `auto-use off` at `0` (nothing for a grant with no use-by date or none left). In the opened row, **Skip** keeps the loop from using that one grant, also a use it has already filed and not yet sent (a call already running finishes), and **Use** still uses a skipped grant; **Auto-use again** undoes it; it takes effect on a paused project too. The text board's account strip adds `auto-use <day HH:MM>` for the account's next planned use. **You are warned first:** a day before that automatic use (`reset_heads_up_h`, `0` = no card) every project that is up shows a Needs-you card `<account>: free reset expires <day HH:MM>`, naming the grant, what it refills and when the loop will use it. **Use now** uses it at once, by the Use button's rules (a toast says what happened, or why it could not); **Skip** stops the automatic use of that grant. While a press is open the account shows its line: `use in progress` while a try runs, and `waiting: <why> · next try HH:MM` when the provider did not answer and the loop will try again; its **Cancel** button ends a waiting press (`cancelled`, never tried again), and a try that is already running finishes first and keeps its outcome. A cancelled loop press is not filed again for an hour. Either one clears the card on every board; **Dismiss** clears only the one you dismissed and changes nothing. If Use now finds nothing to reset, the card does not come back; the loop still tries to use the reset itself in its last hours. An MCP client's `answer` can do the same, and its Use now is recorded as `mcp:<name>`, or refused with the reason when it cannot run. While the account's resets cannot be read, Use now is refused and the card stays. The card also goes by itself once the reset is used, gone, expired, skipped or no longer usable now. The Accounts section has the same switch: an **Enable/Disable** button in each opened row (`POST /api/account`; disabling an agent's last enabled account asks first). The section shows one row per enabled login, tagged `Orca + ds`, `ds only` or `system`, with the `default` chip on dev-studio's default, a warning for a login found in two or more folders and a **folder missing** warning. A disabled account leaves it once no role runs on it (until then: a dimmed row with a `disabled` badge, no top-strip flag), as does a login folder no account uses (`folder only`); the header says how many are hidden. **Manage**, at the top of the section, opens **Settings → Accounts**, which lists every account and `folder only` login with its tag, warnings and the same switch (a `folder only` login is not an account and has none), and adds and moves accounts ([Accounts](#accounts)). The text board lists every account.
 - `/ds-mode [<project>] [<mode>]` — view or change a project's ship mode.
 - `/ds-reload [<project>]` — reload instructions: yourself in a role terminal (a Lead also writes a reload wish per running child), or all squads from the Studio.
-- `/ds-restart [<project>] [--topic …] [--role …]` — restart roles fresh: a whole project, one squad, or one role. Each restart picks from the top of its role, tier and current phase ladder before stopping anything. With no room, a running member stays put (`WAIT <epoch>`, exit 3); a stopped member waits for the next free pick. Direct `restart-role.sh` placement flags (`--agent`, `--model`, `--effort`, `--account`) force a choice, with an active member override taking priority. `/ds-resume --suspended` restores a suspended squad's conversation.
+- `/ds-restart [<project>] [--topic …] [--role …]` — restart roles fresh: a whole project and its Studio, one squad, or one role. It runs `bin/ds restart` ([below](#restart-a-project-or-a-squad)). Each restart picks from the top of its role, tier and current phase ladder before stopping anything. With no room, a running member stays put (`WAIT <epoch>`, exit 3); a stopped member waits for the next free pick. Direct `restart-role.sh` placement flags (`--agent`, `--model`, `--effort`, `--account`) force a choice, with an active member override taking priority. `/ds-resume --suspended` restores a suspended squad's conversation.
   An unknown project, squad or role is refused, and a restart wish that cannot be written is named and the command exits non-zero (so do `update-squads.sh` and `/ds-dismiss-fix` for their writes).
 - `/ds-suspend <topic>` — suspend a squad: remove its worktrees to free terminal slots, keep state, branches, and conversations.
 - `/ds-pause <project|squad|member> <project> [squad] [role] [suffix]` — checkpoint and pause work without removing worktrees.

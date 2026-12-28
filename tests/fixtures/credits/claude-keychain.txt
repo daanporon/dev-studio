@@ -1,0 +1,3 @@
+● Bash(make)
+  ⎿  Not logged in · Please run /login · Run in another terminal: security
+     unlock-keychain
