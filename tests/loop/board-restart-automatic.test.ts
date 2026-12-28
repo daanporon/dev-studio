@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buildBoard } from "../../bin/board/board-data.ts";
 import { importJson } from "../../bin/loop/db/import-json.ts";
 import { open, type Row, type Store } from "../../bin/loop/core/store.ts";
 
@@ -29,6 +30,7 @@ afterAll(async () => { server.kill(); await server.exited; s.close(); rmSync(dir
 async function press(path: string, body: Row): Promise<number> {
   return (await fetch(url + path, { method: "POST", headers: { Origin: url, "Content-Type": "application/json" }, body: JSON.stringify({ project: "fx", topic: "demo", ...body }) })).status;
 }
+const pending = () => (buildBoard("fx", "", dir) as any).squads.find((q: any) => q.topic === "demo").members.find((m: any) => m.wt === wt).wish.pending;
 const wish = () => s.db.query("SELECT restart_by, restart_mode FROM members WHERE project = 'fx' AND wt = ? ORDER BY id DESC").get(wt);
 
 for (const [what, path, body] of [
@@ -46,3 +48,10 @@ for (const [what, path, body] of [
     }
   });
 }
+
+test("the page is told which pending restart is automatic, so its button stays on for one", () => {
+  for (const [by, automatic] of [["update-squads", true], ["loop", true], ["seed", true], ["board", undefined], [null, undefined]] as const) {
+    s.db.run("UPDATE members SET placed_at = ?, restart_at = ?, reload_at = ?, reload_by = ?, restart_by = ? WHERE project = 'fx' AND wt = ?", [PLACED, PLACED + 60, PLACED + 90, by, by, wt]);
+    expect(pending().map((p: any) => [p.wish, p.automatic])).toEqual([["restart", automatic], ["reload", undefined]]);
+  }
+});
