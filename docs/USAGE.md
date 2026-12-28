@@ -2122,6 +2122,14 @@ finished within 30 minutes. The scratch folder is removed either way. It is refu
 agent with no login command (Muse), an account whose login id dev-studio has never read, while an add or login
 of the same account is running, and with `--host` or `--dir`.
 
+**What the board calls it.** A member stopped by its login is labelled **Login ended**, and one that cannot reach
+the Mac's login keychain **Cannot reach the Mac keychain**, on the squad card, in the chat (with a bar above the
+message box) and in the text board. **Usage limit · resets HH:MM** means a real usage limit only.
+
+`/login` sent from the board's chat (or over MCP) types nothing into the agent. The chat answers with the
+`ds account login` line for that agent's account, or, for one that cannot reach the keychain, with the keychain
+repair. A message that only mentions `/login` is sent as usual.
+
 **On a Mac: a login that ended, or a keychain the agents cannot reach.** Claude prints `Not logged in · Please run
 /login` for both, and the repair differs. Only processes started from the Mac's desktop session can search the login
 keychain. When cron starts the loop, the loop, the terminal server it starts (herdr or tmux) and every agent in it run

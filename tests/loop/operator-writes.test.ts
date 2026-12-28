@@ -236,3 +236,23 @@ test("sameRepo: home_repo, the label or the squad's repo, without path: or a tra
   expect(["other/repo", "", null, undefined, 3, "/src"].map((r) => sameRepo(r, o))).toEqual([false, false, false, false, false, false]);
   expect(sameRepo("-", { label: "demo" })).toBe(false);
 });
+
+test("a bare /login is refused with the repair and nothing is filed; a message that mentions it is sent", () => {
+  const s = seed();
+  const chat = (text: string) => chatCore(s, { project: "demo", topic: "sq", wt: BUILDER, text }, "board");
+  const filed = () => (s.db.query("SELECT COUNT(*) AS n FROM requests WHERE kind = 'chat'").get() as Row).n;
+  for (const text of ["/login", "  /LOGIN \n"]) {
+    const r = refusal(() => chat(text));
+    expect(r.status).toBe(409);
+    expect(r.message).toContain("`ds account login system`");
+  }
+  expect(filed()).toBe(0);
+  chat("how do I use /login");
+  expect(filed()).toBe(1);
+  s.db.run("INSERT INTO episodes (project, subject, kind, squad, started_at, episode_key, state, source, observed_at) VALUES ('demo', ?, 'limited', 'sq', 1, 'claude/work|x', 'login', 'loop', 1)", [BUILDER]);
+  expect(refusal(() => chat("/login")).message).toContain("`ds account login work`");
+  s.db.run("UPDATE episodes SET state = 'keychain' WHERE subject = ?", [BUILDER]);
+  const kc = refusal(() => chat("/login")).message;
+  expect(kc).toContain("cannot reach the Mac's login keychain");
+  expect(kc).not.toContain("ds account login");
+});

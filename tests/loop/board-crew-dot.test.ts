@@ -6,7 +6,7 @@ const page = readFileSync(join(import.meta.dir, "..", "..", "web", "board.html")
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
 const STOP_WHY = { restart: "restart asked for" };
 const pauseLabel = (s: string) => ({ pausing: "Pausing", paused: "Paused", resuming: "Resuming" } as Record<string, string>)[s] ?? s;
-const crewDot: (s: any, m: any) => { cls: string; why: string } = new Function("STOP_WHY", "pauseLabel", `${cut("crewDot")} return crewDot;`)(STOP_WHY, pauseLabel);
+const crewDot: (s: any, m: any) => { cls: string; why: string } = new Function("STOP_WHY", "pauseLabel", `${page.match(/^const loginStop = .*$/m)?.[0] ?? ""}\n${cut("crewDot")} return crewDot;`)(STOP_WHY, pauseLabel);
 const squad = { lead: { verdict: null } };
 const member = { role: "builder", state: "working" };
 
@@ -18,6 +18,8 @@ test("a healthy working, waiting or done member keeps its run-state dot", () => 
 
 test("red: usage limit, a stuck Lead and a gone member name their reason", () => {
   expect(crewDot(squad, { ...member, limited: { line: "100% session", switching: false } })).toEqual({ cls: "bad", why: "usage limit: 100% session" });
+  for (const [kind, label] of [["login", "Login ended"], ["keychain", "Cannot reach the Mac keychain"]])
+    expect(crewDot(squad, { ...member, limited: { kind, label, line: "Not logged in", switching: false } })).toEqual({ cls: "bad", why: label });
   const lead = { role: "lead", state: "done" };
   for (const verdict of ["hung", "unreachable", "idle with mail"]) {
     const d = crewDot({ lead: { verdict } }, lead);
