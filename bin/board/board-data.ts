@@ -762,7 +762,10 @@ function readLimitedFor(db: Db, label: string): any[] {
     .filter((r) => NOW() - (Number(r.mtime) || 0) <= 600).map((r) => parse(r.doc)).filter(Boolean);
 }
 
-// A limited member's board facts: when its limit ends (the open `limited` episode's end, else the member's
+// What a member stopped by its login is labelled, by its `limited` episode's state; any other state is a usage limit.
+const LOGIN_LABELS: Record<string, string> = { login: "Login ended", keychain: "Cannot reach the Mac keychain" };
+
+// A limited member's board facts: its `label` (every surface reads it) and `kind` (usage | login | keychain), when its limit ends (the open `limited` episode's end, else the member's
 // limited_until, else the sweep entry's) and a readable line. A usage notice (`account <id> at 100% (session)`)
 // names the account by its label and the window ("5-hour" / "weekly"); other notices read as they are.
 const USAGE_NOTICE = /^account (\S+) at (\d+)% \((session|weekly)\)$/;
@@ -770,7 +773,9 @@ function limitedOf(db: Db, label: string, m: Row, l: any) {
   if (!l) return null;
   const ep = db.one("SELECT ended_at, state FROM episodes WHERE project = ? AND subject = ? AND kind = 'limited'", label, String(m.wt));
   const mem = db.one("SELECT limited_until FROM members WHERE project = ? AND wt = ? AND COALESCE(status, '') != 'gone' ORDER BY id DESC", label, String(m.wt));
-  const until = [ep?.ended_at, mem?.limited_until].map((v) => Number(v ?? 0)).find((v) => v > NOW()) ?? null;
+  const state = String(ep?.state ?? ""), login = Object.hasOwn(LOGIN_LABELS, state);
+  // A login has no reset: the hold's end and a member's limited_until are not times it comes back.
+  const until = login ? null : [ep?.ended_at, mem?.limited_until].map((v) => Number(v ?? 0)).find((v) => v > NOW()) ?? null;
   const u = USAGE_NOTICE.exec(String(l.line ?? ""));
   let line = l.line ?? null;
   if (u) {
@@ -778,7 +783,8 @@ function limitedOf(db: Db, label: string, m: Row, l: any) {
     try { name = accountLabel(db.s, String(m.agent ?? db.one("SELECT agent FROM observed_accounts WHERE account = ?", u[1])?.agent ?? "claude"), u[1]); } catch { /* an older loop.db: the id */ }
     line = `${name} at ${u[2]}% of its ${u[3] === "weekly" ? "weekly" : "5-hour"} limit`;
   }
-  return { line, since: l.since ?? null, switching: l.switching === true, wait_until: until,
+  return { line, kind: login ? state : "usage", label: login ? LOGIN_LABELS[state] : "Usage limit",
+    since: l.since ?? null, switching: l.switching === true, wait_until: until,
     // The chat's bar and U3's hold cover the usage kinds only; pool, gone, disabled, credits and login are other holds.
     usage: until != null && ["dialog", "notice", "weekly", "usage"].includes(String(ep?.state ?? "")),
     wait_label: until ? `resets ${clock(until)}${new Date(until * 1000).toDateString() === new Date(NOW() * 1000).toDateString() ? "" : " " + new Date(until * 1000).toLocaleDateString("en-US", { weekday: "short" })}` : null };
@@ -3536,7 +3542,7 @@ export function renderText(b: Board): string {
       ? [`${st.agent}${st.model_label ? " " + st.model_label : ""}`, st.account_label ? `@${st.account_label}` : null, st.ctx == null ? null : `ctx ${compact(st.ctx)}`, st.handle].filter(Boolean).join(" · ")
       : st.state === "down" ? `not running — press Start Studio on the board, or run ds up ${st.label}` : st.state === "starting" ? "starting" : st.state === "no-folder" ? `not running — its worktree is gone: run ds up ${st.label}` : st.state === "unclear" ? "several terminals could be it — close the extra one" : "no Studio terminal adopted yet") + (st.adopted && st.unread + st.reply_due > 0 ? ` · mail:${st.unread + st.reply_due}` : "")
       + (st.restart ? (st.restart.waiting ? " · restart waiting for idle" : " · restarting") : "")
-      + (st.limited && st.limited.wait_label ? ` · usage limit, ${st.limited.wait_label}` : st.limited ? " · usage limit" : ""));
+      + (!st.limited ? "" : st.limited.kind !== "usage" ? ` · ${st.limited.label}` : st.limited.wait_label ? ` · usage limit, ${st.limited.wait_label}` : " · usage limit"));
   }
   if (b.studio.length) o.push(RULE);
   if (b.project_proposals.length) o.push(...b.project_proposals.map(projectProposalLine), RULE);
@@ -3575,7 +3581,7 @@ export function renderText(b: Board): string {
       if (q.suggestion && q.source !== "picker") o.push(`      suggested: ${q.suggestion}${q.why ? " — " + q.why : ""}`.replace(/[\t\n]/g, " "));
     }
     for (const p of s.proposals) o.push(proposalLine(s.label, s.topic, p));
-    for (const m of s.members) if (m.limited) o.push(`   ⏸ usage limit: ${m.label} — ${m.limited.line}${m.limited.wait_label ? ` (${m.limited.wait_label})` : m.limited.switching ? " (restart on the next account requested)" : ""}`);
+    for (const m of s.members) if (m.limited) o.push(`   ⏸ ${m.limited.kind === "usage" ? "usage limit" : m.limited.label}: ${m.label} — ${m.limited.line}${m.limited.wait_label ? ` (${m.limited.wait_label})` : m.limited.switching ? " (restart on the next account requested)" : ""}`);
     if (s.devenv) o.push(`   dev env: ${s.devenv.url}${s.devenv.note ? " " + s.devenv.note : ""}`);
     for (const e of arr(s.exposed)) {
       if (e.legacy || e.state !== "open") continue;   // the dev env line above says the legacy one; only what opens is listed

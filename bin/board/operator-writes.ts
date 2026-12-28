@@ -20,6 +20,8 @@ import { askQuestion, askTarget, askText, clearAnswered, clearAsked, followUpThr
 import { roleName } from "../loop/messages/messages.ts";
 import { CHAT_FILE_NAME, CHAT_FILES_MAX, START_FILES_MAX, START_TOPIC, chatFileGone } from "../loop/chat/files.ts";
 import { chatMember } from "./board-data.ts";
+import { KEYCHAIN, keychainFix, loginCommandFor } from "../loop/capacity/login-card.ts";
+import { defaultAccount } from "../lib/account-dirs.ts";
 import { paused } from "../loop/pause/pause.ts";
 import { BACKEND_NAMES, squadBackendRule } from "../backend/registry.ts";
 import { studioBackend } from "../loop/squad/studio.ts";
@@ -181,10 +183,28 @@ export function chatFields(t: ChatTarget, b: any, via: string, o: WriteOpts = {}
   return { ...t, text, files, live: b.live === true };
 }
 
+// `/login` from the board chat (macos-keychain): typed into the agent it would open a login dialog nobody sees, so it is
+// refused with the repair for that member: the keychain fix when it cannot reach the keychain, else its account's login command.
+function loginAnswer(s: Store, t: ChatTarget): string {
+  const studio = t.topic === "_studio", squad = studio ? STUDIO_SQUAD : t.topic;
+  const m = s.db.query("SELECT * FROM members WHERE project = ? AND squad = ? AND wt = ? ORDER BY id DESC LIMIT 1").get(t.project, squad, t.wt) as Row | null;
+  const ep = s.db.query("SELECT state, episode_key FROM episodes WHERE project = ? AND subject = ? AND kind = 'limited'").get(t.project, t.wt) as Row | null;
+  const typed = "/login is not typed into an agent from the board.";
+  if (ep?.state === KEYCHAIN)
+    return `${typed} This one cannot reach the Mac's login keychain, so a login does not help. To repair it, ${keychainFix([{ m }])}.`;
+  // The account it is stopped on (the episode's key), else the one it was started on, else the default.
+  const [held, heldAccount] = ep?.state === "login" ? String(ep.episode_key ?? "").split("|")[0].split("/") : [];
+  const agent = held || String(m?.agent ?? "") || "claude";
+  if (agent === "muse") return `${typed} Muse keeps one login per host: log in with Muse itself in a terminal.`;
+  const account = heldAccount || String(m?.account ?? "") || defaultAccount(s.root, agent).account;
+  return `${typed} To log its account in again, run \`${loginCommandFor(s, agent, account).cmd}\` in a terminal, or press Log in again on the board.`;
+}
+
 export function chatCore(s: Store, b: any, via: string, o: WriteOpts = {}): Row {
   const t = chatTarget(b?.project, b?.topic, b?.wt);
   const { text, files, live } = chatFields(t, b, via, o);
   const m = chatMember(s, t.project, t.topic, t.wt) ?? no(404, noMember(t));
+  if (/^\/login$/i.test(text) && !files.length) no(409, loginAnswer(s, t));
   if (t.topic !== "_studio" && paused(s, m as { project: string })) no(409, "this member is paused or resuming; use Resume before chatting");
   return file(s, "chat", { text, via, ...(files.length ? { files } : {}), ...(live ? { live } : {}) }, via, { project: t.project, squad: t.topic, member: t.wt });
 }

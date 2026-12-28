@@ -48,6 +48,14 @@ export function loginCommand(agent: string, account: string, label: string | nul
   return `ds account login ${name}${agent === "claude" ? "" : ` --agent ${agent}`}`;
 }
 
+// The account's `ds account login` line: by the label the fetch read when it is the only one with it.
+export function loginCommandFor(store: Store, agent: string, account: string): { label: string; cmd: string } {
+  const acct = store.get("observed_accounts", { agent, account });
+  const real = String(acct?.label ?? "").trim() && acct?.label !== "-" ? String(acct?.label).trim() : null;
+  const unique = !!real && Number((store.db.query("SELECT COUNT(*) AS n FROM observed_accounts WHERE agent = ? AND label = ?").get(agent, real) as Row).n) === 1;
+  return { label: real ?? `${agent}/${account}`, cmd: loginCommand(agent, account, real, unique) };
+}
+
 export function cardText(label: string, cmd: string, who: string[]): string {
   return `${label}: login ended — press Log in again here if it shows, or run \`${cmd}\`. Stuck on it: ${who.join(", ")}. A login made there ends this by itself; after a /login in a terminal press ${LOGGED_IN}, or ${SWITCH_OFF} to disable the account and restart them.`;
 }
@@ -81,14 +89,17 @@ export function keychainCard(ctx: TickCtx, workers: { w: Worker; studio: boolean
   const on = workers.filter(({ w }) => store.get("episodes", { project: P, subject: w.wt, kind: "limited" })?.state === KEYCHAIN);
   if (!on.length) { clear(subject); return actions; }
   if (up(subject)) return actions;
-  // One repair per host: the command restarts the servers of the Mac it runs on.
-  const hosts = [...new Set(on.map(({ w }) => hostOf(w.m)))].sort((a, b) => Number(onSide(a)) - Number(onSide(b)));
-  const fix = hosts.map((h) => (onSide(h) ? `on ${h}: ${outsideFix(true)}` : outsideFix(desktopSession()))).join(". Also ");
   const who = on.map(({ w, studio }) => (studio ? "the Studio" : `${w.who} (${w.squad})`) + (onSide(w.m?.host) ? ` on ${hostOf(w.m)}` : ""));
   actions.push({ project: P, squad: null, member: null, subject, kind: "alert", episode: `keychain|${P}@${t}`, payload: {
     title: "Agents cannot reach the Mac's login keychain", card: KEYCHAIN_CARD,
-    text: `${outsideText(`the agents of ${P} run`)}. Seen on: ${who.join(", ")}. To repair it, ${fix}.` } });
+    text: `${outsideText(`the agents of ${P} run`)}. Seen on: ${who.join(", ")}. To repair it, ${keychainFix(on.map(({ w }) => w))}.` } });
   return actions;
+}
+/** How to get agents that cannot reach the login keychain back: the words after "To repair it, ". */
+export function keychainFix(on: Pick<Worker, "m">[]): string {
+  // One repair per host: the command restarts the servers of the Mac it runs on.
+  const hosts = [...new Set(on.map((w) => hostOf(w.m)))].sort((a, b) => Number(onSide(a)) - Number(onSide(b)));
+  return hosts.map((h) => (onSide(h) ? `on ${h}: ${outsideFix(true)}` : outsideFix(desktopSession()))).join(". Also ");
 }
 
 // One tick's cards. `workers` are the project's running members the limits reconciler looked at.
@@ -114,12 +125,9 @@ export function loginCards(ctx: TickCtx, pick: Picker, workers: { w: Worker; stu
       const ep = last && (last === base || last.startsWith(`${base}@`)) ? last : `${base}@${t}`;
       if (ep !== last) {
         clear(subject);
-        const acct = store.get("observed_accounts", { agent: h.agent, account: h.account });
-        const real = String(acct?.label ?? "").trim() && acct?.label !== "-" ? String(acct?.label).trim() : null;
-        const label = real ?? key;
-        const unique = !!real && Number((store.db.query("SELECT COUNT(*) AS n FROM observed_accounts WHERE agent = ? AND label = ?").get(h.agent, real) as Row).n) === 1;
+        const { label, cmd } = loginCommandFor(store, h.agent, h.account);
         actions.push({ project: P, squad: null, member: null, subject, kind: "alert", episode: ep, payload: {
-          title: `${label}: login ended`, text: cardText(label, loginCommand(h.agent, h.account, real, unique), on.map((o) => o.studio ? "the Studio" : whoOf(o))),
+          title: `${label}: login ended`, text: cardText(label, cmd, on.map((o) => o.studio ? "the Studio" : whoOf(o))),
           card: LOGIN_KIND, fields: { login: { agent: h.agent, account: h.account }, options: [LOGGED_IN, SWITCH_OFF] } } });
       }
       continue;

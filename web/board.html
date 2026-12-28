@@ -2315,7 +2315,7 @@ function toastOf(e) {
   if (e.kind === "action_done" && p.kind === "member") return "started " + (where || "a member");
   if (e.kind === "action_done" && p.kind === "alert") return "Studio alert raised" + (where ? ": " + where : "");
   if (e.kind === "unit_done") return "unit done: " + where;
-  if (e.kind === "limited") return "usage limit: " + where;
+  if (e.kind === "limited") return (p.kind === "login" ? "login ended: " : p.kind === "keychain" ? "cannot reach the Mac keychain: " : "usage limit: ") + where;
   if (e.kind === "toast") return p.text ? (e.squad ? e.squad + ": " : "") + p.text : null;   // its member is a worktree id
   if (e.kind === "service_failed") return "web board" + (p.project ? " for " + p.project : "") + " failed: " + (p.error || "no reason given");
   return null;
@@ -2388,7 +2388,8 @@ function evSentence(e) {
       : !p.agent ? "no start for the " + p.role + err(p.reason || (p.wait ? "waiting until " + p.wait : "no account free"))
       : "picked " + p.agent + ":" + p.model + " for the " + p.role + (p.wait ? ", waiting: " + p.wait : "");
     case "fallback_missed": return to + " moved up for " + (p.aimed || "?") + " but started on " + (p.landed || "?") + err(p.why);
-    case "limited": return to + " hit a usage limit" + (p.notice ? ": " + p.notice : "") + (p.until ? " (until " + hhmmss(new Date(p.until * 1000)).slice(0, 5) + ")" : "");
+    case "limited": if (p.kind === "login" || p.kind === "keychain") return to + (p.kind === "login" ? "'s login ended" : " cannot reach the Mac keychain");
+      return to + " hit a usage limit" + (p.notice ? ": " + p.notice : "") + (p.until ? " (until " + hhmmss(new Date(p.until * 1000)).slice(0, 5) + ")" : "");
     case "account_disabled": return (p.by || "someone") + " disabled " + (p.agent || "?") + " account " + (p.account || "?") + ": no new role starts on it";
     case "account_enabled": return (p.by || "someone") + " enabled " + (p.agent || "?") + " account " + (p.account || "?");
     case "reset_auto_use": return "using a free reset on " + (p.agent || "?") + " account " + (p.account || "?") + " before it expires";
@@ -5999,7 +6000,12 @@ function ChatSquadPanel({ s, shownWt, prerequisites, members, loaded, onUnit, on
 }
 // planOpen: the doc modal (onPlan) is stacked over this panel, so Esc closes the doc only.
 // What keeps a member from working, in words; none: nothing about it needs the operator.
-const memberTrouble = (m) => [m.limited && "usage limit: " + limitedNote(m),
+// The squad row's flags: one per kind of stop among its limited members.
+const squadLimits = (s) => {
+  const words = new Set((s.members || []).filter((m) => m.limited).map((m) => limitWord(m.limited)));
+  return words.size ? [...words] : ["usage limit"];
+};
+const memberTrouble = (m) => [m.limited && (loginStop(m.limited) ? "" : "usage limit: ") + limitedNote(m),
   m.pause && m.pause.state !== "active" && pauseLabel(m.pause.state) + (m.pause.reason ? " · " + m.pause.reason : ""),
   m.ctx_level === "red" && "context" + (m.tokens && m.tokens.ctx != null ? " " + fmtTok(m.tokens.ctx) : "") + " is red",
   m.terminals > 1 && m.terminals + " sessions in one worktree",
@@ -6773,6 +6779,7 @@ function ChatPanel({ project: openProject, topic: openTopic, wt, label, qid, onC
   useEffect(() => { if (view) setMenu(false); }, [view]);   // the full-screen title has no picker: its squad list switches
   const limitOf = shownMember ? shownMember.limited : studioSt && !studioOff ? studioSt.limited : null;
   const limitBar = !barred && limitOf && limitOf.usage && limitOf.wait_until ? limitOf : null;
+  const loginBar = !barred && limitOf && loginStop(limitOf) && !limitOf.switching ? limitOf : null;
   const ov = ovPick && view && !!squad;             // the Overview: the squad page in place of the log, dock and composer
   const termOk = !!(board && board.terminal) && !onServer();   // the terminal is on, and this browser is not on the server itself
   const termFits = view && fine && termOk;          // only here is it framed; narrow and touch screens get the own page (KTD23)
@@ -6905,6 +6912,7 @@ const qLine = !qCur ? "" : qCur.menu   // the folded line names the card a click
             : html`<span class="dot spin" role="status" aria-label="Uploading"></span>`}</div>`)}</div>`}
         ${data && data.draft && cleared !== shown.wt + "\n" + data.draft && html`<div class="chat-draft" role="alert"><span>Text left at ${shown.label}'s prompt holds your message: <code>${data.draft}</code></span><button type="button"
           class="btn sm chat-clear" title="Press Ctrl-C there to empty the box; the text is not sent" disabled=${pressing === shown.wt} onClick=${() => clearPrompt(data.draft)}>Clear</button></div>`}
+        ${loginBar && html`<div class="chat-limit" role="status" data-ev="login-bar"><span class="cl-txt">${icon("pause")} ${loginBar.label} · send /login to see the fix</span></div>`}
         ${limitBar && html`<div class="chat-limit" role="status" data-ev="limit-bar"><span class="cl-txt">${icon("pause")} Usage limit · resets ${clockOf(limitBar.wait_until)} (${limitWords(limitBar.wait_until)}) · messages wait until then</span>${shownMember && html`<${RestartMember} s=${squad} m=${shownMember} toast=${toast} />`}</div>`}
         ${memberPause && html`<${PauseBar} s=${squad} m=${shownMember} prerequisites=${board.prerequisites} toast=${toast} />`}
         ${studioOff && html`<div class="chat-studiodown">${studioSt.state === "starting" ? (studioSt.restart ? "Restarting… The new conversation shows here once the Studio is up." : "The Studio is starting. You can message it once it runs.") : studioSt.state === "no-folder" ? "The Studio is not running and its worktree is gone. Run ds up " + project + " on the host." : "The Studio is not running. Start it to send a message."}</div>`}
@@ -7079,11 +7087,11 @@ function crewDot(s, m) {
   const lead = m.role === "lead" && s.lead && s.lead.verdict;
   const p = m.pause && m.pause.state !== "active" ? m.pause : null;
   const bad = (why) => ({ cls: "bad", why }), amber = (why) => ({ cls: "warnd", why });
-  if (m.limited && !m.limited.switching) return bad("usage limit" + (m.limited.line ? ": " + m.limited.line : ""));
+  if (m.limited && !m.limited.switching) return bad(loginStop(m.limited) ? m.limited.label : "usage limit" + (m.limited.line ? ": " + m.limited.line : ""));
   if (lead) return bad(lead === "unreachable" ? "Lead unreachable: the loop cannot deliver Run mail; it needs a restart"
     : lead === "hung" ? "Lead hung: working with no output past the hung limit" : "Lead " + lead + ": idle with Run mail unread past the silent limit");
   if (m.state === "gone") return bad("gone: no live session");
-  if (m.limited) return amber("usage limit: moving to another account");
+  if (m.limited) return amber(limitWord(m.limited) + ": moving to another account");
   if (p) return { ...amber(pauseLabel(p.state) + (p.reason ? ": " + p.reason : "")), pause: p.state };
   if (m.stop_checkpoint) return amber((m.stop_checkpoint.why === "move" ? "move pending: " : "restart pending: ") + (STOP_WHY[m.stop_checkpoint.why] || m.stop_checkpoint.why));
   if (m.state === "⚠ settled") return amber("dispatch settled: waiting on the Lead");
@@ -7994,7 +8002,7 @@ function RenameSquad({ s, toast, onClose }) {
 }
 // Pieces of the squad page that the full-screen chat's Overview and its member box share with Detail.
 const pauseShows = (p) => !!p && (p.state !== "active" || !!p.checkpoint);
-const limitedNote = (m) => m.limited.line + (m.limited.wait_label ? " · " + m.limited.wait_label : m.limited.switching ? " · restart on the next account requested" : "");
+const limitedNote = (m) => (loginStop(m.limited) ? m.limited.label : m.limited.line) + (m.limited.wait_label ? " · " + m.limited.wait_label : m.limited.switching ? " · restart on the next account requested" : "");
 // The flags about the squad itself, then those about its mail, gates and logged assumptions (onMail opens the mail).
 const stateFlags = (s) => [s.dup_terminals && html`<span class="flag">duplicate terminals</span>`,
   s.still_active && html`<span class="flag">done but still active</span>`,
@@ -8140,7 +8148,10 @@ const waitWords = (m) => {
 const robotSay = (s, m) => m.broken ? "stopped unexpectedly" : crewDot(s, m).why || waitWords(m) || (["done", "idle", "waiting"].includes(m.state) ? "idle" : m.state) || "idle";
 // The words for the line under a crew row: only a wait gets one.
 const waitLine = (s, m) => { const w = robotSay(s, m); return w.startsWith("waiting for ") ? w : ""; };
-const limitFace = (l) => "Usage limit" + (l.wait_label ? " \u00b7 " + l.wait_label : l.line ? ": " + l.line : "");
+// A member's `limited` mark: a usage limit, or a login that ended or cannot be reached. The server decides the label.
+const loginStop = (l) => l.kind === "login" || l.kind === "keychain";
+const limitWord = (l) => loginStop(l) ? l.label : "usage limit";
+const limitFace = (l) => loginStop(l) ? l.label : "Usage limit" + (l.wait_label ? " \u00b7 " + l.wait_label : l.line ? ": " + l.line : "");
 const robotView = (s, m, reading) => {
   if (!ROBOT.has(m.role)) return crewDotView(s, m);
   let st = robotState(s, m), say = robotSay(s, m);
@@ -8157,7 +8168,7 @@ function CrewState({ m }) {
 }
 function CrewModel({ m }) {
   const acct = m.account_real ? (m.account_real_label || m.account_real) : m.account ? (m.account_label || m.account) : m.account_label;
-  return html`<span class=${"acct" + (m.model_real == null && !m.account_real ? " cfgd" : "")} title=${m.model_mismatch || m.account_mismatch ? cfgText(m) : acct ? (m.account || m.account_real ? acct : "no account recorded: the agent's default login: " + acct) : ""}>${m.model_label ? html`<span>${m.model_label} </span>` : ""}${m.effort_label ? html`<span class=${m.effort_mismatch ? "warn" : ""} title=${m.effort_mismatch ? "running at " + m.effort_real + ", configured " + m.effort : m.effort_real ? "effort it runs at" : "configured effort"}>· ${m.effort_label} </span>` : ""}${acct ? html`<span class=${m.account || m.account_real ? "" : "dflt"}>@${acctEmail(acct)}</span>` : ""}${(m.account_real ? m.account_real_plan : m.account_plan) && html`<span class="badge acct-plan" title="the account's plan">${m.account_real ? m.account_real_plan : m.account_plan}</span>`}<${Mism} m=${m} />${(m.subs || []).map((s) => html`<span class="badge" title=${"a sub-agent this worker runs beside its own agent: " + s.agent + " on " + (s.account_label || s.account)}>+ sub: ${s.model_label || s.agent}${s.effort ? " · " + s.effort : ""} @${acctEmail(s.account_label || s.account)}${s.account_plan ? " (" + s.account_plan + ")" : ""}</span>`)}${!m.account && m.account_label && !m.account_real && html`<span class="badge" title="no account recorded: the agent's default login">default</span>`}${m.fallback && html`<span class="badge" title="running on a fallback model or account">fallback</span>`}${m.limited && html`<span class="warn" title=${m.limited.line}>usage limit</span>`}${m.at_prompt && html`<span class="badge at-prompt" title=${"Its turn ended at " + clockOf(m.at_prompt.since) + "; only a background command is running."}>at prompt ${Math.max(0, Math.round((Date.now() / 1000 - m.at_prompt.since) / 60))} min · background only · no PR</span>`}</span>`;
+  return html`<span class=${"acct" + (m.model_real == null && !m.account_real ? " cfgd" : "")} title=${m.model_mismatch || m.account_mismatch ? cfgText(m) : acct ? (m.account || m.account_real ? acct : "no account recorded: the agent's default login: " + acct) : ""}>${m.model_label ? html`<span>${m.model_label} </span>` : ""}${m.effort_label ? html`<span class=${m.effort_mismatch ? "warn" : ""} title=${m.effort_mismatch ? "running at " + m.effort_real + ", configured " + m.effort : m.effort_real ? "effort it runs at" : "configured effort"}>· ${m.effort_label} </span>` : ""}${acct ? html`<span class=${m.account || m.account_real ? "" : "dflt"}>@${acctEmail(acct)}</span>` : ""}${(m.account_real ? m.account_real_plan : m.account_plan) && html`<span class="badge acct-plan" title="the account's plan">${m.account_real ? m.account_real_plan : m.account_plan}</span>`}<${Mism} m=${m} />${(m.subs || []).map((s) => html`<span class="badge" title=${"a sub-agent this worker runs beside its own agent: " + s.agent + " on " + (s.account_label || s.account)}>+ sub: ${s.model_label || s.agent}${s.effort ? " · " + s.effort : ""} @${acctEmail(s.account_label || s.account)}${s.account_plan ? " (" + s.account_plan + ")" : ""}</span>`)}${!m.account && m.account_label && !m.account_real && html`<span class="badge" title="no account recorded: the agent's default login">default</span>`}${m.fallback && html`<span class="badge" title="running on a fallback model or account">fallback</span>`}${m.limited && html`<span class="warn" title=${m.limited.line}>${limitWord(m.limited)}</span>`}${m.at_prompt && html`<span class="badge at-prompt" title=${"Its turn ended at " + clockOf(m.at_prompt.since) + "; only a background command is running."}>at prompt ${Math.max(0, Math.round((Date.now() / 1000 - m.at_prompt.since) / 60))} min · background only · no PR</span>`}</span>`;
 }
 function CrewMach({ m }) {
   return html`<span class="mach">${m.terminals > 1 && html`<span class="warn" title=${m.terminals + " live agent sessions in one worktree; the loop keeps the newest"}>${icon("warn")} ${m.terminals} sessions</span>`}${m.resources && html`<span class="badge" title=${"this member's process tree: " + m.resources.procs + " processes"}>RAM ${kbText(m.resources.rss_kb)} · CPU ${m.resources.cpu_pct == null ? "—" : Math.round(m.resources.cpu_pct) + "%"}</span>`}</span>`;
@@ -10332,7 +10343,7 @@ function App() {
           <div id=${"sq-" + k} class=${"row squad" + (x.needs ? " need" : "") + (isOpen ? " open" : "") + (suspendedLike(s) ? " held" : "") + focusRowClass(s)} onClick=${() => toggle(k)}>
             <${RowArrow} id=${"sqd-" + k} name=${squadName(s)} open=${isOpen} onToggle=${() => toggle(k)} />
             <div style=${{ minWidth: 0 }}><div class="topic">${s.live && s.live.working > 0 && !suspendedLike(s) ? html`<span class="dot spin" title=${s.live.working + " agent(s) working"}></span>` : ""}${s.focus && html`<span class="umark focus sqfocus" title="Focus squad: its queued Builders take the next free seat, after urgent and unblocking work">★ </span>`}${s.type === "testing" && html`${icon("test", "testing squad")} `}${squadName(s)}<${SlugTag} s=${s} />${backendChip(s, data.projects) && html` ${backendChip(s, data.projects)}`}${(s.cards || []).length > 0 && html`<span class="sqcards" role="button" tabIndex="0" onKeyDown=${rowKey} title="cards with this squad's Lead — open them" onClick=${(e) => { e.stopPropagation(); if (!isOpen) toggle(k); scrollSoon("sqc-" + k, { block: "nearest", behavior: null, ms: 60 }); }}>${s.cards.length}</span>`}${!data.project ? html` <span class="dim" style=${{ fontWeight: 400 }}>${s.label}</span>` : ""}</div><div class=${"sub" + (s.why ? " why" : "")} title=${sub.length > 240 ? sub.slice(0, 240) + "…" : sub}>${s.why || sub}</div></div>
-            <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: "nowrap" }} title=${s.limited.join(", ")}>usage limit</span></div>`}${(s.spend_paused || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" title=${explainText(s)}>paused for spend</span></div>`}<${LeadFlag} s=${s} /></span>
+            <span><span class=${"pill " + (s.display_key || s.display_status) + (s.phase_stuck ? " stuck" : "")} title=${[explainText(s), s.phase_note].filter(Boolean).join(" ")}>${["pausing", "paused", "resuming"].includes(s.display_status) ? pauseLabel(s.display_status) : s.display_status.replace(/-/g, " ")}</span>${s.held > 0 && s.display_key !== "held-only" && html`<span class="ust held" title=${s.held + " held unit(s): click to expand the squad"} style=${{ marginLeft: "6px" }}>${s.held} held</span>`}${(s.limited || []).length > 0 && squadLimits(s).map((w) => html`<div key=${w} style=${{ marginTop: "4px" }}><span class="flag" style=${{ whiteSpace: w === "usage limit" ? "nowrap" : "normal" }} title=${s.limited.join(", ")}>${w}</span></div>`)}${(s.spend_paused || []).length > 0 && html`<div style=${{ marginTop: "4px" }}><span class="flag" title=${explainText(s)}>paused for spend</span></div>`}<${LeadFlag} s=${s} /></span>
             <span class=${"c-units" + (shine.has(k) ? " shining" : "")}><${UnitsCell} st=${x} /></span>
             <span class="c-prs"><${PrsCell} s=${s} st=${x} /></span>
             ${hasPages && html`<${OpenCell} s=${s} onGo=${() => { if (!isOpen) toggle(k); scrollSoon("sqx-" + k, { block: "nearest", behavior: null, ms: 60 }); }} />`}
