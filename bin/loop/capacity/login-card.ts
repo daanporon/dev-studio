@@ -22,9 +22,9 @@ import { alertId } from "../core/actuator.ts";
 import type { Action, TickCtx } from "../core/plugins.ts";
 import type { Row, Store } from "../core/store.ts";
 import { SWITCH_OFF, stuck } from "./credits-card.ts";
-import { hasServer, serverStop, type ServerBackend } from "../../backend/project-servers.ts";
+import { hasServer, type ServerBackend } from "../../backend/project-servers.ts";
 import { desktopSession, outsideFix, outsideText } from "../../lib/mac-session.ts";
-import { hostOf, onSide, sideBackend, squadBackend } from "../squad/backend.ts";
+import { hostOf, onSide, squadBackend } from "../squad/backend.ts";
 import { studioBackend } from "../squad/studio.ts";
 import { liveLoginHolds, type LoginHold } from "./login.ts";
 import type { Picker, Worker } from "../reconcilers/limits.ts";
@@ -77,7 +77,7 @@ function claims(ctx: TickCtx, actions: Action[]) {
 }
 
 /** The project terminal server a worker runs in: null on Orca (its own app) or on a side host (its record is there). */
-export function serverOf(store: Store, project: string, w: Pick<Worker, "squad" | "m">, studio: boolean): ServerBackend | null {
+export function serverOf(store: Store, project: string, w: Worker, studio: boolean): ServerBackend | null {
   if (onSide(w.m?.host)) return null;
   const b = studio ? studioBackend(store.get("projects", { label: project })) : squadBackend(store, project, w.squad);
   return hasServer(b) ? b : null;
@@ -92,25 +92,14 @@ export function keychainCard(ctx: TickCtx, workers: { w: Worker; studio: boolean
   const who = on.map(({ w, studio }) => (studio ? "the Studio" : `${w.who} (${w.squad})`) + (onSide(w.m?.host) ? ` on ${hostOf(w.m)}` : ""));
   actions.push({ project: P, squad: null, member: null, subject, kind: "alert", episode: `keychain|${P}@${t}`, payload: {
     title: "Agents cannot reach the Mac's login keychain", card: KEYCHAIN_CARD,
-    text: `${outsideText(`the agents of ${P} run`)}. Seen on: ${who.join(", ")}. To repair it, ${keychainFix(store, P, on)}.` } });
+    text: `${outsideText(`the agents of ${P} run`)}. Seen on: ${who.join(", ")}. To repair it, ${keychainFix(on.map(({ w }) => w))}.` } });
   return actions;
 }
-/** How to get `on`, agents of `P` that cannot reach the login keychain, back: the words after "To repair it, ". */
-export function keychainFix(store: Store, P: string, on: { w: Pick<Worker, "squad" | "m">; studio: boolean }[]): string {
-  // One repair per host, each side host by name: a project's tmux socket is called the same on every host, so a side
-  // host's line pasted here would stop this host's agents. A herdr socket's path is known on its own host only.
-  const servers = new Map<string, Set<ServerBackend>>();
-  for (const { w, studio } of on) {
-    const b = onSide(w.m?.host) ? sideBackend(store, P, w.squad) : serverOf(store, P, w, studio), h = hostOf(w.m);
-    const bs = servers.get(h) ?? new Set<ServerBackend>();
-    if (b && hasServer(b)) bs.add(b);
-    servers.set(h, bs);
-  }
-  return [...servers].sort(([a], [b]) => Number(onSide(a)) - Number(onSide(b))).map(([h, bs]) => {
-    const stops = () => [...bs].map((b) => serverStop(store.root, P, b));
-    if (!onSide(h)) return outsideFix({ stops: stops(), project: P, desktop: desktopSession() });
-    return `on ${h}: ${bs.has("herdr") ? `run \`ds doctor\` and use the line it gives on the login keychain row of ${h}, on that Mac's own desktop` : outsideFix({ stops: stops(), desktop: true })}`;
-  }).join(". Also ");
+/** How to get agents that cannot reach the login keychain back: the words after "To repair it, ". */
+export function keychainFix(on: Pick<Worker, "m">[]): string {
+  // One repair per host: the command restarts the servers of the Mac it runs on.
+  const hosts = [...new Set(on.map((w) => hostOf(w.m)))].sort((a, b) => Number(onSide(a)) - Number(onSide(b)));
+  return hosts.map((h) => (onSide(h) ? `on ${h}: ${outsideFix(true)}` : outsideFix(desktopSession()))).join(". Also ");
 }
 
 // One tick's cards. `workers` are the project's running members the limits reconciler looked at.

@@ -16,7 +16,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, chomp, readJson, run as sh, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { inherit } from "../lib/upkeep";
-import { alive, ensureLockFile, loopPid as loopPidOf, loopUnit, spawnLoop, systemdLoop, takeEnsureLock } from "../lib/loop-unit.ts";
+import { alive, ensureLockFile, loopPid as loopPidOf, loopUnit, spawnLoop, systemdLoop, takeEnsureLock, type EnvEdit } from "../lib/loop-unit.ts";
 
 export { takeEnsureLock };
 
@@ -129,11 +129,11 @@ export function skippedLine(names: string[]): string | undefined {
   return `skipped test projects (not ticked): ${names.length}: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ", …" : ""}`;
 }
 
-export async function run(argv: string[]): Promise<number> {
-  const STATE_ROOT = stateRoot();
+export type LoopControl = ReturnType<typeof loopControl>;
+
+/** Start and stop the loop of a state root, by systemd or as a detached process. */
+export function loopControl(STATE_ROOT: string) {
   const UNIT = loopUnit(STATE_ROOT);
-  const bun = process.execPath;
-  const ds = join(ROOT, "bin", "ds");
   // DS_ROOT is only how loop.sh named this checkout for this command (ROOT holds it); the shell version passed
   // none on, so neither the loop nor anything else started here gets it.
   delete process.env.DS_ROOT;
@@ -154,14 +154,14 @@ export async function run(argv: string[]): Promise<number> {
     while (alive(pid) && i < 70) { await Bun.sleep(100); i++; }
   };
 
-  // start [old]: start it and wait (10 s) for a loop other than <old> to hold the lock.
-  const start = async (old?: number): Promise<number> => {
+  // start [old]: start it and wait (10 s) for a loop other than <old> to hold the lock. `env`: for a loop systemd does not run.
+  const start = async (old?: number, env?: EnvEdit): Promise<number> => {
     mkdirSync(STATE_ROOT, { recursive: true });
     if (useSystemd()) {
       const rc = await inherit(["systemctl", "--user", "start", UNIT]);
       if (rc !== 0) return rc;
     } else {
-      spawnLoop(ROOT, STATE_ROOT);
+      spawnLoop(ROOT, STATE_ROOT, env);
     }
     for (let i = 1; i <= 100; i++) {
       const pid = loopPid();
@@ -171,6 +171,25 @@ export async function run(argv: string[]): Promise<number> {
     writeErr(`loop: did not start in 10 s — see ${useSystemd() ? `journalctl --user -u ${UNIT}` : join(STATE_ROOT, "loop.log")}\n`);
     return 1;
   };
+
+  const stop = async (): Promise<number> => {
+    if (useSystemd()) {
+      const rc = await inherit(["systemctl", "--user", "stop", UNIT]);
+      if (rc !== 0) return rc;
+    }
+    const pid = loopPid();
+    if (pid !== undefined) await stopPid(pid);
+    writeOut("loop: stopped\n");
+    return 0;
+  };
+  return { unit: UNIT, useSystemd, pid: loopPid, stopPid, start, stop };
+}
+
+export async function run(argv: string[]): Promise<number> {
+  const STATE_ROOT = stateRoot();
+  const bun = process.execPath;
+  const ds = join(ROOT, "bin", "ds");
+  const { unit: UNIT, useSystemd, pid: loopPid, stopPid, start, stop } = loopControl(STATE_ROOT);
 
   const ensure = async (): Promise<number> => {
     // One ensure at a time: a second cron run while one is stopping/starting would stop the same pid again.
@@ -208,17 +227,6 @@ export async function run(argv: string[]): Promise<number> {
     if (spawns !== undefined) line(() => orcaSpawnsLine(spawns));
     const deferred = readJson(join(STATE_ROOT, "loop", "bg-deferred.json"));
     if (deferred !== undefined) line(() => bgDeferredLine(deferred));
-    return 0;
-  };
-
-  const stop = async (): Promise<number> => {
-    if (useSystemd()) {
-      const rc = await inherit(["systemctl", "--user", "stop", UNIT]);
-      if (rc !== 0) return rc;
-    }
-    const pid = loopPid();
-    if (pid !== undefined) await stopPid(pid);
-    writeOut("loop: stopped\n");
     return 0;
   };
 

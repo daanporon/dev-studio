@@ -2143,16 +2143,29 @@ outside that session, so every account looks logged out there while all of them 
 
 For a keychain the agents cannot reach, the board shows one card per project under Needs you, **Agents cannot reach the
 Mac's login keychain**. The account is not held and no agent moves to another account, because every account would fail
-the same way. Logging in again does not help. The card names the agents and gives one line to paste in Terminal on the
-Mac's own desktop, not over SSH: it stops the loop and the project's terminal server, starts both again from there and
-ends with `ds doctor`. Its agents stop with the server and start again from their journals. The card goes away when no
-agent of the project shows the state. When nobody is logged in on the Mac's desktop, the card says to run
-`security unlock-keychain` instead. A terminal server that was started before dev-studio kept this record counts as
-unknown: `ds doctor` then says nothing about it, and the plain line reads as a login that ended.
-When agents on a side host are affected, the card gives that host its own repair, by name: paste that line on that Mac,
-not here. For a herdr server on a side host it gives no line and points at the **login keychain** row of that host in
-`ds doctor`. The loop here cannot read a side host's record, so it takes the plain line there as a login that ended:
-check that row first.
+the same way. Logging in again does not help. The card names the agents and the command that repairs it, `ds fix-session`.
+The card goes away when no agent of the project shows the state. When nobody is logged in on the Mac's desktop, the card
+says to run `security unlock-keychain` instead. A terminal server that was started before dev-studio kept this record
+counts as unknown: `ds doctor` then says nothing about it, and the plain line reads as a login that ended.
+When agents on a side host are affected, the card names that host: run the command on that Mac, not here. The loop here
+cannot read a side host's record, so it takes the plain line there as a login that ended: check that host's **login
+keychain** row in `ds doctor` first.
+
+**`ds fix-session`: repair the Mac's session.** Run it in Terminal on the Mac's own desktop:
+
+```
+~/.dev-studio/bin/ds fix-session          # lists the agents it will stop, then asks
+~/.dev-studio/bin/ds fix-session --yes    # does not ask
+```
+
+It stops the loop and every herdr and tmux server of dev-studio on that Mac, of all projects, and starts the loop again
+from that Terminal, so the loop and every server it starts can reach the login keychain. Then it brings up each project's
+Studio that runs on herdr or tmux. The other agents start again from their journals. Orca is left alone: it is a desktop
+app. On a side host it brings up no Studio, because those are on main.
+
+It refuses, and stops nothing, over SSH or in any other shell outside the desktop session, and inside a herdr or tmux
+server it would stop: use a plain Terminal window. If a server does not stop or the loop does not come back, it says
+which and what to run. On Linux it says it is not needed and changes nothing.
 
 **`--dir`: a folder that is already logged in.** dev-studio uses the folder where it is. It never moves,
 copies, writes or deletes it. On the board, give its full path in **Existing folder**, or press **Add** on a

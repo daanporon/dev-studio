@@ -191,7 +191,7 @@ function loginAnswer(s: Store, t: ChatTarget): string {
   const ep = s.db.query("SELECT state, episode_key FROM episodes WHERE project = ? AND subject = ? AND kind = 'limited'").get(t.project, t.wt) as Row | null;
   const typed = "/login is not typed into an agent from the board.";
   if (ep?.state === KEYCHAIN)
-    return `${typed} This one cannot reach the Mac's login keychain, so a login does not help. To repair it, ${keychainFix(s, t.project, [{ w: { squad, m }, studio }])}.`;
+    return `${typed} This one cannot reach the Mac's login keychain, so a login does not help. To repair it, ${keychainFix([{ m }])}.`;
   // The account it is stopped on (the episode's key), else the one it was started on, else the default.
   const [held, heldAccount] = ep?.state === "login" ? String(ep.episode_key ?? "").split("|")[0].split("/") : [];
   const agent = held || String(m?.agent ?? "") || "claude";
