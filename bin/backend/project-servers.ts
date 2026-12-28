@@ -1,6 +1,5 @@
 // project-servers.ts — a project's own terminal servers (herdr, tmux): what each can see of the login keychain on a
 // Mac (lib/mac-session.ts), and the shell line that stops it. Orca is a desktop app with its own session: no server here.
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { recordedServer, type Seen } from "../lib/mac-session.ts";
 import { herdrBin } from "./herdr-bin.ts";
@@ -24,10 +23,10 @@ export async function serverSeen(root: string, project: string, backend: ServerB
   const seen = serverRecord(root, project, backend);
   if (seen) return seen;
   if (backend === "tmux") return (await tmuxUp(tmuxPlace(root, project).socket)) ? "unknown" : null;
-  const { socket } = herdrPlace(root, project);
-  return existsSync(socket) && !(await herdrAbsent(socket)) ? "unknown" : null;
+  return (await herdrAbsent(herdrPlace(root, project).socket)) ? null : "unknown";
 }
 
+/** The shell line that stops the project's server of this backend. */
 export const serverStop = (root: string, project: string, backend: ServerBackend, herdr: string | null = herdrBin()): string =>
   backend === "tmux" ? `tmux -L ${tmuxPlace(root, project).socket} kill-server`
     : `HERDR_SOCKET_PATH='${herdrPlace(root, project).socket}' '${herdr ?? "herdr"}' server stop`;

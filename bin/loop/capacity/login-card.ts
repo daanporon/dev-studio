@@ -75,6 +75,7 @@ export function serverOf(store: Store, project: string, w: Worker, studio: boole
   return hasServer(b) ? b : null;
 }
 
+/** The project's one keychain card: raised while any of `workers` cannot reach the login keychain, else cleared. */
 export function keychainCard(ctx: TickCtx, workers: { w: Worker; studio: boolean }[]): Action[] {
   const { store, project: P, now: t } = ctx, actions: Action[] = [], { up, clear } = claims(ctx, actions), subject = "keychain.card";
   const on = workers.filter(({ w }) => store.get("episodes", { project: P, subject: w.wt, kind: "limited" })?.state === KEYCHAIN);

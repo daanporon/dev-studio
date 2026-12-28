@@ -194,8 +194,9 @@ export async function keychainChecks(d: Deps, root: string, labels: string[], si
   const [asked, servers] = await Promise.all([d.run(LIST_KEYCHAINS, { env: d.env }),
     Promise.all(labels.flatMap((label) => SERVER_BACKENDS.map(async (backend) => ({ label, backend, seen: await serverSeen(root, label, backend, tmuxUp) }))))]);
   const loop = seenIn(asked.rc, asked.out), running = servers.filter((s) => s.seen !== null);
-  const desktop = desktopSession(d.env), rows: Check[] = [];
-  const fail = (who: string, project: string | undefined, stops: string[]) => rows.push(row("login keychain", "fail", outsideText(who), outsideFix({ stops, project, desktop })));
+  const rows: Check[] = [];
+  let desktop: boolean | undefined; // asked only once a row fails
+  const fail = (who: string, project: string | undefined, stops: string[]) => rows.push(row("login keychain", "fail", outsideText(who), outsideFix({ stops, project, desktop: (desktop ??= desktopSession(d.env)) })));
   for (const label of new Set(running.filter((s) => s.seen === "no").map((s) => s.label))) {
     const bad = running.filter((s) => s.label === label && s.seen === "no");
     fail(`the agents of ${label} run (${bad.map((s) => s.backend).join(" and ")})`, side ? undefined : label, bad.map((s) => serverStop(root, label, s.backend, d.herdr())));

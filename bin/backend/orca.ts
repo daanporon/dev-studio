@@ -868,6 +868,7 @@ export async function limited(ctx: Ctx): Promise<Uint8Array> {
     const keychain = isKeychain(at), login = !keychain && gre.test(tailw[at]);
     const credits = cre.test(tailw[at]) || login || keychain;
     const dlg = !credits && dialog(tailw);
+    const kind = keychain ? "keychain" : login ? "login" : credits ? "credits" : "";
     if (st === "waiting" && !dlg) continue;
     if (recent && !credits && !dlg) continue;
     // A narrow pane wraps the notice ("resets Nov 2,\n     6pm (Europe/Berlin)"): the reset is read across
@@ -879,7 +880,7 @@ export async function limited(ctx: Ctx): Promise<Uint8Array> {
     const reset = credits ? "-" : limitReset(env, notice + wrap, anchor, dlg);
     if (st === "working" && !dlg && now - anchor < silent * 60) continue;
     // 4th field `dialog` or `-`, 5th `credits`, `login` or `keychain`: `-` keeps bash `read` from merging two tabs in a row.
-    out.push(Buffer.from(`${wt}\t${reset}\t${notice.slice(0, 160)}${keychain ? "\t-\tkeychain" : login ? "\t-\tlogin" : credits ? "\t-\tcredits" : dlg ? "\tdialog" : ""}\n`, "latin1"));
+    out.push(Buffer.from(`${wt}\t${reset}\t${notice.slice(0, 160)}${kind ? `\t-\t${kind}` : dlg ? "\tdialog" : ""}\n`, "latin1"));
   }
   screensSave(kept);
   return Buffer.concat(out);
