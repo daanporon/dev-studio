@@ -11,6 +11,7 @@ import { ROOT, chomp, run as sh, stateRoot, writeOut, writeErr } from "../lib/sh
 import { inherit } from "../lib/upkeep";
 import { loopProjects } from "../loop/settings/projects";
 import { hostUpdateHold } from "../loop/core/code-watch";
+import { askRestart, dropRestartAsk, loopPid, systemdLoop } from "../lib/loop-unit";
 import { readRecord, writeRecord, type SideUpdateRecord } from "../lib/side-update-record";
 
 export const help = `[--side <commit>] — pull the host checkout to its branch head, reinstall, restart the loop if it moved (update-host.sh)`;
@@ -36,6 +37,23 @@ export async function run(argv: string[]): Promise<number> {
   try { return await update(argv); } finally {
     try { if (JSON.parse(readFileSync(hold, "utf8")).pid === process.pid) rmSync(hold); } catch { /* gone already */ }
   }
+}
+
+// A long tick, the loop's bounded drain (30 s) and its successor's start (30 s). DS_UPDATE_REPLACE_MS: tests.
+const REPLACE_WAIT_MS = Number(process.env.DS_UPDATE_REPLACE_MS) || 120_000;
+/** The running loop replaces itself, in its own session and environment. False: it cannot be asked, or no new loop came up in time. */
+async function loopReplacedItself(state: string): Promise<boolean> {
+  const old = loopPid(state);
+  if (old === undefined || systemdLoop(state)) return false;
+  askRestart(state, "update-host", { now: true });
+  for (const end = Date.now() + REPLACE_WAIT_MS; Date.now() < end;) {
+    await Bun.sleep(500);
+    const pid = loopPid(state);
+    if (pid !== undefined && pid !== old) { writeOut(`loop: restarted on the new code (pid ${pid})\n`); return true; }
+  }
+  dropRestartAsk(state);
+  writeErr(`update: WARNING — the loop (pid ${old}) did not replace itself in ${REPLACE_WAIT_MS / 1000} s; restarting it from here\n`);
+  return false;
 }
 
 async function update(argv: string[]): Promise<number> {
@@ -131,7 +149,7 @@ async function update(argv: string[]): Promise<number> {
   // Not running: nothing old to replace, and the install's cron line starts the new code by itself.
   if (existsSync(`${root}/bin/loop/loop.sh`)) {
     const status = chomp((await sh(["bin/loop/loop.sh", "--status"], { cwd: root })).out);
-    if (status.startsWith("loop: running")) {
+    if (status.startsWith("loop: running") && !(await loopReplacedItself(stateRoot()))) {
       // Without this terminal's ORCA_* and CLAUDE*: the loop must run as it does from cron.
       const env: Record<string, string> = {};
       for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(ORCA_|CLAUDE)/.test(k)) env[k] = v;

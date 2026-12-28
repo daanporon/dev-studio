@@ -13,7 +13,7 @@ import { accountSkillsCheck } from "../lib/account-skills";
 import { accountFolder, listAccounts } from "../lib/account-dirs.ts";
 import { claude } from "../lib/account-kinds/claude.ts";
 import { run as wrapHooksRun } from "./wrap-hooks-ts";
-import { MAIN_UNIT, SIDE_UNIT, loopUnit } from "../lib/loop-unit.ts";
+import { MAIN_UNIT, SIDE_UNIT, askRestart, ensureHeld, loopPid, loopUnit } from "../lib/loop-unit.ts";
 import { BACKEND_NAMES, isBackend, backendInDoc, needsOrca } from "../backend/registry.ts";
 import { herdrBin } from "../backend/herdr-bin.ts";
 import { backendChecks, toolsCheck } from "../lib/tool-checks.ts";
@@ -360,14 +360,24 @@ export async function run(argv: string[]): Promise<number> {
       out(`loop: crontab runs ${ROOT}/bin/loop/loop.sh --ensure every minute (log: ${ROOT}/state/loop-cron.log)`);
     }
   }
-  // --ensure leaves a running loop alone, and it would keep the old data path or PATH (its orca): stop it
-  // right after the write, since a rerun reads the new line as unchanged.
+  // --ensure leaves a running loop alone, and it would keep the old data path or PATH (its orca): ask it to
+  // replace itself with the new ones, in its own session (after an update that holds the checkout). One that
+  // cannot be asked is stopped right after the write, since a rerun reads the new line as unchanged.
   const linePathWas = beforeFirst(afterFirst(lineWas, " PATH='"), "' ");
   let loopStopped = false;
   if (!unitWorks && !cronKept && (lineEnv !== lineEnvWas || lineCli !== lineCliWas || (lineWas !== "" && linePathWas !== loopPath))) {
-    loopStopped = true;
-    if ((await inherit([join(ROOT, "bin", "loop", "loop.sh"), "--stop"], { env: { DS_STATE_ROOT: join(ROOT, "state") }, out: "ignore" })) !== 0) {
-      out(`⚠ loop: the data path or PATH changed but stopping the loop failed; run ${ROOT}/bin/loop/loop.sh --stop.`);
+    // With a unit installed systemd may be the one running it, and would start it again with the unit's old PATH.
+    // A loop that hands over has no pid for a moment: its successor reads the ask.
+    if (!isFile(LOOP_UNIT) && (loopPid(join(ROOT, "state")) !== undefined || ensureHeld(join(ROOT, "state")))) {
+      // As the line above has it: this shell names no data path, so the loop keeps its own.
+      const data = orcaUserData === "" ? {} : { ORCA_USER_DATA_PATH: orcaCustom ? orcaUserData : null };
+      askRestart(join(ROOT, "state"), "install", { env: { PATH: loopPath, DS_ORCA_CLI_BIN_DIR: cliPin || null, ...data } });
+      out("loop: the data path or PATH changed; the running loop restarts itself with it.");
+    } else {
+      loopStopped = true;
+      if ((await inherit([join(ROOT, "bin", "loop", "loop.sh"), "--stop"], { env: { DS_STATE_ROOT: join(ROOT, "state") }, out: "ignore" })) !== 0) {
+        out(`⚠ loop: the data path or PATH changed but stopping the loop failed; run ${ROOT}/bin/loop/loop.sh --stop.`);
+      }
     }
   }
   if (crash("watchdog")) return 9;
