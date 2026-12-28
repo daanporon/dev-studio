@@ -1185,6 +1185,15 @@ describe("the Studio out of credits (U8, U10)", () => {
     expect(listed(s)[0]).toMatchObject({ wt: STUDIO, who: "studio", topic: "" });
   });
 
+  test("a Studio that cannot reach the login keychain gets the project's keychain card: no pick and no restart", async () => {
+    const s = imported(), { got, loop } = studioLoop(s, { agent: "claude", model: "sonnet", effort: "-", account: "acct-b", fallback: false });
+    worker(s, STUDIO, "idle", { tail: "● Not logged in · Please run /login · Run in another terminal: security unlock-keychain\n❯" });
+    await loop.tick(T); await loop.tick(T + 60);
+    expect(got.map((a) => [a.kind, a.subject])).toEqual([["alert", "keychain.card"]]);
+    expect(String((got[0].payload as Row).text)).toContain("Seen on: the Studio.");
+    expect(listed(s)[0]).toMatchObject({ wt: STUDIO, who: "studio" });
+  });
+
   test("resolved, then the same notice again: alerted again; the sweep's .alerted is not repeated", async () => {
     const s = imported(), { got, loop } = studioLoop(s, { wait: T + 7200 });
     worker(s, STUDIO, "idle", { tail: screen("weekly-notice.txt") });

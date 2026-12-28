@@ -8,6 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { waitFor } from "../../bin/loop/core/cli.ts";
 import { firstLine } from "./backend-conformance.ts";
+import { fakeMac, restoreMac, WITH_LOGIN, WITHOUT_LOGIN } from "./mac-rig.ts";
+import { recordedServer } from "../../bin/lib/mac-session.ts";
 import { type ServerHandle, exitCodeOf, serverAlive, startServer, stopServer, systemdUp, unitName } from "../../bin/backend/server-unit.ts";
 
 // A memory limit on a user unit needs the memory controller delegated to the user manager.
@@ -62,6 +64,23 @@ describe("server-unit", () => {
     expect(serverAlive(h.pid)).toBe(false);
     expect(exitCodeOf(h)).toBeNull();
   }, 30_000);
+
+  test("on a Mac the start records what the server can see of the login keychain, with its pid; Linux records nothing", async () => {
+    const start = async (platform: "darwin" | "linux", list: string | null) => {
+      const mac = fakeMac(platform), nm = name(), log = join(dir, `${nm}.log`);
+      mac.sees(list);
+      try {
+        const h = await viaCaller(false, log, nm);
+        const got = [read(`${log}.keychain`).replace(String(h.pid), "PID"), recordedServer(log, serverAlive), mac.calls().length];
+        await stopServer(h);
+        return [...got, recordedServer(log, serverAlive)];
+      } finally { restoreMac(); }
+    };
+    expect(await start("darwin", WITH_LOGIN)).toEqual(["yes PID\n", "yes", 1, null]);
+    expect(await start("darwin", WITHOUT_LOGIN)).toEqual(["no PID\n", "no", 1, null]);
+    expect(await start("darwin", null)).toEqual(["unknown PID\n", "unknown", 1, null]);
+    expect(await start("linux", WITHOUT_LOGIN)).toEqual(["", null, 0, null]);
+  }, 60_000);
 
   test.skipIf(!systemdUp())("systemd: the server runs in its own unit, outlives its killed caller, and stops with the unit", async () => {
     const nm = name(), log = join(dir, `${nm}.log`);

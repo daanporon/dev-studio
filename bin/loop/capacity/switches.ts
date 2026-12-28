@@ -46,6 +46,7 @@ import { accountDisabled } from "./accounts.ts";
 import { lastStart, view } from "../squad/member-state.ts";
 import type { Row, Store } from "../core/store.ts";
 import { isLoginKey, loginOkKey } from "./login.ts";
+import { KEYCHAIN } from "./login-card.ts";
 
 export type SwitchWhy = "limit" | "account" | "fallback" | "phase" | "pin";
 export const SWITCH_WHYS: readonly string[] = ["limit", "account", "fallback", "phase", "pin"];
@@ -288,6 +289,8 @@ export function switchFacts(store: Store, m: Row, now: number): Facts {
   if (view(store, m) !== "running") return none;
   const w = workerRow(store, m, now);
   if (!w) return none;
+  // A keychain the agent cannot reach fails on every account alike: only a person's pin still moves it.
+  if (store.get("episodes", { project: m.project, subject: String(m.wt), kind: "limited" })?.state === KEYCHAIN) return { ...none, stop: pinStop(store, m, w, now) };
   const ep = limitedEp(store, m, now);
   if (ep) return limitFacts(store, m, w, ep, now);
   return {

@@ -732,6 +732,9 @@ const MUSE_LIMIT_RE = `^${SP}*${B("◆")} Usage limit reached ${B("·")} /upgrad
 const CLAUDE_CREDITS_RE = `^${SP}*${B("⎿")}(${SP}|${NBSP})*(API Error: 402([^A-Za-z0-9_]|$)|Credit balance is too low)`;
 // An ended Claude login: the last line of the entry ends `· Please run /login` (Claude's own agent only).
 const CLAUDE_LOGIN_RE = `^${SP}*${B("⎿")}(${SP}|${NBSP})*.*${B("·")} Please run /login${SP}*$`;
+// The same line with Claude's `security unlock-keychain` suffix: a keychain the agent cannot reach, its account is
+// fine (kind keychain). Tested on the entry with its wrapped rows joined.
+const CLAUDE_KEYCHAIN_RE = `^${SP}*(${B("●")}|${B("⏺")}|${B("⎿")})(${SP}|${NBSP}).*${B("·")}(${SP}|${NBSP})*Please run /login(${SP}|${NBSP})*${B("·")}.*security${SP}+unlock-${SP}?keychain${SP}*$`;
 const MUSE_CREDITS_RE = `^${SP}*${B("◆")} model failed: API error 402([^A-Za-z0-9_]|$)`;
 const CODEX_CREDITS_RE = `^${SP}*${B("■")}${SP}*.*insufficient_quota`;
 const MUSE_ENTRY_RE = new RegExp(`^${SP}*${B("◆")}`, "s");
@@ -846,30 +849,37 @@ export async function limited(ctx: Ctx): Promise<Uint8Array> {
     const lre = new RegExp(wagent === "muse" ? `${LIMIT_RE}|${MUSE_LIMIT_RE}` : wagent === "codex" ? `${LIMIT_RE}|${CODEX_LIMIT_RE}` : LIMIT_RE, "is");
     const cre = new RegExp(wagent === "muse" ? MUSE_CREDITS_RE : wagent === "codex" ? CODEX_CREDITS_RE : wagent === "" || wagent === "claude" ? CLAUDE_CREDITS_RE : "(?!)", "is");
     const gre = new RegExp(wagent === "" || wagent === "claude" ? CLAUDE_LOGIN_RE : "(?!)", "is");
+    const kre = new RegExp(wagent === "" || wagent === "claude" ? CLAUDE_KEYCHAIN_RE : "(?!)", "is");
+    // The rows of a wrapped line: those indented under it, joined with a space.
+    const under = (i: number): string => {
+      const d = tailw[i].match(/^[ \t]*/)![0].length;
+      let wrap = "";
+      for (const l of tailw.slice(i + 1)) {
+        if (l.match(/^[ \t]*/)![0].length > d && /[^ \t]/.test(l)) wrap += " " + l.replace(/^[ \t]+|[ \t]+$/g, "");
+        else break;
+      }
+      return wrap;
+    };
+    const isKeychain = (i: number): boolean => kre.test(tailw[i] + under(i));
     let at = -1;
-    tailw.forEach((l, i) => { if (lre.test(l) || cre.test(l) || gre.test(l)) at = i; });
+    tailw.forEach((l, i) => { if (lre.test(l) || cre.test(l) || gre.test(l) || isKeychain(i)) at = i; });
     if (at < 0) continue;
     if (tailw.slice(at + 1).some((l) => ENTRY_RE.test(l) || (wagent === "muse" && MUSE_ENTRY_RE.test(l)))) continue;
-    const login = gre.test(tailw[at]);
-    const credits = cre.test(tailw[at]) || login;
+    const keychain = isKeychain(at), login = !keychain && gre.test(tailw[at]);
+    const credits = cre.test(tailw[at]) || login || keychain;
     const dlg = !credits && dialog(tailw);
     if (st === "waiting" && !dlg) continue;
     if (recent && !credits && !dlg) continue;
     // A narrow pane wraps the notice ("resets Nov 2,\n     6pm (Europe/Berlin)"): the reset is read across
     // the lines indented under it; the notice stays its first line.
-    const d = tailw[at].match(/^[ \t]*/)![0].length;
-    let wrap = "";
-    for (const l of tailw.slice(at + 1)) {
-      if (l.match(/^[ \t]*/)![0].length > d && /[^ \t]/.test(l)) wrap += " " + l.replace(/^[ \t]+|[ \t]+$/g, "");
-      else break;
-    }
+    const wrap = under(at);
     const notice = tailw[at].replace(/^[^A-Za-z0-9]+/, "");
     if (timeless && !dlg && !credits) continue;
     // Reset is parsed from the full line (an aggregator 429's ISO reset sits past the 160-byte display cut).
     const reset = credits ? "-" : limitReset(env, notice + wrap, anchor, dlg);
     if (st === "working" && !dlg && now - anchor < silent * 60) continue;
-    // 4th field `dialog` or `-`, 5th `credits`: `-` keeps bash `read` from merging two tabs in a row.
-    out.push(Buffer.from(`${wt}\t${reset}\t${notice.slice(0, 160)}${login ? "\t-\tlogin" : credits ? "\t-\tcredits" : dlg ? "\tdialog" : ""}\n`, "latin1"));
+    // 4th field `dialog` or `-`, 5th `credits`, `login` or `keychain`: `-` keeps bash `read` from merging two tabs in a row.
+    out.push(Buffer.from(`${wt}\t${reset}\t${notice.slice(0, 160)}${keychain ? "\t-\tkeychain" : login ? "\t-\tlogin" : credits ? "\t-\tcredits" : dlg ? "\tdialog" : ""}\n`, "latin1"));
   }
   screensSave(kept);
   return Buffer.concat(out);

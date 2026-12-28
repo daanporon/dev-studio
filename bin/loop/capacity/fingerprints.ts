@@ -37,6 +37,10 @@ export const CODEX_CREDITS_RE = /^\s*■\s*.*\binsufficient_quota\b/;
 // /login` (Claude only). Prose quoting it never starts with those markers.
 export const CLAUDE_LOGIN_RE = /^\s*(?:[●⏺]|⎿)[\s\u00a0].*·[\s\u00a0]*Please run \/login\s*$/;
 const LOGIN_TAIL = " … · Please run /login";
+// The same line with Claude's own sign that it could not read the login keychain (macOS): the account is fine, the
+// agent runs outside the desktop session (lib/mac-session.ts). A wrap can also fall after the command's hyphen.
+export const CLAUDE_KEYCHAIN_RE = /^\s*(?:[●⏺]|⎿)[\s\u00a0].*·[\s\u00a0]*Please run \/login[\s\u00a0]*·.*\bsecurity\s+unlock-\s?keychain\s*$/;
+const KEYCHAIN_TAIL = " … · security unlock-keychain";
 // On a Muse screen every later `◆` line is agent output: a notice followed by one no longer counts.
 export const MUSE_ENTRY_RE = /^\s*◆/;
 export const ENTRY_RE = /^\s*(⏺|●|•|■)|^\s*⎿(\s| )*[Uu]sage limit reset([^s]|$)/;
@@ -133,7 +137,7 @@ export function limitReset(text: string, anchor: number, noroll = false): number
 }
 
 export type Gate = { agent?: string | null; state: string; since: number | null; lastOutput: number | null; now: number; silentMin: number };
-export type LimitRow = { reset: number | null; notice: string; dialog: boolean; kind?: "credits" | "login"; link?: string };
+export type LimitRow = { reset: number | null; notice: string; dialog: boolean; kind?: "credits" | "login" | "keychain"; link?: string };
 
 // `cut -c1-NOTICE_MAX`: GNU cut counts bytes, so a split character decodes as U+FFFD, as the
 // sweep's file read back as UTF-8 does. The notice keys the sweep's imported markers.
@@ -147,7 +151,8 @@ const bytes = (s: string) => new TextEncoder().encode(s).length;
 // silence.A billing error (kind "credits") on an idle or done worker counts at once:
 // the agent stopped on it, so there is nothing to wait out; a working one keeps the silence rule. An
 // ended login (kind "login", claude-login-ended U2) is read the same way; its notice always keeps the
-// `· Please run /login` tail (a long line is cut in its middle), which names it a login one.
+// `· Please run /login` tail (a long line is cut in its middle), which names it a login one. With
+// the `security unlock-keychain` suffix the kind is "keychain", read the same way and never an ended login.
 export function scan(tail: string, g: Gate): LimitRow | null {
   let anchor: number, timeless = false, recent = false;
   if (g.state === "idle" || g.state === "done") {
@@ -169,7 +174,7 @@ export function scan(tail: string, g: Gate): LimitRow | null {
     if ((g.agent && g.agent !== "claude") || !/^\s*(?:[●⏺]|⎿)[\s\u00a0]/.test(lines[i])) return null;
     let text = lines[i];
     for (let j = i + 1; j < lines.length && /[^ \t]/.test(lines[j]) && indent(lines[j]) > indent(lines[i]); j++) text += ` ${lines[j].trim()}`;
-    return CLAUDE_LOGIN_RE.test(text) ? text : null;
+    return CLAUDE_LOGIN_RE.test(text) || CLAUDE_KEYCHAIN_RE.test(text) ? text : null;
   };
   const isLogin = (i: number) => loginText(i) !== null;
   let at = -1;
@@ -185,7 +190,8 @@ export function scan(tail: string, g: Gate): LimitRow | null {
   // across the lines indented under it; the notice stays its first line.
   if (login) {
     const line = login.replace(/^[^A-Za-z0-9]+/, "").replace(/\s+$/, "");
-    return { reset: null, notice: bytes(line) <= NOTICE_MAX ? line : cut(line, NOTICE_MAX - bytes(LOGIN_TAIL)).replace(/\uFFFD$/, "") + LOGIN_TAIL, dialog: false, kind: "login" };
+    const kind = CLAUDE_KEYCHAIN_RE.test(login) ? "keychain" : "login", end = kind === "keychain" ? KEYCHAIN_TAIL : LOGIN_TAIL;
+    return { reset: null, notice: bytes(line) <= NOTICE_MAX ? line : cut(line, NOTICE_MAX - bytes(end)).replace(/\uFFFD$/, "") + end, dialog: false, kind };
   }
   let text = full;
   for (let i = at + 1; i < lines.length && /[^ \t]/.test(lines[i]) && indent(lines[i]) > indent(lines[at]); i++) text += ` ${lines[i].trim()}`;

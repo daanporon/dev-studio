@@ -15,8 +15,12 @@
 // stderr append to `log`. The unit does not inherit the caller's environment: `env` is the whole
 // environment the server gets (default: the caller's, without ORCA_*). The unit has OOMPolicy=continue:
 // systemd's default (stop) ends the server, and every agent on it, when any one process in it is OOM-killed.
+//
+// On a Mac `<log>.keychain` says whether the server can see the login keychain (lib/mac-session.ts): it and every
+// agent in it stay in the session of whoever started it.
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
+import { recordServer } from "../lib/mac-session.ts";
 
 export type ServerSpec = {
   name: string;                 // the unit is ds-<name> (other characters become -)
@@ -93,11 +97,9 @@ export async function startServer(spec: ServerSpec): Promise<ServerHandle> {
   if (!spec.argv.length) throw new Error("startServer: empty argv");
   mkdirSync(dirname(spec.log), { recursive: true });
   const env = spec.env ?? defaultEnv();
-  if (systemdUp()) {
-    const h = await viaUnit(spec, env);
-    if (h) return h;
-  }
-  return detached(spec, env);
+  const h = (systemdUp() ? await viaUnit(spec, env) : null) ?? detached(spec, env);
+  recordServer(spec.log, h.pid);
+  return h;
 }
 
 // Stop it: the unit (and everything in it) through systemctl, a detached one by its process group

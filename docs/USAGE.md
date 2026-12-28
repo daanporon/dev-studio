@@ -430,7 +430,7 @@ host, and a host that already runs a main loop's project cannot join.
 
 `ds doctor [--json] [--wait <s>]` asks the running loop to check its own host and prints what it found: tools
 (`git jq bun crontab`, the agents' binaries; the install checks the same list), the `gh` login (a token kept in the system keyring fails, with the
-`--insecure-storage` fix), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` is there, herdr is the pinned version; a `DS_HERDR_BIN` of
+`--insecure-storage` fix; on a Mac it passes when the loop and its terminal servers can reach the login keychain), read access to each project's repo, each agent login folder, the backends the projects use (Orca answers, `tmux` is there, herdr is the pinned version; a `DS_HERDR_BIN` of
 another version only warns; with no project yet, Orca only when it is installed), a project's herdr server of
 another release,
 and free disk. Main's own block adds one `WARN  studio  no Studio running for <label> since <time>` line for each project whose Studio is
@@ -2040,7 +2040,8 @@ each account. On a phone (600 px and narrower) each account is one card.
 a name made from the login folder's path, not in `<folder>/.credentials.json`. dev-studio reads that entry and
 never writes it. `ds doctor`'s **agent logins** rows say whether each Claude login was found by file, by Keychain,
 by neither, or is unknown (a locked Keychain, as after a reboot before you log in; the account is not counted as
-logged out for that). Because the entry belongs to the folder's path:
+logged out for that). Its **login keychain** row fails when the loop or a running terminal server cannot reach that
+Keychain ("Log an account in again", below). Because the entry belongs to the folder's path:
 
 - `ds account move` of such a login is refused: log in again in a new folder (`ds account add`);
 - `ds account login` and the board's **Log in again** are refused too: run the `claude auth login` line the
@@ -2100,6 +2101,26 @@ login it was (`that was <label>'s login, not <account>'s`) and changes nothing; 
 finished within 30 minutes. The scratch folder is removed either way. It is refused for a removed account, an
 agent with no login command (Muse), an account whose login id dev-studio has never read, while an add or login
 of the same account is running, and with `--host` or `--dir`.
+
+**On a Mac: a login that ended, or a keychain the agents cannot reach.** Claude prints `Not logged in · Please run
+/login` for both, and the repair differs. Only processes started from the Mac's desktop session can search the login
+keychain. When cron starts the loop, the loop, the terminal server it starts (herdr or tmux) and every agent in it run
+outside that session, so every account looks logged out there while all of them are fine. To tell them apart:
+
+| What you see | What it is | What to do |
+| --- | --- | --- |
+| Claude's line ends in `· Run in another terminal: security unlock-keychain` | the agent cannot reach the keychain | the card below |
+| The plain line, and `ds doctor` fails on **login keychain** | the same | the card below |
+| The plain line, and **login keychain** passes | the login ended | **Log in again**, above |
+
+For a keychain the agents cannot reach, the board shows one card per project under Needs you, **Agents cannot reach the
+Mac's login keychain**. The account is not held and no agent moves to another account, because every account would fail
+the same way. Logging in again does not help. The card names the agents and gives one line to paste in Terminal on the
+Mac's own desktop, not over SSH: it stops the loop and the project's terminal server, starts both again from there and
+ends with `ds doctor`. Its agents stop with the server and start again from their journals. The card goes away when no
+agent of the project shows the state. When nobody is logged in on the Mac's desktop, the card says to run
+`security unlock-keychain` instead. A terminal server that was started before dev-studio kept this record counts as
+unknown: `ds doctor` then says nothing about it, and the plain line reads as a login that ended.
 
 **`--dir`: a folder that is already logged in.** dev-studio uses the folder where it is. It never moves,
 copies, writes or deletes it. On the board, give its full path in **Existing folder**, or press **Add** on a

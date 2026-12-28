@@ -1228,6 +1228,8 @@ ORCA_SCREEN="$(cat "$CRD/claude-quoted.txt")"; export ORCA_SCREEN
 eq "credits: a grep result quoting the 402 line -> nothing" "$(lim idle $since)" ""
 ORCA_SCREEN="$(cat "$CRD/claude-login.txt")"; export ORCA_SCREEN
 eq "login: Claude '· Please run /login' -> login row, no reset" "$(lim idle $since | cut -f2,4,5)" "$(printf -- '-\t-\tlogin')"
+ORCA_SCREEN="$(cat "$CRD/claude-keychain.txt")"; export ORCA_SCREEN
+eq "keychain: Claude's login line with the unlock-keychain advice, wrapped -> keychain row, no reset" "$(lim idle $since | cut -f2,4,5)" "$(printf -- '-\t-\tkeychain')"
 ORCA_SCREEN="$(cat "$CRD/claude-login-after.txt")"; export ORCA_SCREEN
 eq "login: output after the line -> nothing" "$(lim idle $since)" ""
 lim_as muse
