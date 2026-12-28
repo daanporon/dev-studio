@@ -7,7 +7,7 @@ import { fixSession, type Deps } from "../../bin/commands/fix-session.ts";
 import { herdrPlace } from "../../bin/backend/herdr.ts";
 import { runningServers, serverTerminals, stopServerOf, type ProjectServer } from "../../bin/backend/project-servers.ts";
 import { projectTmux } from "../../bin/backend/tmux.ts";
-import { cronLoopEnv, ensureHeld, ensureLockFile, spawnLoop, takeEnsureLock } from "../../bin/lib/loop-unit.ts";
+import { cronLoopEnv, ensureHeld, ensureLockFile, takeEnsureLock } from "../../bin/lib/loop-unit.ts";
 import { fakeHerdr } from "./fake-herdr.ts";
 import { fakeMac, restoreMac, WITHOUT_LOGIN } from "./mac-rig.ts";
 import { onTestEnd, tempRoot } from "./temp-roots.ts";
@@ -247,13 +247,14 @@ describe("the loop it starts", () => {
   });
 
   test("without a setsid command (a Mac) it leads its own process group, so Ctrl-C in the Terminal does not reach it", async () => {
-    const root = tempRoot("zzfix-"), checkout = tempRoot("zzfix-"), bin = tempRoot("zzfix-"), path = process.env.PATH;
+    const root = tempRoot("zzfix-"), checkout = tempRoot("zzfix-"), bin = tempRoot("zzfix-");
     mkdirSync(join(checkout, "bin", "loop"), { recursive: true });
     writeFileSync(join(checkout, "bin", "loop", "main.ts"), "setTimeout(() => {}, 20_000);");
     symlinkSync(Bun.which("nohup")!, join(bin, "nohup"));
-    process.env.PATH = bin;
-    let pid = 0;
-    try { pid = spawnLoop(checkout, root); } finally { process.env.PATH = path; }
+    // In a process of its own: Bun.which reads the PATH its process started with.
+    const code = `import { spawnLoop } from ${JSON.stringify(join(import.meta.dir, "../../bin/lib/loop-unit.ts"))}; console.log(spawnLoop(${JSON.stringify(checkout)}, ${JSON.stringify(root)}));`;
+    const pid = Number(Bun.spawnSync([process.execPath, "-e", code], { env: { ...process.env, PATH: bin } }).stdout.toString());
+    expect(pid).toBeGreaterThan(1);
     onTestEnd(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } });
     expect(Bun.spawnSync(["ps", "-o", "pgid=", "-p", String(pid)]).stdout.toString().trim()).toBe(String(pid));
   });
