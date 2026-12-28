@@ -403,11 +403,14 @@ describe("a restart on an account whose login ended", () => {
   });
 
   test("with no account named, a healthy one is taken before the logged-out one", () => {
-    const s = wished("board"); hold(s);
-    probe(s, "acct-b", { session_pct: "5", weekly_pct: "5" }, T);
-    expect(picked(s, null)).not.toMatchObject({ account: ACCT });
-    for (const a of ["acct-a", "acct-b"]) holdLogin(s, { agent: "claude", account: a, from: "probe" }, T);
-    expect("agent" in picked(s, null)).toBe(true);
+    const s = wished("board");
+    probe(s, "acct-a", { session_pct: "1", weekly_pct: "1" }, T);
+    probe(s, "acct-b", { session_pct: "60", weekly_pct: "60" }, T);
+    expect(picked(s, null)).toMatchObject({ account: "acct-a" });
+    holdLogin(s, { agent: "claude", account: "acct-a", from: "screen" }, T);
+    expect(picked(s, null)).toMatchObject({ account: "acct-b" });
+    setAccountEnabled(s, { agent: "claude", account: "acct-b", enabled: false, by: "test" }, T);
+    expect(picked(s, null)).toMatchObject({ account: "acct-a" });
   });
 
   test("the restarted agent runs on until its own screen shows the line", async () => {
