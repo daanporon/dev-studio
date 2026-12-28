@@ -1,7 +1,10 @@
 // loop-unit.ts — which loop a state root runs (side-loop-host U12): main's, or a side host's when `ds join`
 // wrote <root>/link/host.json. `ds loop-ts`, `ds install-ts`, `ds up`, `ds join` and the side loop
 // (link/side.ts) read it here. No imports of dev-studio code: the install reads it, and stays small.
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+// Below that, how a loop is found, started and replaced (the loop, `ds loop-ts`, update and install use it): on a
+// host without systemd a loop that stops for new code or an update starts its successor itself, so the
+// successor stays in the session it runs in (on a Mac the desktop session, which cron is outside of).
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const MAIN_UNIT = "ds-loop.service";
@@ -29,3 +32,113 @@ export const writeSideConfig = (stateRoot: string, c: SideConfig): void => write
 
 export const loopUnit = (stateRoot: string): string => (readSideConfig(stateRoot) ? SIDE_UNIT : MAIN_UNIT);
 export const loopArgs = (stateRoot: string): string[] => (readSideConfig(stateRoot) ? ["--role", "side"] : []);
+
+/** The process exists and may be signalled by us (`kill -0`). */
+export function alive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+/** The loop's pid: the pidfile's, alive and running bin/loop/main.ts (not a reused pid). */
+export function loopPid(stateRoot: string): number | undefined {
+  let raw = "";
+  try { raw = readFileSync(join(stateRoot, "loop.pid"), "utf8").trim(); } catch { return undefined; }
+  if (!/^[0-9]+$/.test(raw) || !alive(Number(raw))) return undefined;
+  let args: string;
+  try { args = readFileSync(`/proc/${raw}/cmdline`, "utf8").replace(/\0/g, " "); } catch { args = ps(Number(raw), "args="); }
+  return /bin\/loop\/main\.ts/.test(args) ? Number(raw) : undefined;
+}
+function ps(pid: number, field: string): string {
+  try { return Bun.spawnSync(["ps", "-p", String(pid), "-o", field], { stdout: "pipe", stderr: "ignore" }).stdout.toString(); } catch { return ""; }
+}
+
+/** systemd runs this state root's loop: its unit is installed for the root and `systemctl --user` works. DS_LOOP_SYSTEMD=0 says no. */
+export function systemdLoop(stateRoot: string): boolean {
+  if ((process.env.DS_LOOP_SYSTEMD || "1") === "0") return false;
+  const unit = join(process.env.XDG_CONFIG_HOME || join(process.env.HOME ?? "", ".config"), "systemd", "user", loopUnit(stateRoot));
+  try { if (!readFileSync(unit, "utf8").split("\n").includes(`Environment="DS_STATE_ROOT=${stateRoot}"`)) return false; } catch { return false; }
+  // cron runs without the login session's XDG_RUNTIME_DIR, where `systemctl --user` finds its bus.
+  const bus = `/run/user/${process.getuid?.() ?? 0}`;
+  const env = process.env.XDG_RUNTIME_DIR || !existsSync(bus) ? process.env : { ...process.env, XDG_RUNTIME_DIR: bus };
+  try { return Bun.spawnSync(["systemctl", "--user", "show-environment"], { env, stdout: "ignore", stderr: "ignore" }).exitCode === 0; } catch { return false; }
+}
+
+/** This loop process starts its own successor: systemd does not. */
+export function startsSuccessor(stateRoot: string): boolean {
+  return process.env.SYSTEMD_EXEC_PID !== String(process.pid) && !systemdLoop(stateRoot);
+}
+
+export const ensureLockFile = (stateRoot: string): string => join(stateRoot, "loop", "ensure.lock");
+
+/** Take the --ensure lock: an O_EXCL file holding our pid. A file whose pid is gone is taken over. Returns a release, or undefined when a live ensure holds it. */
+export function takeEnsureLock(file: string): (() => void) | undefined {
+  mkdirSync(dirname(file), { recursive: true });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const fd = openSync(file, "wx");
+      try { writeSync(fd, `${process.pid}\n`); } finally { closeSync(fd); }
+      return () => { try { if (readFileSync(file, "utf8").trim() === String(process.pid)) unlinkSync(file); } catch { /* gone */ } };
+    } catch (e: any) {
+      if (e?.code !== "EEXIST") throw e;
+    }
+    let raw = "";
+    try { raw = readFileSync(file, "utf8").trim(); } catch { continue; }
+    if (/^[0-9]+$/.test(raw) && alive(Number(raw))) return undefined;
+    // A holder that is dead (or a half-written file): take over by removing the file once more, then retry.
+    if (raw === "" && attempt === 0) { Bun.sleepSync(50); continue; }
+    try { unlinkSync(file); } catch { /* another ensure took it over first */ }
+  }
+  return undefined;
+}
+
+/** Start the loop as a process of its own, nobody's child, logging to <root>/loop.log. Returns its pid (setsid and nohup exec it). */
+export function spawnLoop(checkout: string, stateRoot: string, env: LoopEnv = {}): number {
+  const all: Record<string, string | undefined> = { ...process.env };
+  // DS_NOW pins the clock of a test's shell, not the loop's.
+  delete all.DS_NOW;
+  for (const [k, v] of Object.entries(env)) if (v === null) delete all[k]; else all[k] = v;
+  const log = openSync(join(stateRoot, "loop.log"), "a");
+  try {
+    const p = Bun.spawn([Bun.which("setsid") ?? Bun.which("nohup") ?? "nohup", process.execPath, join(checkout, "bin", "loop", "main.ts"), ...loopArgs(stateRoot)], {
+      stdin: "ignore", stdout: log, stderr: log, env: all as Record<string, string>,
+    });
+    p.unref();
+    return p.pid;
+  } finally { closeSync(log); }
+}
+
+const SUCCESSOR_WAIT_MS = 30_000;
+/**
+ * The last step of a loop that replaces itself: its lock is free and it holds the ensure lock, so no cron run
+ * starts one meanwhile. Blocks on purpose (no await): what the old loop still had in flight must not go on beside
+ * the new loop. False when no loop came up; the caller exits either way and cron starts one.
+ */
+export function startSuccessor(checkout: string, stateRoot: string, env: LoopEnv = {}): boolean {
+  let pid: number;
+  try { pid = spawnLoop(checkout, stateRoot, env); } catch { return false; }
+  for (let waited = 0; waited < SUCCESSOR_WAIT_MS; waited += 100) {
+    if (loopPid(stateRoot) !== undefined) return true;
+    // A child that ended stays a zombie while this process blocks, so `kill -0` cannot tell.
+    if (waited % 1000 === 900 && /^\s*(Z|$)/.test(ps(pid, "stat="))) return loopPid(stateRoot) !== undefined;
+    Bun.sleepSync(100);
+  }
+  return false;
+}
+
+/** What install writes into the watchdog line and a running loop cannot know: null takes the variable away. */
+export type LoopEnv = Partial<Record<"PATH" | "ORCA_USER_DATA_PATH" | "DS_ORCA_CLI_BIN_DIR", string | null>>;
+/** `now`: asked by the update that holds the checkout (host-update.hold), so the loop need not wait for that hold. */
+export type RestartAsk = { by: string; now: boolean; env: LoopEnv };
+const askFile = (stateRoot: string): string => join(stateRoot, "loop", "restart.request");
+
+export function restartAsked(stateRoot: string): RestartAsk | null {
+  const d = readDoc(askFile(stateRoot));
+  return d && typeof d.by === "string" ? { by: d.by, now: d.now === true, env: (d.env ?? {}) as LoopEnv } : null;
+}
+/** Ask the running loop to replace itself between two ticks. An earlier ask's env is kept. */
+export function askRestart(stateRoot: string, by: string, o: { now?: boolean; env?: LoopEnv } = {}): void {
+  const was = restartAsked(stateRoot);
+  writeDoc(askFile(stateRoot), { by, now: o.now ?? was?.now ?? false, env: { ...was?.env, ...o.env } });
+}
+export function dropRestartAsk(stateRoot: string): void {
+  try { unlinkSync(askFile(stateRoot)); } catch { /* none */ }
+}

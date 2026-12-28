@@ -36,7 +36,7 @@ git init -q --bare -b main "$ORIGIN"
 git init -q -b main "$SEED"
 mkdir -p "$SEED/bin/host"; cp "$ROOT/bin/host/update-host.sh" "$SEED/bin/host/update-host.sh"
 # U191: the port runs in TypeScript behind the one-line wrapper: the fixture carries ds and the files the command loads.
-mkdir -p "$SEED/bin/lib" "$SEED/bin/commands" "$SEED/bin/loop/settings" "$SEED/bin/loop/core"; cp "$ROOT/bin/loop/settings/projects.ts" "$SEED/bin/loop/settings/"; cp "$ROOT/bin/loop/core/whoami.ts" "$ROOT/bin/loop/core/code-watch.ts" "$SEED/bin/loop/core/"; cp "$ROOT/bin/ds" "$ROOT/bin/ds.ts" "$SEED/bin/"; cp "$ROOT/bin/lib/shared.ts" "$ROOT/bin/lib/contract-here.ts" "$ROOT/bin/lib/upkeep.ts" "$SEED/bin/lib/"; cp "$ROOT/bin/commands/update-host-ts.ts" "$SEED/bin/commands/"; cp "$ROOT/bin/lib/side-update-record.ts" "$SEED/bin/lib/"
+mkdir -p "$SEED/bin/lib" "$SEED/bin/commands" "$SEED/bin/loop/settings" "$SEED/bin/loop/core"; cp "$ROOT/bin/loop/settings/projects.ts" "$SEED/bin/loop/settings/"; cp "$ROOT/bin/loop/core/whoami.ts" "$ROOT/bin/loop/core/code-watch.ts" "$SEED/bin/loop/core/"; cp "$ROOT/bin/ds" "$ROOT/bin/ds.ts" "$SEED/bin/"; cp "$ROOT/bin/lib/shared.ts" "$ROOT/bin/lib/contract-here.ts" "$ROOT/bin/lib/upkeep.ts" "$ROOT/bin/lib/loop-unit.ts" "$SEED/bin/lib/"; cp "$ROOT/bin/commands/update-host-ts.ts" "$SEED/bin/commands/"; cp "$ROOT/bin/lib/side-update-record.ts" "$SEED/bin/lib/"
 fake "$SEED/bin/host/install.sh" <<'F'
 #!/usr/bin/env bash
 echo "install${*:+ $*}" >> "$CALLS"
@@ -223,6 +223,49 @@ printf "* * * * * PATH='x' %s/bin/loop/loop.sh --ensure >> /l 2>&1\n* * * * * PA
 UPDATE_PATH="$CRON_BIN:$CLI_PATH" update "$H"
 check "rc" 0 "$RC"
 check "stop and ensure" "install,${CODEX_CALL}skills --muse-only,skills --check,stop,ensure," "$(calls)"
+
+echo "9d. a loop that can replace itself is asked to, and is neither stopped nor started from here"
+# A stand-in for bin/loop/main.ts (loopPid reads the command line): it answers an ask with a new process.
+RUNNER="$TMP/runner/bin/loop/main.ts"; fake "$RUNNER" <<'F'
+#!/usr/bin/env bash
+echo "$$" > "$DS_STATE_ROOT/loop.pid"
+echo "$$" >> "$DS_STATE_ROOT/loop.pids"
+for _ in $(seq 600); do
+  if [ "${ANSWERS:-0}" = 1 ] && [ -f "$DS_STATE_ROOT/loop/restart.request" ]; then
+    cp "$DS_STATE_ROOT/loop/restart.request" "$DS_STATE_ROOT/asked"
+    rm "$DS_STATE_ROOT/loop/restart.request"
+    ANSWERS=0 bash "$0" &
+    exit 75
+  fi
+  sleep 0.1
+done
+F
+runner(){ # runner <answers 0|1>: a running loop; its pid file is there on return
+  rm -f "$DS_STATE_ROOT/loop.pid" "$DS_STATE_ROOT/loop.pids"
+  ANSWERS="$1" bash "$RUNNER" >/dev/null 2>&1 &
+  for _ in $(seq 100); do [ -s "$DS_STATE_ROOT/loop.pid" ] && return 0; sleep 0.05; done
+}
+runner_end(){ while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$DS_STATE_ROOT/loop.pids"; rm -f "$DS_STATE_ROOT/loop.pid"; }
+H="$TMP/h9d"; host "$H" main; push_to main >/dev/null
+runner 1; OLD="$(cat "$DS_STATE_ROOT/loop.pid")"
+update "$H"
+check "rc" 0 "$RC"
+check "no stop, no ensure" "install,${CODEX_CALL}skills --muse-only,skills --check," "$(calls)"
+has "the new loop" "loop: restarted on the new code (pid $(cat "$DS_STATE_ROOT/loop.pid"))" "$OUT"
+if [ "$(cat "$DS_STATE_ROOT/loop.pid")" = "$OLD" ]; then bad "the loop is still the old one"; else good; fi
+has "asked while the checkout is held" '"now":true' "$(cat "$DS_STATE_ROOT/asked")"
+runner_end
+echo "9e. a loop that does not answer is restarted from here, and the ask is taken back"
+H="$TMP/h9e"; host "$H" main; push_to main >/dev/null
+runner 0
+export DS_UPDATE_REPLACE_MS=600
+update "$H"
+unset DS_UPDATE_REPLACE_MS
+check "rc" 0 "$RC"
+check "stop and ensure" "install,${CODEX_CALL}skills --muse-only,skills --check,stop,ensure," "$(calls)"
+has "says so" "did not replace itself in 0.6 s; restarting it from here" "$OUT"
+check "no ask left" no "$([ -e "$DS_STATE_ROOT/loop/restart.request" ] && echo yes || echo no)"
+runner_end
 
 echo "10. a reset that fails prints its DS-UPDATE line and runs nothing"
 H="$TMP/h10"; host "$H" main; O="$(head_of "$H")"; push_to main >/dev/null

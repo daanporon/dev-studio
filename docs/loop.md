@@ -10,7 +10,8 @@ rest on its next turn.
 
 `bin/loop/loop.sh` starts, checks and stops it. A cron line runs
 `bin/loop/loop.sh --ensure` every minute, so a loop that died or stalled comes
-back by itself.
+back by itself. For new code the loop restarts on its own: through systemd where there
+is one, else it starts the next loop itself, in the session it runs in.
 
 This page explains one turn (a **tick**), what `loop.db` holds, why roles only
 write rows, how to find out why something is stuck, and which folder holds what.

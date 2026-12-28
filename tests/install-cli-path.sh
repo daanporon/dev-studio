@@ -146,6 +146,22 @@ if grep -q '^--stop|' "$LOOP_LOG"; then good; else bad "a failed enable should s
 : > "$LOOP_LOG"
 rc=0; ( cd "$REPO" && DS_SWITCH_CRASH=watchdog FAKE_NOSYSTEMD=1 ORCA_USER_DATA_PATH="$TMP/other" PATH="$STUB" ./bin/host/install.sh "$DEST" >/dev/null 2>&1 ) || rc=$?
 if [ "$rc" = 9 ] && grep -q '^--stop|' "$LOOP_LOG"; then good; else bad "the stop should come before the crash point: rc=$rc $(cat "$LOOP_LOG")"; fi
+# A running loop is asked to restart itself with the new values, in its own session, instead of being stopped.
+RUNNER="$TMP/runner/bin/loop/main.ts"; mkdir -p "$(dirname "$RUNNER")"; echo 'sleep 60; :' > "$RUNNER"
+bash "$RUNNER" >/dev/null 2>&1 & RUNNER_PID=$!
+ASK="$REPO/state/loop/restart.request"
+mkdir -p "$REPO/state"; echo "$RUNNER_PID" > "$REPO/state/loop.pid"
+rm -f "$UNIT"; : > "$LOOP_LOG"
+out="$(ORCA_USER_DATA_PATH="$TMP/asked" install_nosd)"
+if [ ! -s "$LOOP_LOG" ] && grep -qF "\"ORCA_USER_DATA_PATH\":\"$TMP/asked\"" "$ASK" && grep -qF '"by":"install","now":false' "$ASK"; then good; else bad "a running loop should be asked, not stopped: $(cat "$LOOP_LOG" "$ASK" 2>&1)"; fi
+if grep -qF 'the running loop restarts itself with it' <<<"$out"; then good; else bad "the install should say the loop restarts itself: $out"; fi
+rm -f "$ASK"
+# With a unit installed systemd may run it, and would start it again with the unit's old values: stopped as before.
+: > "$LOOP_LOG"
+( cd "$REPO" && FAKE_NOENABLE=1 ORCA_USER_DATA_PATH="$TMP/asked2" PATH="$STUB" ./bin/host/install.sh "$DEST" >/dev/null 2>&1 )
+if grep -q '^--stop|' "$LOOP_LOG" && [ ! -e "$ASK" ]; then good; else bad "a loop with a unit should be stopped, not asked: $(cat "$LOOP_LOG")"; fi
+kill "$RUNNER_PID" 2>/dev/null || true
+rm -f "$REPO/state/loop.pid"
 # Neither a unit nor a crontab can drive the required loop.
 rc=0; out="$(cd "$REPO" && FAKE_NOSYSTEMD=1 ORCA_USER_DATA_PATH="$TMP/other" PATH="$STUB_NOCRON" ./bin/host/install.sh "$DEST" 2>&1)" || rc=$?
 if [ "$rc" -ne 0 ] && grep -qF 'required loop watchdog' <<<"$out"; then good; else bad "no driver must fail: rc=$rc $out"; fi
