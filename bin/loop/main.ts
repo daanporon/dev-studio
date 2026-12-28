@@ -8,8 +8,12 @@
 // this file is gone from its checkout (the rollback, U18), or until the checkout's HEAD moves loop code
 // (core/code-watch.ts): between ticks, at most every 10 s, it reads HEAD again; a new commit whose diff
 // touches `bin/**/*.ts` (not tests, not fakes) or a migration drains the actuator, logs `loop_code_changed`
-// and exits 75, and systemd (Restart=on-failure) or the minutely `loop.sh --ensure` starts the new code.
-// Never while update-host holds the checkout (`loop/host-update.hold`): it restarts the loop itself.
+// and exits 75. Under systemd, systemd starts the new code (Restart=on-failure). Elsewhere this process starts
+// its successor itself, so that it stays in this session (on a Mac cron's session cannot see the login keychain):
+// it takes `loop/ensure.lock` so no cron run starts one, frees its own lock, starts main.ts and exits once that
+// loop is up; when none comes up, the minutely `loop.sh --ensure` starts one (lib/loop-unit.ts).
+// Never while update-host holds the checkout (`loop/host-update.hold`), unless update-host itself asks for it
+// (`loop/restart.request`, no systemd only; install writes it too when the loop's PATH or data path changed).
 // A commit that changes only docs, tests, the page or roles is taken as the running rev, no restart. On by
 // default only on the live root (the checkout's own state/); DS_LOOP_CODE_WATCH=1 forces it on, =0 off,
 // DS_LOOP_CODE_ROOT (tests) names the repo to watch and DS_LOOP_CODE_CHECK_MS (tests) the interval.
@@ -32,6 +36,7 @@ import { migrateLoopFiles, reconcile } from "./db/migrate-host.ts";
 import { loadAll, type Role } from "./core/plugins.ts";
 import { sideActuator } from "./core/side-actuator.ts";
 import type { SideLink } from "../link/side.ts";
+import { dropRestartAsk, ensureLockFile, restartAsked, startsSuccessor, startSuccessor, takeEnsureLock } from "../lib/loop-unit.ts";
 import { queuedWork } from "./messages/replay.ts";
 import { now, open, ROOT, stateRoot } from "./core/store.ts";
 import { RECONCILE } from "./db/reconcile-mark.ts";
@@ -90,11 +95,20 @@ writeFileSync(pidFile, `${process.pid}\n`);
 let stopping = false, busy = false;
 const store = open(root);
 let link: SideLink | null = null;
+// Set when this process starts its own successor: the ensure lock's release.
+let handOver: (() => void) | null = null;
 function finish(code = 0): never {
   link?.stop();
   try { if (readFileSync(pidFile, "utf8").trim() === String(process.pid)) rmSync(pidFile); } catch { /* gone already */ }
   store.close();
   closeSync(lock);
+  // Read as late as possible, so an ask from during the drain counts; the new loop takes up a later one itself.
+  const ask = code === 75 ? restartAsked(root) : null;
+  if (ask) dropRestartAsk(root);
+  if (handOver) {
+    if (!stopping && !startSuccessor(ROOT, root, ask?.env)) console.error("loop: the successor did not come up; cron starts one within a minute");
+    handOver();
+  }
   process.exit(code);
 }
 for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => { stopping = true; markStopping(); if (!busy) finish(); });
@@ -112,13 +126,28 @@ async function signals() {
   if (t.code !== 0 || u.code !== 0) throw new Error("signals: a read failed");
   return { terminals: t.out, unread: u.out };
 }
-// Between ticks: true when the checkout's HEAD moved loop code and this process should end (exit 75).
-async function codeChanged(): Promise<boolean> {
-  const c = code?.check();
-  if (c?.kind !== "restart") return false;
+const ENSURE_LOCK_WAIT_MS = 15_000;
+// Between ticks: true when this process should end (exit 75) for new code, because the checkout's HEAD moved loop
+// code or because an update or install asked.
+async function restartDue(): Promise<boolean> {
+  const asked = restartAsked(root), ask = asked && (asked.now || !hostUpdateRunning(root)) ? asked : null;
+  const c = ask ? null : code?.check();
+  if (!ask && c?.kind !== "restart") return false;
+  if (startsSuccessor(root)) {
+    // A cron run that holds it finds this loop ticking and is gone in a moment; if not, the next check tries again.
+    const end = Date.now() + ENSURE_LOCK_WAIT_MS;
+    let release: (() => void) | undefined;
+    while (!(release = takeEnsureLock(ensureLockFile(root)))) {
+      if (stopping || Date.now() >= end) return false;
+      await Bun.sleep(100);
+    }
+    handOver = release;
+  }
   // A start in flight records its worker first, as the rollback waits; bounded, so a hung one cannot hold it.
   if (!side) await Promise.race([actuator.drain(), Bun.sleep(ROLLBACK_DRAIN_MS)]);
-  store.fact("loop_code_changed", [], { payload: { from_rev: c.from, to_rev: c.to, files: c.files.slice(0, 10), count: c.files.length } });
+  // Not `loop_exit`: that is a rollback's, and the next loop gives up what was queued before it (db/migrate-host.ts).
+  if (ask) store.event("loop_replaced", { payload: { by: ask.by } });
+  else if (c?.kind === "restart") store.fact("loop_code_changed", [], { payload: { from_rev: c.from, to_rev: c.to, files: c.files.slice(0, 10), count: c.files.length } });
   return true;
 }
 const loop = new Loop(store, await loadAll(undefined, role), act, side ? { role } : { signals });
@@ -153,7 +182,7 @@ if (process.env.DS_LOOP_HANG === "1") {
       await stopAll(store, now());
       break;
     }
-    if (await codeChanged()) finish(75);
+    if (await restartDue()) finish(75);
     try { await loop.tick(); } catch (e) { store.event("tick_error", { payload: { error: (e as Error)?.message ?? String(e) } }); }
     link?.tick();
     busy = false;

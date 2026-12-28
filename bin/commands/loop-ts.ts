@@ -12,11 +12,13 @@
 // $DS_STATE_ROOT/loop.pid itself once it holds the state root's lock.
 // On a side root (`ds join` wrote <root>/link/host.json) the loop is `main.ts --role side`, its unit
 // ds-side-loop.service.
-import { existsSync, mkdirSync, openSync, closeSync, readFileSync, writeSync, unlinkSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, chomp, readJson, run as sh, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { inherit } from "../lib/upkeep";
-import { loopUnit, loopArgs } from "../lib/loop-unit.ts";
+import { alive, ensureLockFile, loopPid as loopPidOf, loopUnit, spawnLoop, systemdLoop, takeEnsureLock } from "../lib/loop-unit.ts";
+
+export { takeEnsureLock };
 
 export const help = "--ensure | --status | --stop — start, watch and stop the loop daemon (loop.sh)";
 
@@ -29,8 +31,6 @@ const USAGE = `# loop.sh — start, watch and stop the loop daemon (bin/loop/mai
 #                      "loop: another ensure is running" and exits 0.
 #   loop.sh --status   whether it runs, and its health row; exits 3 when it does not run
 `;
-
-const nonEmpty = (v: string | undefined): string | undefined => (v ? v : undefined);
 
 // ---- jq's semantics, as far as the --status lines use them: a step that jq would fail on throws, and the
 // line is then left out (the shell's `2>/dev/null || true`).
@@ -129,32 +129,9 @@ export function skippedLine(names: string[]): string | undefined {
   return `skipped test projects (not ticked): ${names.length}: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ", …" : ""}`;
 }
 
-/** Take the --ensure lock: an O_EXCL file holding our pid. A file whose pid is gone is taken over. Returns a release, or undefined when a live ensure holds it. */
-export function takeEnsureLock(file: string): (() => void) | undefined {
-  mkdirSync(join(file, ".."), { recursive: true });
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const fd = openSync(file, "wx");
-      try { writeSync(fd, `${process.pid}\n`); } finally { closeSync(fd); }
-      return () => { try { if (chomp(readFileSync(file, "utf8")) === String(process.pid)) unlinkSync(file); } catch { /* gone */ } };
-    } catch (e: any) {
-      if (e?.code !== "EEXIST") throw e;
-    }
-    let raw = "";
-    try { raw = chomp(readFileSync(file, "utf8")); } catch { continue; }
-    if (/^[0-9]+$/.test(raw) && alive(Number(raw))) return undefined;
-    // A holder that is dead (or a half-written file): take over by removing the file once more, then retry.
-    if (raw === "" && attempt === 0) { Bun.sleepSync(50); continue; }
-    try { unlinkSync(file); } catch { /* another ensure took it over first */ }
-  }
-  return undefined;
-}
-
 export async function run(argv: string[]): Promise<number> {
   const STATE_ROOT = stateRoot();
   const UNIT = loopUnit(STATE_ROOT);
-  const PIDF = join(STATE_ROOT, "loop.pid");
-  const UNIT_FILE = join(nonEmpty(process.env.XDG_CONFIG_HOME) ?? join(process.env.HOME ?? "", ".config"), "systemd", "user", UNIT);
   const bun = process.execPath;
   const ds = join(ROOT, "bin", "ds");
   // DS_ROOT is only how loop.sh named this checkout for this command (ROOT holds it); the shell version passed
@@ -165,27 +142,8 @@ export async function run(argv: string[]): Promise<number> {
   if (!process.env.XDG_RUNTIME_DIR && existsSync(`/run/user/${uid}`)) process.env.XDG_RUNTIME_DIR = `/run/user/${uid}`;
 
   let systemd: boolean | undefined;
-  const useSystemd = async (): Promise<boolean> => {
-    if (systemd !== undefined) return systemd;
-    let unitHasRoot = false;
-    try { unitHasRoot = readFileSync(UNIT_FILE, "utf8").split("\n").includes(`Environment="DS_STATE_ROOT=${STATE_ROOT}"`); } catch { /* no unit */ }
-    systemd = (process.env.DS_LOOP_SYSTEMD ?? "1") !== "0" && unitHasRoot
-      && (await sh(["systemctl", "--user", "show-environment"])).rc === 0;
-    return systemd;
-  };
-
-  // The loop's pid: the pidfile's, alive and running bin/loop/main.ts (not a reused pid).
-  const loopPid = async (): Promise<number | undefined> => {
-    let raw = "";
-    try { raw = chomp(readFileSync(PIDF, "utf8")); } catch { return undefined; }
-    if (!/^[0-9]+$/.test(raw)) return undefined;
-    const pid = Number(raw);
-    if (!alive(pid)) return undefined;
-    let args: string;
-    try { args = readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " "); }
-    catch { args = (await sh(["ps", "-p", String(pid), "-o", "args="])).out; }
-    return /bin\/loop\/main\.ts/.test(args) ? pid : undefined;
-  };
+  const useSystemd = (): boolean => (systemd ??= systemdLoop(STATE_ROOT));
+  const loopPid = (): number | undefined => loopPidOf(STATE_ROOT);
 
   // stopPid: TERM (the loop finishes its tick), KILL after 5 s.
   const stopPid = async (pid: number): Promise<void> => {
@@ -199,39 +157,29 @@ export async function run(argv: string[]): Promise<number> {
   // start [old]: start it and wait (10 s) for a loop other than <old> to hold the lock.
   const start = async (old?: number): Promise<number> => {
     mkdirSync(STATE_ROOT, { recursive: true });
-    if (await useSystemd()) {
+    if (useSystemd()) {
       const rc = await inherit(["systemctl", "--user", "start", UNIT]);
       if (rc !== 0) return rc;
     } else {
-      // Detached so the loop is nobody's child; DS_NOW pins the clock of a test's shell, not the loop's.
-      const env: Record<string, string | undefined> = { ...process.env };
-      delete env.DS_NOW;
-      const setsid = Bun.which("setsid");
-      const log = openSync(join(STATE_ROOT, "loop.log"), "a");
-      try {
-        const p = Bun.spawn([setsid ?? Bun.which("nohup") ?? "nohup", bun, join(ROOT, "bin", "loop", "main.ts"), ...loopArgs(STATE_ROOT)], {
-          stdin: "ignore", stdout: log, stderr: log, env: env as Record<string, string>,
-        });
-        p.unref();
-      } finally { closeSync(log); }
+      spawnLoop(ROOT, STATE_ROOT);
     }
     for (let i = 1; i <= 100; i++) {
-      const pid = await loopPid();
+      const pid = loopPid();
       if (pid !== undefined && pid !== old) { writeOut(`loop: started (pid ${pid})\n`); return 0; }
       if (i !== 100) await Bun.sleep(100);
     }
-    writeErr(`loop: did not start in 10 s — see ${(await useSystemd()) ? `journalctl --user -u ${UNIT}` : join(STATE_ROOT, "loop.log")}\n`);
+    writeErr(`loop: did not start in 10 s — see ${useSystemd() ? `journalctl --user -u ${UNIT}` : join(STATE_ROOT, "loop.log")}\n`);
     return 1;
   };
 
   const ensure = async (): Promise<number> => {
     // One ensure at a time: a second cron run while one is stopping/starting would stop the same pid again.
-    const release = takeEnsureLock(join(STATE_ROOT, "loop", "ensure.lock"));
+    const release = takeEnsureLock(ensureLockFile(STATE_ROOT));
     if (release === undefined) { writeOut("loop: another ensure is running\n"); return 0; }
     try { return await ensureLocked(); } finally { release(); }
   };
   const ensureLocked = async (): Promise<number> => {
-    const pid = await loopPid();
+    const pid = loopPid();
     if (pid === undefined) return start();
     const w = Bun.spawn([bun, join(ROOT, "bin", "loop", "core", "watchdog.ts")], { stdin: "ignore", stdout: "pipe", stderr: "inherit" });
     const [out, rc] = await Promise.all([new Response(w.stdout).text(), w.exited]);
@@ -245,9 +193,9 @@ export async function run(argv: string[]): Promise<number> {
   };
 
   const status = async (): Promise<number> => {
-    const pid = await loopPid();
+    const pid = loopPid();
     if (pid === undefined) { writeOut("loop: not running\n"); return 3; }
-    writeOut(`loop: running (pid ${pid}${(await useSystemd()) ? `, ${UNIT}` : ""})\n`);
+    writeOut(`loop: running (pid ${pid}${useSystemd() ? `, ${UNIT}` : ""})\n`);
     const rc = await inherit([ds, "--state", STATE_ROOT, "health"], { env: process.env });
     if (rc !== 0) return rc;
     try {
@@ -264,11 +212,11 @@ export async function run(argv: string[]): Promise<number> {
   };
 
   const stop = async (): Promise<number> => {
-    if (await useSystemd()) {
+    if (useSystemd()) {
       const rc = await inherit(["systemctl", "--user", "stop", UNIT]);
       if (rc !== 0) return rc;
     }
-    const pid = await loopPid();
+    const pid = loopPid();
     if (pid !== undefined) await stopPid(pid);
     writeOut("loop: stopped\n");
     return 0;
@@ -282,10 +230,6 @@ export async function run(argv: string[]): Promise<number> {
   }
 }
 
-/** `kill -0`: the process exists and may be signalled by us. */
-function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
 function signal(pid: number, sig: NodeJS.Signals): boolean {
   try { process.kill(pid, sig); return true; } catch { return false; }
 }
