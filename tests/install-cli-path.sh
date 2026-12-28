@@ -150,7 +150,7 @@ if [ "$rc" = 9 ] && grep -q '^--stop|' "$LOOP_LOG"; then good; else bad "the sto
 RUNNER="$TMP/runner/bin/loop/main.ts"; mkdir -p "$(dirname "$RUNNER")"; echo 'sleep 60; :' > "$RUNNER"
 bash "$RUNNER" >/dev/null 2>&1 & RUNNER_PID=$!
 ASK="$REPO/state/loop/restart.request"
-mkdir -p "$REPO/state"; echo "$RUNNER_PID" > "$REPO/state/loop.pid"
+mkdir -p "$REPO/state/loop"; echo "$RUNNER_PID" > "$REPO/state/loop.pid"
 rm -f "$UNIT"; : > "$LOOP_LOG"
 out="$(ORCA_USER_DATA_PATH="$TMP/asked" install_nosd)"
 if [ ! -s "$LOOP_LOG" ] && grep -qF "\"ORCA_USER_DATA_PATH\":\"$TMP/asked\"" "$ASK" && grep -qF '"by":"install","now":false' "$ASK"; then good; else bad "a running loop should be asked, not stopped: $(cat "$LOOP_LOG" "$ASK" 2>&1)"; fi

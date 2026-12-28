@@ -212,9 +212,9 @@ test("an update that holds the checkout asks: the loop replaces itself at once",
   expect(await l.exit()).toBe(75);
   const pid = await l.next(l.p.pid);
   expect(envOf(pid).SESSION).toBe("desk");
-  expect(l.payloads("loop_replaced")).toEqual([{ by: "update-host" }]);
   expect(existsSync(join(l.state, RECONCILE))).toBe(false);
   expect(l.payloads("queued_given_up")).toEqual([]);
+  expect(l.payloads("loop_replaced")).toEqual([{ by: "update-host" }]);
   // Answered: the new loop does not restart again.
   expect(restartAsked(l.state)).toBeNull();
   await Bun.sleep(1500);
