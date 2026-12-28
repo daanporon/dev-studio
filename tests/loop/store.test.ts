@@ -629,14 +629,17 @@ describe("write paths", () => {
     const { row } = s.want("member", "fx/demo/builder/u3", "running", { payload: replay });
     const id = Number(row.id), set = (sql: string) => s.db.run(`UPDATE members SET ${sql} WHERE id = ?`, [id]);
     set("status = 'running'");
-    const p = Bun.spawn([DS, "--state", root, "want", "member", String(id), "running", "--payload", JSON.stringify(replay), "--wait", "10"], { stdout: "pipe", stderr: "pipe" });
-    await Bun.sleep(300);
     set("want_result = 'retrying: restart-role.sh exit 1: boom'");
-    await Bun.sleep(300);
-    set("want_result = 'failed: restart-role.sh exit 1: boom'");
+    const p = Bun.spawn([DS, "--state", root, "want", "member", String(id), "running", "--payload", JSON.stringify(replay), "--wait", "10"], { stdout: "pipe", stderr: "pipe" });
+    await Bun.sleep(300); // an exit on 'retrying' would show here
+    // A ds that starts late takes 'failed' for a re-ask and clears it, so write it until ds exits (--wait bounds this).
+    while (p.exitCode === null) {
+      set("want_result = 'failed: restart-role.sh exit 1: boom'");
+      await Bun.sleep(50);
+    }
     expect(await p.exited).toBe(1);
     expect(await new Response(p.stderr).text()).toContain(`the loop gave up (row ${id}): failed: restart-role.sh exit 1: boom`);
-  });
+  }, 30_000);
 
   test("a wish for another state without a payload drops the old payload", () => {
     const root = tmp(), s = store(root);
@@ -656,11 +659,19 @@ describe("write paths", () => {
     expect(s.db.query("SELECT key FROM requests WHERE id = ?").get(Number(a.row.id))).toEqual({ key: null });
     expect(s.request("finish-unit", { argv: ["x"] }, { key: "finish-unit:fx/demo/u1@abc" }).created).toBe(false);
     const p = Bun.spawn([DS, "--state", root, "nudge", "poke", "--json", '{"text":"x"}', "--key", "poke:k", "--wait", "10"], { stdout: "pipe", stderr: "pipe" });
-    await Bun.sleep(300);
+    // The UPDATE must find the row: a loaded host can take longer to start ds than any fixed sleep.
+    const until = Date.now() + 8000;
+    while (!s.db.query("SELECT 1 FROM requests WHERE key = 'poke:k'").get()) {
+      if (Date.now() > until) {
+        p.kill();
+        throw new Error("ds nudge --key poke:k wrote no requests row within 8 s");
+      }
+      await Bun.sleep(20);
+    }
     s.db.run("UPDATE requests SET done_at = 2, result = ? WHERE key = 'poke:k'", [JSON.stringify({ ok: false, error: "boom" })]);
     expect(await p.exited).toBe(1);
     expect(await new Response(p.stderr).text()).toContain("the loop gave up");
-  });
+  }, 30_000);
 
   test("two processes creating, migrating and writing one new file at once both succeed", async () => {
     const root = tmp();
