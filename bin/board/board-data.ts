@@ -65,7 +65,7 @@ import { extStatusDone, parseExtRef, prRefUrl, prState, TICKET_KIND, ticketInfo 
 import { defaultTicketService } from "../tracker/source.ts";
 import { now as clockNow, openReadOnly, pendingWishes, stateRoot, type Pending, type Row, type Store } from "../loop/core/store.ts";
 import { effective, memberKey, paused, projection } from "../loop/pause/pause.ts";
-import { crashCapped, lastStart, startInFlight } from "../loop/squad/member-state.ts";
+import { automaticRestart, crashCapped, lastStart, startInFlight } from "../loop/squad/member-state.ts";
 import { laneNow, placeOf, queue, seatable, seatWaiting, seats, unblockFirst, unlocksOf, type Unlocks } from "../loop/capacity/slot.ts";
 import { brakeView } from "../loop/capacity/pick.ts";
 import { focusSquad, focusValue, NO_FOCUS } from "../loop/squad/focus.ts";
@@ -1229,11 +1229,12 @@ const sideHostOf = (db: Db, project: string, squad: string, m: any) => {
   const c = sideChip(db, project, squad, m) as { host?: string; move?: object };
   return c.host ? { host: c.host, ...(c.move ? { host_move: c.move } : {}) } : {};
 };
-function wishOf(db: Db, project: string, squad: string, m: any): { state: string | null; own: string | null; pending: Pending[] } | null {
+// `automatic` marks a pending restart no person asked for: the page keeps its Restart button on for one.
+function wishOf(db: Db, project: string, squad: string, m: any): { state: string | null; own: string | null; pending: (Pending & { automatic?: true })[] } | null {
   const r = memberRow(db, project, squad, m);
   if (!r) return null;
   const e = effective(db.s, r);
-  return { state: e.state, own: e.own, pending: pendingWishes(r, clockNow()) };
+  return { state: e.state, own: e.own, pending: pendingWishes(r, clockNow()).map((p) => p.wish === "restart" && automaticRestart(r) ? { ...p, automatic: true } : p) };
 }
 
 // The Studio's chat says it stopped too (with no Restart: that is Start Studio's), only while the loop wants it running.

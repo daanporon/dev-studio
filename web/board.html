@@ -7110,7 +7110,7 @@ function RestartMember({ s, m, toast, label = "Restart", pri }) {
     : ["closed", "gone"].includes(s.status) ? "squad is " + s.status
     : m.pause && m.pause.state === "resuming" ? "role is resuming: wait until it is up"
     : m.down && m.down.kind === "failed" ? ""   // the server re-arms a failed start, whatever an earlier press left pending
-    : m.stop_checkpoint || ((m.wish && m.wish.pending) || []).some((p) => p.wish === "restart") ? "restart already pending" : "";
+    : m.stop_checkpoint || ((m.wish && m.wish.pending) || []).some((p) => p.wish === "restart" && !p.automatic) ? "restart already pending" : "";
   const restart = async () => {
     const ask = "Restart " + m.label + "?" + (m.state === "working" ? " The start waits for its turn to end." : "");
     if (!confirm(ask)) return;

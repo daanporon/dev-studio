@@ -20,8 +20,6 @@ bin/board/board-server.ts: error TS18047: 'm' is possibly 'null'.
 bin/board/board-server.ts: error TS18047: 'm' is possibly 'null'.
 bin/board/board-server.ts: error TS18047: 'm' is possibly 'null'.
 bin/board/board-server.ts: error TS18047: 'm' is possibly 'null'.
-bin/board/board-server.ts: error TS18047: 'm' is possibly 'null'.
-bin/board/board-server.ts: error TS18047: 'm' is possibly 'null'.
 bin/board/board-server.ts: error TS2345: Argument of type '(s: Store) => Response | undefined' is not assignable to parameter of type '(s: Store) => Response | 
 bin/board/skills-data.ts: error TS2339: Property 'description' does not exist on type '{ level: string; default: string; edited: boolean; required: boolean; rea
 bin/commands/briefing-input.ts: error TS2345: Argument of type '[string, unknown, unknown, unknown]' is not assignable to parameter of type 'SQLQueryBindings[] 

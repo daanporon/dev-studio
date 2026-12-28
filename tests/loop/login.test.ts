@@ -15,7 +15,8 @@ import { makeLimits } from "../../bin/loop/reconcilers/limits.ts";
 import { scan, type Gate } from "../../bin/loop/capacity/fingerprints.ts";
 import { accountBlock, pick } from "../../bin/loop/capacity/pick.ts";
 import { setAccountEnabled } from "../../bin/loop/capacity/accounts.ts";
-import { clearLogin, heldNotice, liveLoginHolds, loginHold, LOGIN_HOLD_S } from "../../bin/loop/capacity/login.ts";
+import { holdCredits } from "../../bin/loop/capacity/credits.ts";
+import { clearLogin, heldNotice, holdLogin, liveLoginHolds, loginHold, LOGIN_HOLD_S } from "../../bin/loop/capacity/login.ts";
 import { loginWorksAgain } from "../../bin/loop/squad/handoff.ts";
 import { switchFacts } from "../../bin/loop/capacity/switches.ts";
 import lift from "../../bin/loop/fulfil/lift.ts";
@@ -270,6 +271,159 @@ describe("U2: a member on a held account moves, with no tell while held and one 
     expect(told.map((x) => (x.payload as Row).text)).toEqual([loginWorksAgain]);
     expect(told[0].episode).toStartWith(`login-ok:login-ok|claude/${ACCT}|`);
     expect((told[0].payload as Row).reason).toBe("login-ok");
+  });
+});
+
+describe("ds account enable lasts until a login fails again after it", () => {
+  const enable = (s: Store, at: number) => setAccountEnabled(s, { agent: "claude", account: ACCT, enabled: true, by: "test" }, at);
+  // The worker had a turn that ended at `at`, with `tail` on its screen.
+  const turn = (s: Store, wt: string, at: number, tail = PLAIN) =>
+    s.db.run("UPDATE observed_workers SET state = 'idle', tail = ?, since = ?, last_output_at = ? WHERE wt = ?", [tail, at, at, wt]);
+  const held = (s: Store, at: number) => loginHold(s, "claude", ACCT, at) !== null;
+  // The Builder shows the line, the Thinker only reads limited off the hold until its own line shows too.
+  async function cleared5s(): Promise<Store> {
+    const s = imported();
+    on(s, BUILDER, PLAIN);
+    on(s, THINKER, "● Ready.\n❯");
+    await tick(s, T);
+    turn(s, THINKER, T + 20);
+    expect(held(s, T + 30)).toBe(true);
+    enable(s, T + 60);
+    return s;
+  }
+
+  test("an old line still on a screen does not hold the account again, on any member", async () => {
+    const s = await cleared5s();
+    for (const at of [T + 65, T + 600, T + 60 + H + 60]) {
+      await tick(s, at);
+      expect([at, held(s, at), ended(s).length]).toEqual([at, false, 1]);
+    }
+  });
+
+  test("a second failed login in the same terminal, with the same text, holds it again", async () => {
+    const s = await cleared5s();
+    await tick(s, T + 65);
+    turn(s, BUILDER, T + 90);
+    await tick(s, T + 95);
+    expect(held(s, T + 95)).toBe(true);
+    expect(ended(s)).toHaveLength(2);
+    expect(episode(s, BUILDER)).toMatchObject({ state: "login", ended_at: T + 95 + H });
+    enable(s, T + 120);
+    await tick(s, T + 125);
+    expect(held(s, T + 125)).toBe(false);
+  });
+
+  test("on a backend that dates a state by the loop's own look, a failed turn between two looks counts", async () => {
+    const s = imported("tmux");
+    on(s, BUILDER, PLAIN);
+    await tick(s, T);
+    enable(s, T + 60);
+    await tick(s, T + 65);
+    expect(held(s, T + 65)).toBe(false);
+    s.db.run("UPDATE observed_workers SET last_output_at = ? WHERE wt = ?", [T + 90, BUILDER]);
+    await tick(s, T + 95);
+    expect(held(s, T + 95)).toBe(true);
+  });
+
+  test("a good turn, a stopped one, a typed draft or a redrawn screen above the old line does not hold it", async () => {
+    const line = "● Not logged in · Please run /login";
+    for (const [what, tail, since] of [
+      ["good turn", `${line}\n❯ carry on\n● Done.\n❯`, T + 90],
+      ["stopped turn", `${line}\n❯ carry on\n  ⎿  Interrupted by user\n❯`, T + 90],
+      ["loop's own message", `${line}\n❯ dev-studio loop: your login works again\n  ⎿  Interrupted by user\n❯`, T + 90],
+      ["draft", `${line}\n❯ carry o`, T - 900],
+      ["redraw", `${line}\n❯`, T - 900],
+    ] as const) {
+      const s = await cleared5s();
+      turn(s, BUILDER, T + 90, tail);
+      s.db.run("UPDATE observed_workers SET since = ? WHERE wt = ?", [since, BUILDER]);
+      await tick(s, T + 95);
+      expect([what, held(s, T + 95), ended(s).length]).toEqual([what, false, 1]);
+    }
+  });
+
+  test("the answer names each hold it cleared", () => {
+    const s = imported(), at = T + 60;
+    const holdLoginNow = () => holdLogin(s, { agent: "claude", account: ACCT, from: "screen" }, T);
+    const holdCreditsNow = () => holdCredits(s, { agent: "claude", account: ACCT, until: at + H, from: "screen", project: "fx", notice: "402" }, T);
+    expect(enable(s, at).holds).toBeUndefined();
+    holdLoginNow();
+    expect(enable(s, at)).toMatchObject({ cleared: true, holds: ["login"] });
+    holdCreditsNow();
+    expect(enable(s, at)).toMatchObject({ cleared: true, holds: ["out-of-credits"] });
+    holdLoginNow(); holdCreditsNow();
+    expect(enable(s, at)).toMatchObject({ cleared: true, holds: ["out-of-credits", "login"] });
+  });
+});
+
+describe("a restart on an account whose login ended", () => {
+  const id = (s: Store) => Number(s.get("members", { project: "fx", wt: BUILDER })!.id);
+  // `by` asked for the Builder's restart after it last started.
+  function wished(by: string | null, at = T): Store {
+    const s = imported();
+    on(s, BUILDER, PLAIN);
+    s.db.run("UPDATE members SET placed_at = ?, started = NULL, restart_at = ?, restart_mode = 'now', restart_by = ? WHERE wt = ?", [T - 3600, at, by, BUILDER]);
+    s.db.run("UPDATE observed_workers SET started_at = ? WHERE wt = ?", [T - 3600, BUILDER]);
+    return s;
+  }
+  const picked = (s: Store, account: string | null = ACCT, limited = [`claude:${ACCT}=${T + H}`]) =>
+    pick(s, { project: "fx", role: "builder", squad: "demo", member: id(s), agent: "claude", model: "opus", account, limited }, T + 5);
+  const hold = (s: Store) => holdLogin(s, { agent: "claude", account: ACCT, from: "screen" }, T);
+
+  test("a person's goes through; one the loop or an update asked for waits", () => {
+    for (const by of ["board", "restart-role", "ds", null]) {
+      const s = wished(by); hold(s);
+      expect([by, picked(s)]).toEqual([by, expect.objectContaining({ agent: "claude", account: ACCT })]);
+    }
+    for (const by of ["loop", "seed", "update-squads"]) {
+      const s = wished(by); hold(s);
+      expect([by, picked(s)]).toEqual([by, expect.objectContaining({ wait: expect.any(Number), reason: expect.stringContaining(`claude:${ACCT} login ended`) })]);
+    }
+    // No wish at all, and one its last start already met.
+    for (const at of [0, T - 7200]) {
+      const s = wished("board", at); hold(s);
+      expect([at, "wait" in picked(s)]).toEqual([at, true]);
+    }
+  });
+
+  test("credits, a usage limit, the weekly cap and a switched-off account still stop a person's restart", () => {
+    const blocks: Record<string, (s: Store) => void> = {
+      credits: (s) => { holdCredits(s, { agent: "claude", account: ACCT, until: T + H, from: "screen", project: "fx", notice: "402" }, T); },
+      limited: (s) => s.upsert("observed_accounts", { agent: "claude", account: ACCT }, { limited_until: T + 9000 }),
+      weekly: (s) => probe(s, ACCT, { session_pct: "1", weekly_pct: "100", weekly_reset: String(T + 9000) }, T),
+      disabled: (s) => { setAccountEnabled(s, { agent: "claude", account: ACCT, enabled: false, by: "test" }, T); },
+    };
+    for (const login of [false, true]) for (const [what, block] of Object.entries(blocks)) {
+      const s = wished("board"), waits = () => "wait" in picked(s, ACCT, login ? undefined : []);
+      if (login) hold(s);
+      expect([what, login, waits()]).toEqual([what, login, false]);
+      block(s);
+      expect([what, login, waits()]).toEqual([what, login, true]);
+    }
+  });
+
+  test("with no account named, a healthy one is taken before the logged-out one", () => {
+    const s = wished("board");
+    probe(s, "acct-a", { session_pct: "1", weekly_pct: "1" }, T);
+    probe(s, "acct-b", { session_pct: "60", weekly_pct: "60" }, T);
+    expect(picked(s, null)).toMatchObject({ account: "acct-a" });
+    holdLogin(s, { agent: "claude", account: "acct-a", from: "screen" }, T);
+    expect(picked(s, null)).toMatchObject({ account: "acct-b" });
+    setAccountEnabled(s, { agent: "claude", account: "acct-b", enabled: false, by: "test" }, T);
+    expect(picked(s, null)).toMatchObject({ account: "acct-a" });
+  });
+
+  test("the restarted agent runs on until its own screen shows the line", async () => {
+    const s = wished("board"); hold(s);
+    on(s, BUILDER, "● Ready.\n❯", ACCT, T + 100);
+    s.db.run("UPDATE members SET placed_at = ? WHERE wt = ?", [T + 60, BUILDER]);
+    s.db.run("UPDATE observed_workers SET started_at = ?, since = ?, last_output_at = ? WHERE wt = ?", [T + 61, T + 70, T + 70, BUILDER]);
+    await tick(s, T + 100);
+    expect(episode(s, BUILDER)?.state ?? "none").not.toBe("login");
+    s.db.run("UPDATE observed_workers SET tail = ?, since = ?, last_output_at = ? WHERE wt = ?", [PLAIN, T + 110, T + 110, BUILDER]);
+    await tick(s, T + 120);
+    expect(episode(s, BUILDER)!.state).toBe("login");
+    expect(loginHold(s, "claude", ACCT, T + 120)).toBe(T + 120 + H);
   });
 });
 

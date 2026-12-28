@@ -131,7 +131,7 @@
 //                 (project NULL, by board) when `confirm` is the label (409: it is not, a removal is already
 //                 open, or something blocks it). A board of one project takes only its own, a topic board none (403)
 // Everything else is 404, so no state file is ever reachable.
-import { crashCapped } from "../loop/squad/member-state.ts";
+import { automaticRestart, crashCapped } from "../loop/squad/member-state.ts";
 import { openMove, unmovable } from "../loop/squad/move.ts";
 import { seatMemberIds } from "../loop/capacity/place.ts";
 import { setDrain } from "../link/host-keys.ts";
@@ -269,8 +269,9 @@ const ACTIONS: Record<string, { topic: boolean }> = { update: { topic: false }, 
 // transaction (`by: "board"`, as the per-member Restart does), nothing goes through the Studio.
 const WISH_ACTIONS: Record<string, { topic: boolean }> = { close: { topic: true }, restart: { topic: true }, suspend: { topic: true }, resume: { topic: true }, reload: { topic: false } };
 const LOOP_WAIT = "already requested — waiting for the loop";
+// A pending automatic restart is no reason to refuse a person's: it may wait on an ended login, theirs does not (pick.ts).
 const pendingMember = (m: Row, kind: "restart" | "reload") => kind === "restart"
-  ? Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0)
+  ? Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0) && !automaticRestart(m)
   : m.reload_at != null && Number(m.reload_at) > Number(m.reloaded_at ?? 0);
 // Newest row per (squad, role, suffix), as a Restart / Reload of the squad picks it.
 function wishAction(s: Store, project: string, action: string, topic: string, role: string): Response {
@@ -423,7 +424,7 @@ async function restart(req: Request) {
     // does nothing there, and one left over from the failed try would refuse every later press.
     const failed = String(m!.want_result ?? "").startsWith("failed");
     const stuck = m!.want === "running" && (failed || crashCapped(s, m!));
-    if (!stuck && Number(m.restart_at ?? 0) > Number(m.placed_at ?? 0)) no(409, "already requested — waiting for the loop");
+    if (!stuck && pendingMember(m!, "restart")) no(409, LOOP_WAIT);
     if (stuck) s.want("member", String(m!.id), "running", { by: "board", why: "board restart", rearm: true, ...(failed ? {} : { payload: { why: "start" } }) });   // a capped wish was acted on: not its old prompt
     const w = s.wishOnce(String(m.id), "restart", { by: "board", mode: "now", why: "board restart" });
     return { id: w.row.id } as Row;

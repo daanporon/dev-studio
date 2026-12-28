@@ -41,6 +41,8 @@ test("Restart is disabled with the reason where it cannot happen", () => {
   expect(why({ ...builder, pause: { state: "resuming" } })).toBe("role is resuming: wait until it is up");
   expect(why({ ...builder, stop_checkpoint: { why: "restart" } })).toBe("restart already pending");
   expect(why({ ...builder, wish: { pending: [{ wish: "restart" }] } })).toBe("restart already pending");
+  // The server lets a person's restart replace an automatic one, so the page does too.
+  expect(why({ ...builder, wish: { pending: [{ wish: "restart", automatic: true }] } })).toBeNull();
   expect(why(builder)).toBeNull();
   // A failed start is retried by the server, so a restart left pending by the failed try does not disable it.
   expect(why({ ...builder, down: { kind: "failed" }, wish: { pending: [{ wish: "restart" }] } } as never)).toBeNull();

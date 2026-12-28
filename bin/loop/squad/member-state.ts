@@ -68,6 +68,10 @@ export function finishedOneShot(store: Store, m: Row): number | null {
 export function lastStart(m: Row): number {
   return Math.max(Number(m.placed_at ?? 0) || 0, iso(m.started) || 0);
 }
+// True when no person asked for the member's restart: the loop did, the import, or an update refreshing the squads.
+const AUTOMATIC = new Set(["loop", "seed", "update-squads"]);
+export const automaticRestart = (m: Row): boolean => AUTOMATIC.has(String(m.restart_by ?? ""));
+
 // Orca gives a worktree with no agent no idle time, so such a member counts from the walk's none spell since
 // its last start (observed_workers.walk_none_at); not one on another host, whose agent this walk never sees.
 export function idleSince(m: Row, w: Row): number | null {

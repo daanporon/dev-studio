@@ -2122,6 +2122,16 @@ finished within 30 minutes. The scratch folder is removed either way. It is refu
 agent with no login command (Muse), an account whose login id dev-studio has never read, while an add or login
 of the same account is running, and with `--host` or `--dir`.
 
+Logged it in another way? **Logged in** on the card, or `ds account enable <account|label>`, ends the hold at once. The
+command names what it cleared: `login hold cleared`, `out-of-credits hold cleared`, or both. The hold stays off until an
+agent fails to log in again: an old `Not logged in` line still on a screen does not bring it back, a new turn that ends
+in that line does.
+
+A restart you ask for (`ds restart`, `ds restart-role`, **Restart** on the board) does not wait for a login: when no
+other account is free, or the role is pinned to this one, it starts on the logged-out account. If the login is really
+gone, the restarted agent says so and the account is held again. Out of credits, a usage limit, the weekly limit and an
+account you switched off still stop it, and a restart the loop or an update makes waits for the login.
+
 **What the board calls it.** A member stopped by its login is labelled **Login ended**, and one that cannot reach
 the Mac's login keychain **Cannot reach the Mac keychain**, on the squad card, in the chat (with a bar above the
 message box) and in the text board. **Usage limit · resets HH:MM** means a real usage limit only.
