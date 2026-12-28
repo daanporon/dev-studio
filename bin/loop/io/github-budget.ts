@@ -26,6 +26,10 @@ export const isRateLimit = (text: string): boolean => /rate limit|HTTP 429/i.tes
 export const rateLimitedBody = (body: any): boolean =>
   Array.isArray(body?.errors) && body.errors.some((e: any) => LIMIT_TYPES.has(e?.type) || e?.code === "graphql_rate_limit");
 
+// An answer with limit 0 is GitHub's to a call with no login: a real budget has a limit above 0.
+export const NO_LOGIN = "GitHub is not logged in on this host";
+export const NO_LOGIN_FIX = "Run `gh auth login` on this host (on a Mac where the loop cannot read the keychain: `gh auth login --insecure-storage`, which saves the token in a file).";
+
 export type Budget = { limit: number | null; remaining: number | null; cost: number | null; resetAt: number | null };
 const num = (v: unknown): number | null => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 
