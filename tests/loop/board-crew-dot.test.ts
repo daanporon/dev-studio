@@ -6,7 +6,7 @@ const page = readFileSync(join(import.meta.dir, "..", "..", "web", "board.html")
 const cut = (name: string) => { const i = page.indexOf(`function ${name}(`); return page.slice(i, page.indexOf("\n}\n", i) + 2); };
 const STOP_WHY = { restart: "restart asked for" };
 const pauseLabel = (s: string) => ({ pausing: "Pausing", paused: "Paused", resuming: "Resuming" } as Record<string, string>)[s] ?? s;
-const crewDot: (s: any, m: any) => { cls: string; why: string } = new Function("STOP_WHY", "pauseLabel", `${page.match(/^const loginStop = .*$/m)?.[0] ?? ""}\n${cut("crewDot")} return crewDot;`)(STOP_WHY, pauseLabel);
+const crewDot: (s: any, m: any) => { cls: string; why: string } = new Function("STOP_WHY", "pauseLabel", `${(page.match(/^const (loginStop|limitWord) = .*$/gm) ?? []).join("\n")}\n${cut("crewDot")} return crewDot;`)(STOP_WHY, pauseLabel);
 const squad = { lead: { verdict: null } };
 const member = { role: "builder", state: "working" };
 
