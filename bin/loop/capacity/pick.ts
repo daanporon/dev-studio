@@ -76,7 +76,7 @@ import { hostLine, isHostKey, SELF } from "../../lib/host-settings.ts";
 import { movable, pinnedSide, placeSide, sideBrake } from "./place.ts";
 import { sideAllowed } from "../settings/limits.ts";
 import { onSide } from "../squad/backend.ts";
-import { lastStart } from "../squad/member-state.ts";
+import { automaticRestart, lastStart } from "../squad/member-state.ts";
 import { shipMode } from "../settings/ship-mode.ts";
 export { shipMode };
 
@@ -506,11 +506,9 @@ function chooseFor(store: Store, req: PickReq, m: Row | null, squad: string | nu
   return "wait" in r && personRestart(store, m) ? choose(store, req, m, squad, now, host, true) : r;
 }
 
-// A person's restart wish the member's last start has not met. The loop's own, the import's and the one an
-// update writes are automatic.
-const AUTOMATIC = new Set(["loop", "seed", "update-squads"]);
+// A person's restart wish the member's last start has not met.
 function personRestart(store: Store, m: Row | null): boolean {
-  if (!m?.restart_at || AUTOMATIC.has(String(m.restart_by ?? ""))) return false;
+  if (!m?.restart_at || automaticRestart(m)) return false;
   const w = m.wt ? store.get("observed_workers", { project: m.project, wt: m.wt }) : null;
   return Number(m.restart_at) > Math.max(Number(w?.started_at ?? 0), lastStart(m));
 }
