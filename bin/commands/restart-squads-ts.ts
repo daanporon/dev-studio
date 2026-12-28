@@ -8,7 +8,7 @@ import { stateRoot, dsLabel, globJson, writeOut, writeErr } from "../lib/shared"
 import { squadMembers, squadStatus } from "../lib/upkeep";
 import { canRestartRole } from "../loop/pause/restart-roles";
 import { open, now } from "../loop/core/store.ts";
-import { boardRestart } from "../loop/squad/studio.ts";
+import { boardRestart, studioLive } from "../loop/squad/studio.ts";
 import { run as restartRole } from "./restart-role-ts";
 
 export const help = `<project> [--topic <t>] [--role <r>] — restart the roles of one or all squads in place, and the Studio (restart-squads.sh)`;
@@ -21,11 +21,12 @@ function restartStudio(label: string, named: boolean): "asked" | "none" | "refus
   const s = open();
   try {
     const got = boardRestart(s, label, now(), "now", "command");
-    if (got === "not running") return none(named || !!s.get("projects", { label })?.studio_wt);
-    if (got === "busy" || got === "removing") {
-      writeErr(`restart-squads: the Studio is not restarted: ${got === "busy" ? "it is starting or moving — try again once it is up" : "the project is being removed"}\n`);
-      return "refused";
-    }
+    const live = got === "not running" ? studioLive(s, label, now()).state : null;
+    const why = got === "removing" ? "the project is being removed"
+      : got === "busy" || live === "starting" ? "it is starting or moving — try again once it is up"
+      : live === "unclear" ? "several terminals could be it" : null;
+    if (why) { writeErr(`restart-squads: the Studio is not restarted: ${why}\n`); return "refused"; }
+    if (live) return none(named || !!s.get("projects", { label })?.studio_wt);
     writeOut("restart-squads: the Studio restarts too — a session you run this from ends\n");
     return "asked";
   } finally { s.close(); }

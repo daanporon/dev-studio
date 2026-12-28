@@ -270,6 +270,10 @@ ck "child close-squad: no backend call" "$(cat "$FAKE_LOG")" ""
   restart rs
   ck "restart, Studio down: said, the squads still restart" "$rc $(said err 'the Studio is not running') $(wished rs)$(studio)" "0 1 a/builder a/lead b/builder b/lead"
 
+  clear; write "INSERT INTO episodes (project, subject, kind, episode_key, state, started_at, source, observed_at) VALUES ('rs', 'studio.move', 'studio:start-wanted', 'k', 'wanted', 1, 'board', 1)"
+  restart rs
+  ck "restart, Studio starting: refused, the squads still restart" "$rc $(said err 'starting or moving') $(wished rs)$(studio)" "1 1 a/builder a/lead b/builder b/lead"
+  write "DELETE FROM episodes WHERE kind = 'studio:start-wanted'"
   restart nope
   ck "restart, unknown project: refused and named" "$rc $(said err "no project 'nope'")" "1 1"
   restart

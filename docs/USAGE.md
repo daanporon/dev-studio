@@ -1217,8 +1217,8 @@ bin/ds restart your-app --role studio      # only the Studio
 
 The loop stops and starts them; each starts fresh from its journal. A suspended squad is skipped and named. The
 Studio restarts at once, also mid-turn, as with **Restart now** in [the Studio menu](#bring-it-up-per-project): run from the
-Studio, the command ends that session. A Studio that is not running is skipped and said; one that is starting or
-moving is not restarted and the command exits non-zero, so run it again once it is up.
+Studio, the command ends that session. A Studio that is not running is skipped and said. One that is starting or
+moving, or that the loop cannot tell apart from other terminals, is not restarted and the command exits non-zero.
 
 ## Recover a wedged or dead role
 
