@@ -13,21 +13,21 @@ import { run as restartRole } from "./restart-role-ts";
 
 export const help = `<project> [--topic <t>] [--role <r>] — restart the roles of one or all squads in place, and the Studio (restart-squads.sh)`;
 
-/** Ask for the project's Studio to restart now. 1: asked; 0: it has none (said when it should have one, or was
- *  asked for by name); -1: refused, and why is printed. */
-function restartStudio(label: string, named: boolean): number {
-  const none = () => { if (named) writeErr("restart-squads: the Studio is not running — skipped\n"); return 0; };
-  if (!existsSync(join(stateRoot(), "loop.db"))) return none();
+/** Ask for the project's Studio to restart now. A Studio that is not running is said only when the project
+ *  has one, or when it was asked for by name. */
+function restartStudio(label: string, named: boolean): "asked" | "none" | "refused" {
+  const none = (say: boolean) => { if (say) writeErr("restart-squads: the Studio is not running — skipped\n"); return "none" as const; };
+  if (!existsSync(join(stateRoot(), "loop.db"))) return none(named);
   const s = open();
   try {
     const got = boardRestart(s, label, now(), "now", "command");
-    if (got === "not running") { named ||= !!s.get("projects", { label })?.studio_wt; return none(); }
+    if (got === "not running") return none(named || !!s.get("projects", { label })?.studio_wt);
     if (got === "busy" || got === "removing") {
       writeErr(`restart-squads: the Studio is not restarted: ${got === "busy" ? "it is starting or moving — try again once it is up" : "the project is being removed"}\n`);
-      return -1;
+      return "refused";
     }
     writeOut("restart-squads: the Studio restarts too — a session you run this from ends\n");
-    return 1;
+    return "asked";
   } finally { s.close(); }
 }
 
@@ -65,9 +65,9 @@ export async function run(argv: string[]): Promise<number> {
     }
   }
   // Last: the caller may be the Studio itself, and every other wish is written before it can be stopped.
-  const studio = withStudio ? restartStudio(label, onlyRole === "studio") : 0;
-  if (studio > 0) n += studio;
+  const studio = withStudio ? restartStudio(label, onlyRole === "studio") : "none";
+  if (studio === "asked") n++;
   writeOut(`restart-squads: wrote ${n} restart wish(es) in '${label}' — the loop restarts them\n`);
   if (failed.length) { writeErr(`restart-squads: ${failed.length} restart wish(es) failed: ${failed.join(", ")}\n`); return 1; }
-  return studio < 0 ? 1 : 0;
+  return studio === "refused" ? 1 : 0;
 }

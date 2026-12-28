@@ -240,7 +240,9 @@ ck "child close-squad: no backend call" "$(cat "$FAKE_LOG")" ""
   restart() { rc=0; run bin/ds restart "$@" >"$TMP/out" 2>"$TMP/err" || rc=$?; }
   said() { grep -cF -- "$2" "$TMP/$1" || true; }
 
+  write "CREATE TABLE at_studio(n); CREATE TRIGGER at_studio_t AFTER INSERT ON episodes WHEN NEW.kind = 'studio:restart-approved' BEGIN INSERT INTO at_studio SELECT count(*) FROM members WHERE project = 'rs' AND restart_at IS NOT NULL; END"
   clear; restart rs
+  ck "restart: every member wish is written before the Studio's" "$(sql 'SELECT n FROM at_studio LIMIT 1')" "4"
   ck "restart: exits 0" "$rc $(cat "$TMP/err")" "0 restart-squads: c is suspended — skipped"
   ck "restart: both running squads" "$(wished rs)" "a/builder a/lead b/builder b/lead"
   ck "restart: the Studio, now" "$(studio)" "now	command"

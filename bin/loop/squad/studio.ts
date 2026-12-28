@@ -144,7 +144,7 @@ export function restartClaimed(store: Store, project: string, w: RestartWish): b
 }
 
 export type RestartOutcome = "wanted" | "upgraded" | "waiting" | "restarting" | "not running" | "busy" | "removing";
-/** Restart Studio from the board's Studio menu (the header or the full-screen chat): the restart the "Studio not
+/** Restart Studio from the board's Studio menu (the header or the full-screen chat) or `ds restart` (source `command`, mode `now`): the restart the "Studio not
  *  responding" card approves, on the adopted handle, with its `mode`. A second press while one is open: `now`
  *  upgrades a waiting `idle` one (`upgraded`); else `waiting` (idle) or `restarting` (now, or a move claimed). A
  *  Studio with no adopted terminal is `not running`; a start or another move under way is `busy`. */
