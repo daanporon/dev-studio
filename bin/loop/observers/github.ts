@@ -58,7 +58,7 @@ import type { Row, Store } from "../core/store.ts";
 import { envInt } from "../core/tick.ts";
 import { ROOT } from "../core/store.ts";
 import { feedbackRepo } from "../feedback/post.ts";
-import { budgetBackAt, budgetShare, isRateLimit, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
+import { budgetBackAt, budgetShare, isRateLimit, NO_LOGIN, pace, RESET_GRACE_S, rateLimitedBody, restRateLimit, type Rest, type RestLimit } from "../io/github-budget.ts";
 import { parseExtRef } from "../squad/ext-ref.ts";
 import { runningHold } from "../squad/running-hold.ts";
 import { baseRequired, isFailed, isPending, judgedChecks, latestRuns, nodeCtx, notSkipped, reasonName } from "../squad/checks-judge.ts";
@@ -1003,7 +1003,8 @@ export function githubObserver(opts: Opts = {}): Observer {
     }
     const prev = Number(schedule(store).interval_s) || base;
     const limited = f.err instanceof RateLimited, interval = limited ? Math.min(prev * 2, Math.max(MAX_INTERVAL_S, prev)) : prev;
-    const error = (f.err as Error)?.message ?? String(f.err);
+    // No login: GitHub answers limit 0. Its own message carries the host's address, so it is not kept.
+    const error = f.rest?.limit === 0 ? NO_LOGIN : (f.err as Error)?.message ?? String(f.err);
     if (!limited) {
       store.upsert("observed_github", { repo: "" }, { next_at: at + interval, interval_s: interval, error, observed_at: at });
       store.event("github_error", { payload: { error, interval_s: interval } });

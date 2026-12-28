@@ -66,6 +66,33 @@ test("budgetCard needs a used-up budget and a waiting PR of that project", () =>
   expect(budgetCard("p", g, [{ project: "p", num: "7" }, { project: "p", num: "8" }])?.text).toMatch(/2 merge-ready PRs wait \(#7, #8\); the loop merges them after the reset/);
 });
 
+const anon = { remaining: 0, rate_limit: 0, reset_at: NOW + 900, error: "GitHub is not logged in on this host" };
+
+test("github view: limit 0 or gh with no account is no login; a used-up or unknown limit is not", () => {
+  for (const row of [anon, { ...anon, reset_at: NOW - 1 }, { remaining: null, error: "To get started with GitHub CLI, please run:  gh auth login" }]) {
+    expect(githubView(row, NOW)).toMatchObject({ level: "nologin", reset_at: null, error: null });
+  }
+  expect(githubView(out, NOW)).toMatchObject({ level: "out", reset_at: NOW + 900 });
+  expect(githubView({ remaining: 0, reset_at: NOW + 900, error: "HTTP 429" }, NOW)?.level).toBe("out");
+  expect(githubView({ remaining: 4999, rate_limit: null, error: null }, NOW)?.level).toBe("ok");
+});
+
+test("no login: the board says so with the fix, with no merge-ready PR and no used-up limit; a good read clears it", () => {
+  const b = fixture(anon, { ready: false })();
+  expect(ids(b).filter((i: string) => i === "github-login:p")).toHaveLength(1);
+  const card = b.needs_you.find((n: any) => n.id === "github-login:p");
+  expect(card.title).toBe("GitHub is not logged in on this host");
+  expect(card.text).toContain("gh auth login");
+  const text = renderText(b);
+  expect(text).toContain("GitHub is not logged in on this host. Run `gh auth login`");
+  expect(text).not.toContain("limit used up");
+  const tile = githubTile(b.github);
+  expect(tile).toMatchObject({ level: "crit", detail: "GitHub is not logged in on this host → gh auth login" });
+  expect(JSON.stringify(tile)).not.toContain("resets");
+  const back = fixture({ remaining: 4999, rate_limit: 5000, reset_at: NOW + 900, error: null }, { ready: false })();
+  expect(ids(back).filter((i: string) => i.startsWith("github-"))).toHaveLength(0);
+});
+
 test("board JSON carries the budget; normal state raises no card", () => {
   const b = fixture({ remaining: 2906, rate_limit: 5000, reset_at: NOW + 900, error: null })();
   expect(b.github).toMatchObject({ remaining: 2906, limit: 5000, interval_s: 164, level: "ok", pct: 58 });
