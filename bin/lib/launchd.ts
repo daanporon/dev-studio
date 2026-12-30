@@ -5,10 +5,9 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { loopAgent, loopArgs, xmlText } from "./loop-unit.ts";
-import { desktopSession } from "./mac-session.ts";
+import { desktopSession, guiDomain } from "./mac-session.ts";
 
-const domain = `gui/${process.getuid?.() ?? 0}`;
-const target = (label: string): string => `${domain}/${label}`;
+const target = (label: string): string => `${guiDomain}/${label}`;
 
 function launchctl(...args: string[]): { rc: number; out: string; err: string } {
   try {
@@ -19,7 +18,6 @@ function launchctl(...args: string[]): { rc: number; out: string; err: string } 
 
 export const agentLoaded = (label: string): boolean => launchctl("print", target(label)).rc === 0;
 
-/** The pid of the job's running process. */
 export function agentPid(label: string): number | undefined {
   const m = /^\s*pid = (\d+)\s*$/m.exec(launchctl("print", target(label)).out);
   return m ? Number(m[1]) : undefined;
@@ -35,14 +33,16 @@ export async function unloadAgent(label: string): Promise<boolean> {
   return false;
 }
 
+function touch(file: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, "");
+}
+
 // Install changed the plist: launchd still runs the job (or cron's loop still runs) as it was. Written before the plist,
 // so an install that is cut off never leaves a changed plist nobody loads.
 const reloadMark = (stateRoot: string): string => join(stateRoot, "loop", "launchd.reload");
 export const reloadAsked = (stateRoot: string): boolean => existsSync(reloadMark(stateRoot));
-export function askReload(stateRoot: string): void {
-  mkdirSync(dirname(reloadMark(stateRoot)), { recursive: true });
-  writeFileSync(reloadMark(stateRoot), "");
-}
+export const askReload = (stateRoot: string): void => touch(reloadMark(stateRoot));
 
 const waitMark = (stateRoot: string): string => join(stateRoot, "loop", "desktop-wait");
 /** A loop runs: the next time nobody is logged in is said again. */
@@ -54,8 +54,7 @@ export async function startAgent(stateRoot: string): Promise<string | null> {
   const { label, file } = loopAgent(stateRoot);
   if (!desktopSession()) {
     if (!existsSync(waitMark(stateRoot))) {
-      mkdirSync(dirname(waitMark(stateRoot)), { recursive: true });
-      writeFileSync(waitMark(stateRoot), "");
+      touch(waitMark(stateRoot));
       appendFileSync(join(stateRoot, "loop.log"), `${new Date().toISOString()} loop: ${WAITS}\n`);
     }
     return WAITS;
@@ -64,7 +63,7 @@ export async function startAgent(stateRoot: string): Promise<string | null> {
   if (!agentLoaded(label)) {
     // Before the bootstrap: an install that changes the plist after it asks again.
     rmSync(reloadMark(stateRoot), { force: true });
-    const r = launchctl("bootstrap", domain, file);
+    const r = launchctl("bootstrap", guiDomain, file);
     // A desktop login at this moment loads it too.
     if (r.rc !== 0 && !agentLoaded(label)) { askReload(stateRoot); return `launchd refused ${file}: ${r.err || `exit ${r.rc}`}`; }
   }
@@ -73,7 +72,6 @@ export async function startAgent(stateRoot: string): Promise<string | null> {
   return r.rc === 0 ? null : `launchd did not start ${label}: ${r.err || `exit ${r.rc}`}`;
 }
 
-/** The plist for this state root, from the template in this checkout. */
 export function agentPlist(o: { checkout: string; stateRoot: string; bun: string; env: Record<string, string> }): string {
   const env = Object.entries({ DS_STATE_ROOT: o.stateRoot, ...o.env }).map(([k, v]) => `    <key>${k}</key><string>${xmlText(v)}</string>`);
   const fields: Record<string, string> = {

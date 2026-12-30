@@ -44,7 +44,7 @@ const REPLACE_WAIT_MS = Number(process.env.DS_UPDATE_REPLACE_MS) || 120_000;
 /** The running loop replaces itself, in its own session and environment. False: it cannot be asked, or no new loop came up in time. */
 async function loopReplacedItself(state: string): Promise<boolean> {
   const old = loopPid(state);
-  // launchd's too: `loop.sh --stop` and `--ensure` load a changed plist, and move a loop cron started over to launchd.
+  // Not a LaunchAgent's loop either: --stop and then --ensure load a plist the install changed, and take over a loop cron started.
   if (old === undefined || systemdLoop(state) || launchdLoop(state)) return false;
   askRestart(state, "update-host", { now: true });
   for (const end = Date.now() + REPLACE_WAIT_MS; Date.now() < end;) {

@@ -121,7 +121,7 @@ export async function run(argv: string[]): Promise<number> {
   const HOME = env.HOME ?? "";
   const xdg = env.XDG_CONFIG_HOME || join(HOME, ".config");
   const BACKEND = env.BACKEND || join(ROOT, "bin", "backend", "orca.sh");
-  const STATE = join(ROOT, "state"), UNIT = loopUnit(STATE), side = UNIT === SIDE_UNIT;
+  const STATE = join(ROOT, "state"), UNIT = loopUnit(STATE), side = UNIT === SIDE_UNIT, AGENT = loopAgent(STATE);
   const LOOP_UNIT = join(xdg, "systemd", "user", UNIT);
   let check = false, skills = false, dest = "", backend = "";
   for (let i = 0; i < argv.length; i++) {
@@ -239,7 +239,7 @@ export async function run(argv: string[]): Promise<number> {
     }
   }
 
-  if (check) return checkHost({ LOOP_UNIT, agentFile: loopAgent(STATE).file, LOOP_MARK, orcaCliDir: orca ? orcaCliDir : "", crontabL });
+  if (check) return checkHost({ LOOP_UNIT, agentFile: AGENT.file, LOOP_MARK, orcaCliDir: orca ? orcaCliDir : "", crontabL });
 
   mkdirSync(dest, { recursive: true });
   // 1. The stable home pointer the command files resolve scripts through. A checkout already at
@@ -272,7 +272,7 @@ export async function run(argv: string[]): Promise<number> {
     ? env.DS_LOOP_LAUNCHD === "0"
     : lines(await crontabL()).some((l) => !l.startsWith("#") && l.includes(` ${ROOT}/bin/loop/loop.sh --ensure `) && l.includes(" DS_LOOP_LAUNCHD=0 ")));
   const canLaunchd = mac && !noLaunchd && which("launchctl") !== null;
-  const launchd = canLaunchd && (agentFor(loopAgent(STATE).file, STATE) || desktopSession());
+  const launchd = canLaunchd && (agentFor(AGENT.file, STATE) || desktopSession());
   const crash = (at: string) => {
     if (env.DS_SWITCH_CRASH !== at) return false;
     err(`install: crash injected after ${at}`); return true;
@@ -328,7 +328,7 @@ export async function run(argv: string[]): Promise<number> {
     out(`loop: removed ${agent.file} (${why})`);
     if (!(await unloadAgent(agent.label))) out(`⚠ loop: launchd did not unload ${agent.label}; run launchctl bootout gui/$(id -u)/${agent.label}`);
   };
-  if (mac && noLaunchd) await dropAgent(loopAgent(STATE), "DS_LOOP_LAUNCHD=0");
+  if (mac && noLaunchd) await dropAgent(AGENT, "DS_LOOP_LAUNCHD=0");
   if (mac && side) await dropAgent(loopAgent(STATE, MAIN_UNIT), "this is a side host");
   if (side) {
     // A host that was installed as a main before it joined: its main unit would start a main loop at boot.
@@ -419,7 +419,7 @@ export async function run(argv: string[]): Promise<number> {
       out(`⚠ loop: systemctl --user start ${UNIT} failed; the cron line tries again every minute.`);
     }
   } else if (launchd) {
-    const { file } = loopAgent(STATE);
+    const { file } = AGENT;
     const agentEnv = Object.entries(cronLoopEnv(ROOT, line, {})).filter((e): e is [string, string] => typeof e[1] === "string");
     const plist = agentPlist({ checkout: ROOT, stateRoot: STATE, bun: bunBin, env: Object.fromEntries(agentEnv) });
     if (readText(file) === plist) out("loop: LaunchAgent unchanged");

@@ -188,7 +188,6 @@ export function loopControl(STATE_ROOT: string) {
       const rc = await inherit(["systemctl", "--user", "stop", UNIT]);
       if (rc !== 0) return rc;
     } else if (useLaunchd() && !(await unloadAgent(AGENT))) {
-      // Not stopped by its pid: launchd would start it again.
       writeErr(`loop: launchd did not unload ${AGENT}\n`);
       return 1;
     }

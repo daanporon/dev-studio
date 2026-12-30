@@ -163,7 +163,6 @@ test("nobody logged in on the desktop: the loop waits, says so once in its log, 
   m.desktop(true);
   expect((await m.loop("--ensure")).rc).toBe(0);
   expect(m.session(await m.next())).toBe("launchd");
-  // A later wait is said again.
   await m.loop("--stop");
   m.desktop(false);
   await m.loop("--ensure");
@@ -197,7 +196,8 @@ test("new loop code: the loop ends, launchd starts the next one, and the loop st
   const pid = await m.next(old);
   await Bun.sleep(1000);
   expect(loops(m.state)).toEqual([pid]);
-  expect(m.session(pid)).toBe("launchd");
+  // The job's own process, not one the old loop started: that one would run in the same session.
+  expect((await m.loop("--status")).out).toContain(`(pid ${pid}, LaunchAgent ds-loop)`);
 }, 120_000);
 
 test("new loop code with the plist installed and no job: the loop starts no successor in its own session", async () => {

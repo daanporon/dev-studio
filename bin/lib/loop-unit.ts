@@ -62,7 +62,6 @@ export function systemdLoop(stateRoot: string): boolean {
   try { return Bun.spawnSync(["systemctl", "--user", "show-environment"], { env, stdout: "ignore", stderr: "ignore" }).exitCode === 0; } catch { return false; }
 }
 
-/** The LaunchAgent of this state root's loop: its label, and the file install writes. */
 export function loopAgent(stateRoot: string, unit = loopUnit(stateRoot)): { label: string; file: string } {
   const label = unit.replace(/\.service$/, "");
   return { label, file: join(process.env.HOME ?? "", "Library", "LaunchAgents", `${label}.plist`) };

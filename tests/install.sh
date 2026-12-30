@@ -218,7 +218,7 @@ plist_there() { if [ -f "$PLIST" ]; then echo yes; else echo no; fi; }
 mac_install
 eq "an SSH-only Mac gets no LaunchAgent" "$(plist_there)" no
 says "an SSH-only Mac keeps its cron loop" "loop: the cron line starts it within a minute."
-eq "the cron line of an SSH-only Mac starts the loop" "$(grep -c 'DS_LOOP_LAUNCHD' "$CRONTAB" || true)" 0
+if loop_line | grep -qF -- '--ensure' && ! grep -qF DS_LOOP_LAUNCHD "$CRONTAB"; then good; else bad "an SSH-only Mac keeps a plain cron line: $(cat "$CRONTAB")"; fi
 
 # Somebody is logged in: the plist is written, the loop reloaded with it, and an unchanged one is left alone.
 : > "$MAC/desktop"
@@ -272,14 +272,14 @@ mac_install DS_LOOP_LAUNCHD=1
 eq "DS_LOOP_LAUNCHD=1 brings it back" "$(plist_there)" yes
 eq "and the cron line forgets the opt-out" "$(grep -c 'DS_LOOP_LAUNCHD' "$CRONTAB" || true)" 0
 
-# A main that joins as a side host: its own LaunchAgent replaces main's, and `ds join` does the first start.
+# A main that joins as a side host: its own LaunchAgent replaces main's.
 : > "$MAC/ds-loop"; mkdir -p "$REPO/state/link"
 printf '{"main":"http://127.0.0.1:9","name":"side-a"}\n' > "$REPO/state/link/host.json"
 mac_install
 eq "a side host removes main's LaunchAgent" "$(plist_there)" no
 if [ -f "$MAC/ds-loop" ]; then bad "a side host should unload main's job"; else good; fi
 if grep -qF '<string>--role</string>' "$AGENTS/ds-side-loop.plist" && grep -qF '<string>side</string>' "$AGENTS/ds-side-loop.plist"; then good; else bad "the side LaunchAgent should run the side loop"; fi
-eq "ds join starts a side host's first loop" "$(cat "$LOOP_LOG")" ""
+eq "the install leaves a side host's first start to ds join" "$(cat "$LOOP_LOG")" ""
 mv "$TMP/loop.sh.real" "$REPO/bin/loop/loop.sh"
 
 echo "install: $pass passed, $fail failed"

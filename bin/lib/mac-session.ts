@@ -36,10 +36,12 @@ export function loginKeychainSeen(env: Env = process.env): Seen {
   return seenIn(r.rc, r.out);
 }
 
+/** The launchd domain of this user's desktop session. */
+export const guiDomain = `gui/${process.getuid?.() ?? 0}`;
 /** False when nobody is logged in on this Mac's desktop (launchd has no `gui/<uid>` domain); true when it cannot be asked. */
 export function desktopSession(env: Env = process.env): boolean {
   if (!onMac(env)) return true;
-  const { rc } = ask(["launchctl", "print", `gui/${process.getuid?.() ?? 0}`], env);
+  const { rc } = ask(["launchctl", "print", guiDomain], env);
   return rc === null || rc === 0;
 }
 
