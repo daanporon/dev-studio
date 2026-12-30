@@ -62,7 +62,8 @@ The install runs these steps in this order. A crash at any point is safe to reru
 5. The migration runs once more for anything written since, and removes the file. A sweep still stuck
    after 5 minutes gets a warning, not a failure: the loop does this itself once that run is done or its
    lock goes stale after 10 minutes.
-6. The unit starts. Without a systemd user session the watchdog line starts the loop within a minute.
+6. The unit starts. On a Mac with a desktop login its LaunchAgent starts instead. Without either, the watchdog line
+   starts the loop within a minute.
 
 `/ds-update` never makes this switch: on a host without the mark it installs with `--no-loop`. The one
 exception is a sweep host already on a `loop-v1` from before this install: the update runs the script

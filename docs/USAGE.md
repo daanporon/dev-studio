@@ -113,7 +113,9 @@ project yet. It then
 `~/.dev-studio` at it (the stable path the commands resolve scripts through),
 **prunes** links for commands deleted since the last install (foreign files are
 never touched), and **installs the required loop** with its systemd user unit and minutely
-watchdog (`bin/loop/loop.sh --ensure`). Hosts without a systemd user session run it through the
+watchdog (`bin/loop/loop.sh --ensure`). On a Mac where
+somebody is logged in on the desktop, a LaunchAgent (`~/Library/LaunchAgents/ds-loop.plist`) runs it instead, so the
+agents can read the login keychain ("The loop starts at your desktop login", below). Other hosts run it through the
 watchdog. Missing Bun is an error; `--check` also fails when the loop database, migration
 mark or watchdog is missing. The retired `--no-loop`, `--no-sweep` and `--sweep` options
 are rejected. Existing runtime files are copied into `state/<label>/loop/` without
@@ -226,7 +228,8 @@ never comes up, the board shows a "Studio start failed" card with the command to
 already running in the worktree is left alone. With the loop down, an Orca project's Studio is started directly
 (the loop adopts it once it runs, from `studio_handle` in `state/<project>/dispatcher.json`).
 
-**Bringing a project back after a reboot.** The loop comes back by itself (systemd, or the cron watchdog), but it
+**Bringing a project back after a reboot.** The loop comes back by itself (systemd, the cron watchdog, or on a Mac
+its LaunchAgent once you log in on the desktop), but it
 never starts a Studio on its own. A project whose Studio has no terminal in its worktree for about 2 minutes, with no
 start, restart or backend move under way and no removal open, gets one **"Studio not running"** card on Needs you
 saying when the loop last saw it:
@@ -2142,7 +2145,7 @@ repair. A message that only mentions `/login` is sent as usual.
 
 **On a Mac: a login that ended, or a keychain the agents cannot reach.** Claude prints `Not logged in · Please run
 /login` for both, and the repair differs. Only processes started from the Mac's desktop session can search the login
-keychain. When cron starts the loop, the loop, the terminal server it starts (herdr or tmux) and every agent in it run
+keychain. When cron starts the loop in its own session (a Mac without the LaunchAgent below), the loop, the terminal server it starts (herdr or tmux) and every agent in it run
 outside that session, so every account looks logged out there while all of them are fine. To tell them apart:
 
 | What you see | What it is | What to do |
@@ -2161,6 +2164,21 @@ When agents on a side host are affected, the card names that host: run the comma
 cannot read a side host's record, so it takes the plain line there as a login that ended: check that host's **login
 keychain** row in `ds doctor` first.
 
+**The loop starts at your desktop login.** Run `bin/host/install.sh` once in Terminal on the Mac's own desktop (every
+`ds update` runs it too). It writes a LaunchAgent, `~/Library/LaunchAgents/ds-loop.plist` (`ds-side-loop.plist` on a side
+host), and launchd then runs the loop in your desktop session. After a reboot you only log in on the desktop: the loop
+starts, and every agent it starts can reach the login keychain.
+
+- The cron line stays as the watchdog. It asks launchd to start the loop and never starts one in cron's own session.
+- While nobody is logged in on the desktop, the loop waits, and `state/loop.log` says so once. `bin/loop/loop.sh --status`
+  says it too.
+- `bin/loop/loop.sh --stop` unloads the job, so launchd does not start the loop again. The cron line does, within a minute.
+- A Mac you only reach over SSH gets no LaunchAgent: cron starts the loop there, as before.
+- `DS_LOOP_LAUNCHD=0 bin/host/install.sh` turns it off: it removes the LaunchAgent, and later installs and updates keep
+  your choice. `DS_LOOP_LAUNCHD=1 bin/host/install.sh` turns it on again.
+- An install that writes the LaunchAgent for the first time, or changes it, restarts the loop once. The herdr or tmux
+  server that already runs stays in the session it was started in: run `ds fix-session` once to move it too.
+
 **`ds fix-session`: repair the Mac's session.** Run it in Terminal on the Mac's own desktop:
 
 ```
@@ -2169,7 +2187,7 @@ keychain** row in `ds doctor` first.
 ```
 
 It stops the loop and every herdr and tmux server of dev-studio on that Mac, of all projects, and starts the loop again
-from that Terminal, so the loop and every server it starts can reach the login keychain. Then it brings up each project's
+from that Terminal (through launchd when the LaunchAgent is installed), so the loop and every server it starts can reach the login keychain. Then it brings up each project's
 Studio that runs on herdr or tmux. The other agents start again from their journals. Orca is left alone: it is a desktop
 app. On a side host it brings up no Studio, because those are on main.
 
@@ -2442,8 +2460,8 @@ then propagate differently:
 - **Scripts** (`bin/*/*.sh`, the backend adapter) — run their latest version on the
   next call. Nothing to do.
 - **Loop code** (`bin/**/*.ts`, the migrations) — the running loop compares its commit with
-  the checkout's between ticks and, when the new commits change loop code, exits for systemd to
-  start the new code, or starts it itself where there is no systemd (a Mac)
+  the checkout's between ticks and, when the new commits change loop code, exits for systemd (on a
+  Mac launchd) to start the new code, or starts it itself where neither runs the loop
   (`bin/loop/core/code-watch.ts`, event `loop_code_changed`). A plain `git pull`
   is enough; the loop restarts itself within about 10 seconds, and a pull of docs or tests alone
   restarts nothing.

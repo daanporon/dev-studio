@@ -31,7 +31,7 @@ Your instructions are plain files on a fixed path (`~/.dev-studio/AGENTS.md`,
 updates them with `git -C ~/.dev-studio pull` / `reset --hard`. **Scripts** you call
 (`bin/*/*.sh`, the backend adapter) always run their latest on-disk version — nothing
 to refresh. The **loop** restarts itself on new loop code: between ticks it compares its commit with
-the checkout's HEAD and exits 75 for systemd to start the new code, or starts it itself where there is no systemd (`bin/loop/core/code-watch.ts`).
+the checkout's HEAD and exits 75 for systemd (on a Mac launchd) to start the new code, or starts it itself where neither runs it (`bin/loop/core/code-watch.ts`).
 **Never pull, reset or check out the host checkout yourself** — only `/ds-update` (or the operator's `ds update <project>`) moves it. To read
 the newest code, run `git -C ~/.dev-studio fetch -q` and `git -C ~/.dev-studio show origin/main:<path>`.
 **Instructions** only change for you when you **re-read the file**, so:

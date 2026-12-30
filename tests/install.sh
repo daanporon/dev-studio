@@ -187,5 +187,100 @@ eq "the install leaves the host checkout's git config alone" "$(hooks_cfg "$REPO
 eq "the install leaves a dev-studio home_repo's git config alone" "$(hooks_cfg "$TMP/home-ds")" ""
 rm -rf "$REPO/.git" "$REPO/state/pa"
 
+# --- a Mac: the loop as a LaunchAgent in the desktop session, the cron line its watchdog ---
+# Fake launchctl: $MAC/desktop is a login on the desktop, $MAC/<label> a loaded job. loop.sh only logs its calls here;
+# what it does with launchd is tests/loop/loop-launchd.test.ts.
+MAC="$TMP/mac"; STUB_MAC="$TMP/stub-mac"; mkdir -p "$MAC" "$STUB_MAC"
+for t in "$STUB"/*; do ln -s "$t" "$STUB_MAC/${t##*/}"; done
+cat > "$STUB_MAC/launchctl" <<FAKE
+#!/bin/sh
+echo "\$*" >> "$MAC/calls"
+[ -f "$MAC/desktop" ] || exit 125
+case "\$1 \$2" in
+  "print gui/"*/*) [ -f "$MAC/\${2##*/}" ];;
+  "bootout gui/"*/*) rm "$MAC/\${2##*/}";;
+esac
+FAKE
+chmod +x "$STUB_MAC/launchctl"
+cp -r "$ROOT/launchd" "$REPO/launchd"
+mv "$REPO/bin/loop/loop.sh" "$TMP/loop.sh.real"
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$LOOP_LOG" > "$REPO/bin/loop/loop.sh"; chmod +x "$REPO/bin/loop/loop.sh"
+AGENTS="$HOME/Library/LaunchAgents"; PLIST="$AGENTS/ds-loop.plist"
+rm -f "$UNIT"; fresh_host
+mac_install() { # [VAR=value…] — sets $out
+  : > "$LOOP_LOG"
+  out="$(cd "$REPO" && env PATH="$STUB_MAC" DS_PLATFORM=darwin FAKE_NOSYSTEMD=1 "$@" ./bin/host/install.sh "$DEST" 2>&1)" || bad "the install on a Mac failed: $out"
+}
+says() { if grep -qF -- "$2" <<<"$out"; then good; else bad "$1: $out"; fi; }
+plist_there() { if [ -f "$PLIST" ]; then echo yes; else echo no; fi; }
+
+# Nobody at the desktop (an SSH-only Mac): as before.
+mac_install
+eq "an SSH-only Mac gets no LaunchAgent" "$(plist_there)" no
+says "an SSH-only Mac keeps its cron loop" "loop: the cron line starts it within a minute."
+eq "the cron line of an SSH-only Mac starts the loop" "$(grep -c 'DS_LOOP_LAUNCHD' "$CRONTAB" || true)" 0
+
+# Somebody is logged in: the plist is written, the loop reloaded with it, and an unchanged one is left alone.
+: > "$MAC/desktop"
+mac_install
+eq "a Mac with a desktop session gets the LaunchAgent" "$(plist_there)" yes
+eq "the changed LaunchAgent is loaded" "$(cat "$LOOP_LOG")" --ensure
+if [ -f "$REPO/state/loop/launchd.reload" ]; then good; else bad "a changed plist should ask for a reload"; fi
+if grep -qF "<key>DS_STATE_ROOT</key><string>$REPO/state</string>" "$PLIST" && grep -qF "<string>$REPO/bin/loop/main.ts</string>" "$PLIST"; then good; else bad "the plist should name this checkout and its state: $(cat "$PLIST")"; fi
+if grep -q '@[A-Z_]*@' "$PLIST"; then bad "the plist keeps a template field: $(cat "$PLIST")"; else good; fi
+if loop_line | grep -qF -- '--ensure'; then good; else bad "cron should stay the watchdog: $(cat "$CRONTAB")"; fi
+rm "$REPO/state/loop/launchd.reload"; : > "$MAC/ds-loop"
+mac_install
+says "an unchanged LaunchAgent is left alone" "loop: LaunchAgent unchanged"
+if [ -f "$REPO/state/loop/launchd.reload" ]; then bad "an unchanged plist should not be reloaded"; else good; fi
+mac_install ORCA_USER_DATA_PATH="$TMP/a & b"
+if grep -qF "<key>ORCA_USER_DATA_PATH</key><string>$TMP/a &amp; b</string>" "$PLIST"; then good; else bad "the plist should carry a custom data path: $(cat "$PLIST")"; fi
+eq "a changed data path is loaded, not left to a stop" "$(cat "$LOOP_LOG")" --ensure
+mac_install
+says "a shell without the data path keeps it" "loop: LaunchAgent unchanged"
+
+# An update that holds the checkout restarts the loop itself.
+printf '{"pid":%s}\n' "$$" > "$REPO/state/loop/host-update.hold"
+mac_install ORCA_USER_DATA_PATH="$HOME/.config/orca"
+eq "under an update the install starts nothing" "$(cat "$LOOP_LOG")" ""
+rm "$REPO/state/loop/host-update.hold"
+
+# --check reads the PATH from the plist, as it does from the unit.
+mkdir -p "$TMP/orca-cli"; ln -s "$STUB/orca" "$TMP/orca-cli/orca"
+out="$(cd "$REPO" && env PATH="$STUB_MAC" DS_PLATFORM=darwin FAKE_NOSYSTEMD=1 DS_ORCA_CLI_BIN_DIR="$TMP/orca-cli" ./bin/host/install.sh --check 2>&1)" || true
+says "--check names a LaunchAgent on an older orca" "the loop's LaunchAgent resolves 'orca' to $STUB_MAC/orca"
+mac_install DS_ORCA_CLI_BIN_DIR="$TMP/orca-cli"
+out="$(cd "$REPO" && env PATH="$STUB_MAC" DS_PLATFORM=darwin FAKE_NOSYSTEMD=1 DS_ORCA_CLI_BIN_DIR="$TMP/orca-cli" ./bin/host/install.sh --check 2>&1)" || true
+if grep -qF "resolves 'orca'" <<<"$out"; then bad "--check should accept the LaunchAgent: $out"; else good; fi
+
+# Logged out: the installed one stays and waits for the next login.
+rm "$MAC/desktop"
+mac_install
+eq "a logout keeps the LaunchAgent" "$(plist_there)" yes
+says "a logout says when the loop starts" "it starts at the next desktop login."
+eq "nothing is started without a desktop" "$(cat "$LOOP_LOG")" ""
+
+# The opt-out unloads and removes it, and the cron line remembers it until DS_LOOP_LAUNCHD=1.
+: > "$MAC/desktop"
+mac_install DS_LOOP_LAUNCHD=0
+eq "DS_LOOP_LAUNCHD=0 removes the LaunchAgent" "$(plist_there)" no
+if [ -f "$MAC/ds-loop" ]; then bad "DS_LOOP_LAUNCHD=0 should unload the job"; else good; fi
+mac_install
+eq "a later install keeps the opt-out" "$(plist_there)" no
+if loop_line | grep -qF "&& DS_LOOP_LAUNCHD=0 PATH='"; then good; else bad "the cron line should remember the opt-out: $(cat "$CRONTAB")"; fi
+mac_install DS_LOOP_LAUNCHD=1
+eq "DS_LOOP_LAUNCHD=1 brings it back" "$(plist_there)" yes
+eq "and the cron line forgets the opt-out" "$(grep -c 'DS_LOOP_LAUNCHD' "$CRONTAB" || true)" 0
+
+# A main that joins as a side host: its own LaunchAgent replaces main's, and `ds join` does the first start.
+: > "$MAC/ds-loop"; mkdir -p "$REPO/state/link"
+printf '{"main":"http://127.0.0.1:9","name":"side-a"}\n' > "$REPO/state/link/host.json"
+mac_install
+eq "a side host removes main's LaunchAgent" "$(plist_there)" no
+if [ -f "$MAC/ds-loop" ]; then bad "a side host should unload main's job"; else good; fi
+if grep -qF '<string>--role</string>' "$AGENTS/ds-side-loop.plist" && grep -qF '<string>side</string>' "$AGENTS/ds-side-loop.plist"; then good; else bad "the side LaunchAgent should run the side loop"; fi
+eq "ds join starts a side host's first loop" "$(cat "$LOOP_LOG")" ""
+mv "$TMP/loop.sh.real" "$REPO/bin/loop/loop.sh"
+
 echo "install: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
