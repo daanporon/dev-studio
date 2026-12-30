@@ -10,13 +10,19 @@
 // this state root and `systemctl --user` works; otherwise as a detached process of its own, logging to
 // $DS_STATE_ROOT/loop.log. DS_LOOP_SYSTEMD=0 forces the latter. Either way the loop writes
 // $DS_STATE_ROOT/loop.pid itself once it holds the state root's lock.
+// On a Mac whose LaunchAgent is installed for this state root launchd owns the loop (bin/lib/launchd.ts): start and
+// --ensure ask launchd, --stop unloads the job, and with nobody logged in on the desktop the loop waits.
+// DS_LOOP_LAUNCHD=0 turns that off. The log is loop.log there too.
 // On a side root (`ds join` wrote <root>/link/host.json) the loop is `main.ts --role side`, its unit
 // ds-side-loop.service.
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT, chomp, readJson, run as sh, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { inherit } from "../lib/upkeep";
-import { alive, ensureLockFile, loopPid as loopPidOf, loopUnit, spawnLoop, systemdLoop, takeEnsureLock, type EnvEdit } from "../lib/loop-unit.ts";
+import { alive, ensureLockFile, launchdLoop, loopAgent, loopPid as loopPidOf, loopUnit, spawnLoop, systemdLoop, takeEnsureLock, type EnvEdit } from "../lib/loop-unit.ts";
+import { WAITS, agentPid, desktopWaitOver, reloadAsked, startAgent, unloadAgent } from "../lib/launchd.ts";
+import { desktopSession } from "../lib/mac-session.ts";
+import { hostUpdateRunning } from "../loop/core/code-watch.ts";
 
 export { takeEnsureLock };
 
@@ -131,9 +137,9 @@ export function skippedLine(names: string[]): string | undefined {
 
 export type LoopControl = ReturnType<typeof loopControl>;
 
-/** Start and stop the loop of a state root, by systemd or as a detached process. */
+/** Start and stop the loop of a state root, by systemd, by launchd or as a detached process. */
 export function loopControl(STATE_ROOT: string) {
-  const UNIT = loopUnit(STATE_ROOT);
+  const UNIT = loopUnit(STATE_ROOT), AGENT = loopAgent(STATE_ROOT).label;
   // DS_ROOT is only how loop.sh named this checkout for this command (ROOT holds it); the shell version passed
   // none on, so neither the loop nor anything else started here gets it.
   delete process.env.DS_ROOT;
@@ -143,6 +149,8 @@ export function loopControl(STATE_ROOT: string) {
 
   let systemd: boolean | undefined;
   const useSystemd = (): boolean => (systemd ??= systemdLoop(STATE_ROOT));
+  let launchd: boolean | undefined;
+  const useLaunchd = (): boolean => (launchd ??= !useSystemd() && launchdLoop(STATE_ROOT));
   const loopPid = (): number | undefined => loopPidOf(STATE_ROOT);
 
   // stopPid: TERM (the loop finishes its tick), KILL after 5 s.
@@ -154,18 +162,21 @@ export function loopControl(STATE_ROOT: string) {
     while (alive(pid) && i < 70) { await Bun.sleep(100); i++; }
   };
 
-  // start [old]: start it and wait (10 s) for a loop other than <old> to hold the lock. `env`: for a loop systemd does not run.
+  // start [old]: start it and wait (10 s) for a loop other than <old> to hold the lock. `env`: for a loop systemd or launchd does not run.
   const start = async (old?: number, env?: EnvEdit): Promise<number> => {
     mkdirSync(STATE_ROOT, { recursive: true });
     if (useSystemd()) {
       const rc = await inherit(["systemctl", "--user", "start", UNIT]);
       if (rc !== 0) return rc;
+    } else if (useLaunchd()) {
+      const why = await startAgent(STATE_ROOT);
+      if (why !== null) { writeErr(`loop: ${why}\n`); return 1; }
     } else {
       spawnLoop(ROOT, STATE_ROOT, env);
     }
     for (let i = 1; i <= 100; i++) {
       const pid = loopPid();
-      if (pid !== undefined && pid !== old) { writeOut(`loop: started (pid ${pid})\n`); return 0; }
+      if (pid !== undefined && pid !== old) { desktopWaitOver(STATE_ROOT); writeOut(`loop: started (pid ${pid})\n`); return 0; }
       if (i !== 100) await Bun.sleep(100);
     }
     writeErr(`loop: did not start in 10 s — see ${useSystemd() ? `journalctl --user -u ${UNIT}` : join(STATE_ROOT, "loop.log")}\n`);
@@ -176,20 +187,24 @@ export function loopControl(STATE_ROOT: string) {
     if (useSystemd()) {
       const rc = await inherit(["systemctl", "--user", "stop", UNIT]);
       if (rc !== 0) return rc;
+    } else if (useLaunchd() && !(await unloadAgent(AGENT))) {
+      // Not stopped by its pid: launchd would start it again.
+      writeErr(`loop: launchd did not unload ${AGENT}\n`);
+      return 1;
     }
     const pid = loopPid();
     if (pid !== undefined) await stopPid(pid);
     writeOut("loop: stopped\n");
     return 0;
   };
-  return { unit: UNIT, useSystemd, pid: loopPid, stopPid, start, stop };
+  return { unit: UNIT, agent: AGENT, useSystemd, useLaunchd, pid: loopPid, stopPid, start, stop };
 }
 
 export async function run(argv: string[]): Promise<number> {
   const STATE_ROOT = stateRoot();
   const bun = process.execPath;
   const ds = join(ROOT, "bin", "ds");
-  const { unit: UNIT, useSystemd, pid: loopPid, stopPid, start, stop } = loopControl(STATE_ROOT);
+  const { unit: UNIT, agent, useSystemd, useLaunchd, pid: loopPid, stopPid, start, stop } = loopControl(STATE_ROOT);
 
   const ensure = async (): Promise<number> => {
     // One ensure at a time: a second cron run while one is stopping/starting would stop the same pid again.
@@ -200,6 +215,15 @@ export async function run(argv: string[]): Promise<number> {
   const ensureLocked = async (): Promise<number> => {
     const pid = loopPid();
     if (pid === undefined) return start();
+    if (useLaunchd()) {
+      desktopWaitOver(STATE_ROOT);
+      // A changed plist, or a loop cron started before the plist was there. Not under an update that holds the
+      // checkout: it may still go back to the old commit, and restarts the loop itself.
+      if (reloadAsked(STATE_ROOT) && desktopSession() && !hostUpdateRunning(STATE_ROOT)) {
+        const rc = await stop();
+        return rc !== 0 ? rc : start(pid);
+      }
+    }
     const w = Bun.spawn([bun, join(ROOT, "bin", "loop", "core", "watchdog.ts")], { stdin: "ignore", stdout: "pipe", stderr: "inherit" });
     const [out, rc] = await Promise.all([new Response(w.stdout).text(), w.exited]);
     if (rc !== 0) return rc;
@@ -213,8 +237,13 @@ export async function run(argv: string[]): Promise<number> {
 
   const status = async (): Promise<number> => {
     const pid = loopPid();
-    if (pid === undefined) { writeOut("loop: not running\n"); return 3; }
-    writeOut(`loop: running (pid ${pid}${useSystemd() ? `, ${UNIT}` : ""})\n`);
+    if (pid === undefined) {
+      writeOut("loop: not running\n");
+      if (useLaunchd() && !desktopSession()) writeOut(`loop: ${WAITS}\n`);
+      return 3;
+    }
+    const by = useSystemd() ? `, ${UNIT}` : useLaunchd() && agentPid(agent) === pid ? `, LaunchAgent ${agent}` : "";
+    writeOut(`loop: running (pid ${pid}${by})\n`);
     const rc = await inherit([ds, "--state", STATE_ROOT, "health"], { env: process.env });
     if (rc !== 0) return rc;
     try {

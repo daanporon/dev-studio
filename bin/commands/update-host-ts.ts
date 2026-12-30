@@ -11,7 +11,7 @@ import { ROOT, chomp, run as sh, stateRoot, writeOut, writeErr } from "../lib/sh
 import { inherit } from "../lib/upkeep";
 import { loopProjects } from "../loop/settings/projects";
 import { hostUpdateHold } from "../loop/core/code-watch";
-import { askRestart, dropRestartAsk, loopPid, systemdLoop } from "../lib/loop-unit";
+import { askRestart, dropRestartAsk, launchdLoop, loopPid, systemdLoop } from "../lib/loop-unit";
 import { readRecord, writeRecord, type SideUpdateRecord } from "../lib/side-update-record";
 
 export const help = `[--side <commit>] — pull the host checkout to its branch head, reinstall, restart the loop if it moved (update-host.sh)`;
@@ -44,7 +44,8 @@ const REPLACE_WAIT_MS = Number(process.env.DS_UPDATE_REPLACE_MS) || 120_000;
 /** The running loop replaces itself, in its own session and environment. False: it cannot be asked, or no new loop came up in time. */
 async function loopReplacedItself(state: string): Promise<boolean> {
   const old = loopPid(state);
-  if (old === undefined || systemdLoop(state)) return false;
+  // launchd's too: `loop.sh --stop` and `--ensure` load a changed plist, and move a loop cron started over to launchd.
+  if (old === undefined || systemdLoop(state) || launchdLoop(state)) return false;
   askRestart(state, "update-host", { now: true });
   for (const end = Date.now() + REPLACE_WAIT_MS; Date.now() < end;) {
     await Bun.sleep(500);
@@ -154,8 +155,8 @@ async function update(argv: string[]): Promise<number> {
       const env: Record<string, string> = {};
       for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !/^(ORCA_|CLAUDE)/.test(k)) env[k] = v;
       const cron = (await sh(["crontab", "-l"])).out.split("\n");
-      // A line with a data path (U53) has to do the start itself: this shell does not have the path.
-      const withData = cron.some((l) => !l.startsWith("#") && l.includes(`${root}/bin/loop/loop.sh --ensure`) && l.includes(" ORCA_USER_DATA_PATH="));
+      // A line with a data path (U53) has to do the start itself: this shell does not have the path (a LaunchAgent has).
+      const withData = !launchdLoop(stateRoot()) && cron.some((l) => !l.startsWith("#") && l.includes(`${root}/bin/loop/loop.sh --ensure`) && l.includes(" ORCA_USER_DATA_PATH="));
       let rc = await inherit(["bin/loop/loop.sh", "--stop"], { env, cwd: root });
       if (rc === 0 && !withData) rc = await inherit(["bin/loop/loop.sh", "--ensure"], { env, cwd: root });
       if (rc !== 0) { say(`DS-UPDATE: failed — advanced ${before} -> ${after}, but the loop did not restart; run bin/loop/loop.sh --ensure${side ? "" : ", then bin/commands/update-squads.sh"}`); return 1; }

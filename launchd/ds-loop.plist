@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The dev-studio loop daemon (bin/loop/main.ts) as a LaunchAgent, so it runs in the Mac's desktop session and
+     its agents reach the logins in the login keychain. bin/host/install.sh renders the @...@ fields (with the
+     arguments and data paths of this host) into ~/Library/LaunchAgents/ds-loop.plist, or ds-side-loop.plist on a
+     side host. The cron line `bin/loop/loop.sh` with its ensure flag only asks launchd to start it. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>@LABEL@</string>
+  <!-- `git checkout main` is the rollback: with bin/loop/main.ts gone from the checkout nothing starts. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>-c</string>
+    <string>[ -f "$1" ] || exit 0; exec "$0" "$@"</string>
+    <string>@BUN@</string>
+    <string>@ROOT@/bin/loop/main.ts</string>
+@ARGS@
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+@ENV@
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <!-- Again after exit 75 (new code) or a crash; not after exit 0: a loop that finds the state root's lock taken. -->
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ThrottleInterval</key><integer>5</integer>
+  <key>ExitTimeOut</key><integer>10</integer>
+  <!-- What the loop started in its own process group (a side host's update) outlives it. -->
+  <key>AbandonProcessGroup</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>@STATE_ROOT@/loop.log</string>
+  <key>StandardErrorPath</key><string>@STATE_ROOT@/loop.log</string>
+</dict>
+</plist>
