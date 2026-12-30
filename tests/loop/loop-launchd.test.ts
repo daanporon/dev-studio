@@ -102,9 +102,12 @@ function mac(o: { side?: boolean; desktop?: boolean } = {}) {
     install();
     return next();
   };
+  /** What a desktop login does: launchd loads the plist by itself. */
+  const login = () => sh(["launchctl", "bootstrap", `gui/${process.getuid!()}`, file]);
+  const refuse = (verb: string): void => writeFileSync(join(dir, "refuse"), verb);
   const calls = (verb: string): string[] => { try { return readFileSync(join(dir, "calls"), "utf8").split("\n").filter((l) => l.startsWith(`${verb} `)); } catch { return []; } };
   const waits = (): number => { try { return readFileSync(join(state, "loop.log"), "utf8").split("so the loop waits").length - 1; } catch { return 0; } };
-  return { state, code, label, desktop, install, loop, ds, next, cronLoop, calls, waits, session: (pid: number) => envOf(pid).SESSION, loaded: () => existsSync(join(dir, `${label}.job`)) };
+  return { state, code, label, desktop, install, login, refuse, loop, ds, next, cronLoop, calls, waits, session: (pid: number) => envOf(pid).SESSION, loaded: () => existsSync(join(dir, `${label}.job`)) };
 }
 
 afterEach(async () => {
@@ -131,6 +134,12 @@ test("cron's --ensure has launchd load the job, and leaves the loop that runs al
   expect(m.calls("bootstrap").length).toBe(1);
 }, 120_000);
 
+test("a desktop login starts the loop with no --ensure", async () => {
+  const m = mac();
+  expect((await m.login()).rc).toBe(0);
+  expect(m.session(await m.next())).toBe("launchd");
+}, 120_000);
+
 test("--stop unloads the job, so launchd does not restart it; the next --ensure loads it again", async () => {
   const m = mac();
   await m.loop("--ensure");
@@ -152,6 +161,31 @@ test("a loaded job whose loop ended cleanly is started, not loaded again", async
   expect((await m.loop("--ensure")).rc).toBe(0);
   expect(m.session(await m.next(old))).toBe("launchd");
   expect(m.calls("bootstrap").length).toBe(1);
+}, 120_000);
+
+test("a plist changed while its loaded job has no loop is loaded again before the start", async () => {
+  const m = mac();
+  await m.loop("--ensure");
+  const old = await m.next();
+  process.kill(old, "SIGTERM");
+  await until("the loop to end", () => !alive(old));
+  askReload(m.state);
+  m.install({ MARK: "new" });
+  expect((await m.loop("--ensure")).rc).toBe(0);
+  expect(envOf(await m.next(old)).MARK).toBe("new");
+}, 120_000);
+
+test("launchd refuses the plist, the start or the unload: loop.sh says so and exits 1", async () => {
+  const m = mac();
+  m.refuse("bootstrap");
+  expect(await m.loop("--ensure")).toEqual({ rc: 1, out: expect.stringContaining("launchd refused") });
+  expect(reloadAsked(m.state)).toBe(true);
+  m.refuse("kickstart");
+  expect(await m.loop("--ensure")).toEqual({ rc: 1, out: expect.stringContaining("launchd did not start ds-loop") });
+  m.refuse("bootout");
+  const pid = await m.next();
+  expect(await m.loop("--stop")).toEqual({ rc: 1, out: expect.stringContaining("launchd did not unload ds-loop") });
+  expect(alive(pid)).toBe(true);
 }, 120_000);
 
 test("nobody logged in on the desktop: the loop waits, says so once in its log, and starts after a login", async () => {
@@ -209,10 +243,14 @@ test("new loop code with the plist installed and no job: the loop starts no succ
   expect(loops(m.state)).toEqual([]);
 }, 120_000);
 
-test("a loop cron started moves over to launchd after the install, but not under an update that holds the checkout", async () => {
+test("a loop cron started moves over to launchd after the install, but not while nobody is logged in or an update holds the checkout", async () => {
   const m = mac();
   const old = await m.cronLoop();
+  expect((await m.loop("--status")).out).toContain(`loop: running (pid ${old})\n`);
   askReload(m.state);
+  m.desktop(false);
+  expect((await m.loop("--ensure")).out).toBe(`loop: running (pid ${old})\n`);
+  m.desktop(true);
   writeFileSync(hostUpdateHold(m.state), JSON.stringify({ pid: process.pid }));
   expect((await m.loop("--ensure")).out).toBe(`loop: running (pid ${old})\n`);
   rmSync(hostUpdateHold(m.state));
@@ -267,4 +305,6 @@ test("the plist starts nothing when the checkout has no loop, and reads back wha
   const cmd = [.../<array>([\s\S]*?)<\/array>/.exec(text)![1]!.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]!.replaceAll("&quot;", '"'));
   const r = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" });
   expect([r.exitCode, r.stdout.toString()]).toEqual([0, ""]);
+  // An unload must not end the update or the terminal servers the loop started.
+  expect(text).toContain("<key>AbandonProcessGroup</key><true/>");
 });
