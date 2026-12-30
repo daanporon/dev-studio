@@ -194,7 +194,7 @@ chase (`msg_chase_min`) is built by the same text builder, so it carries the bod
 ## The loop and watchdog
 
 `bin/host/install.sh` installs the loop for every project together (a systemd user unit where
-there is a user session) and a crontab line running `bin/loop/loop.sh --ensure` every minute. `--check` fails if migrated state or
+there is a user session, a LaunchAgent on a Mac with a desktop login) and a crontab line running `bin/loop/loop.sh --ensure` every minute. `--check` fails if migrated state or
 the watchdog is missing. The loop owns liveness, PR changes, merge completion,
 ready-unit messages, limits, compaction, spend and cleanup. Its durable observations
 and episodes are in `state/loop.db`; runtime limit and spend files are under

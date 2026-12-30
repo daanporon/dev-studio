@@ -1,9 +1,9 @@
 // loop-unit.ts — which loop a state root runs (side-loop-host U12): main's, or a side host's when `ds join`
 // wrote <root>/link/host.json. `ds loop-ts`, `ds install-ts`, `ds up`, `ds join` and the side loop
 // (link/side.ts) read it here. No imports of dev-studio code: the install reads it, and stays small.
-// Below that, how a loop is found, started and replaced (the loop, `ds loop-ts`, update and install use it): on a
-// host without systemd a loop that stops for new code or an update starts its successor itself, so the
-// successor stays in the session it runs in (on a Mac the desktop session, which cron is outside of).
+// Below that, how a loop is found, started and replaced (the loop, `ds loop-ts`, update and install use it). systemd
+// or a Mac's LaunchAgent (launchd.ts) starts the loop again when it stops for new code or an update; where neither
+// runs it, the loop starts its successor itself, so the successor stays in the session it runs in.
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -62,9 +62,31 @@ export function systemdLoop(stateRoot: string): boolean {
   try { return Bun.spawnSync(["systemctl", "--user", "show-environment"], { env, stdout: "ignore", stderr: "ignore" }).exitCode === 0; } catch { return false; }
 }
 
-/** This loop process starts its own successor: systemd does not. */
+export function loopAgent(stateRoot: string, unit = loopUnit(stateRoot)): { label: string; file: string } {
+  const label = unit.replace(/\.service$/, "");
+  return { label, file: join(process.env.HOME ?? "", "Library", "LaunchAgents", `${label}.plist`) };
+}
+
+export const xmlText = (s: string): string => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+/** The LaunchAgent file at `file` runs the loop of this state root. */
+export function agentFor(file: string, stateRoot: string): boolean {
+  try { return readFileSync(file, "utf8").includes(`<key>DS_STATE_ROOT</key><string>${xmlText(stateRoot)}</string>`); } catch { return false; }
+}
+
+/**
+ * launchd runs this state root's loop: a Mac whose LaunchAgent is installed for the root. DS_LOOP_LAUNCHD=0 says no.
+ * Whether somebody is logged in on the desktop does not count: without a desktop the loop waits (`ds loop-ts`),
+ * because one started in another session cannot read the logins.
+ */
+export function launchdLoop(stateRoot: string): boolean {
+  if ((process.env.DS_PLATFORM || process.platform) !== "darwin" || process.env.DS_LOOP_LAUNCHD === "0") return false;
+  return agentFor(loopAgent(stateRoot).file, stateRoot);
+}
+
+/** This loop process starts its own successor: neither systemd nor launchd does. */
 export function startsSuccessor(stateRoot: string): boolean {
-  return process.env.SYSTEMD_EXEC_PID !== String(process.pid) && !systemdLoop(stateRoot);
+  return process.env.SYSTEMD_EXEC_PID !== String(process.pid) && !systemdLoop(stateRoot) && !launchdLoop(stateRoot);
 }
 
 export const ensureLockFile = (stateRoot: string): string => join(stateRoot, "loop", "ensure.lock");

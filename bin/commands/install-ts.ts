@@ -6,14 +6,19 @@
 // tmux and herdr are checked only when a backend in use runs on them (backendsUsed).
 // On a side root (`ds join` wrote state/link/host.json) it installs a side host: no Orca needed, the unit
 // is ds-side-loop.service (the main one is removed), and `ds join` starts the loop once main accepted.
-import { mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+// On a Mac somebody is logged in on, the loop is a LaunchAgent instead of a unit (lib/launchd.ts), so it runs in the
+// desktop session; the cron line stays, as its watchdog. DS_LOOP_LAUNCHD=0 says no, and the cron line remembers it.
+import { mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { ROOT, stateRoot, writeErr, writeOut } from "../lib/shared";
 import { accountSkillsCheck } from "../lib/account-skills";
 import { accountFolder, listAccounts } from "../lib/account-dirs.ts";
-import { claude } from "../lib/account-kinds/claude.ts";
+import { claude, onMac } from "../lib/account-kinds/claude.ts";
 import { run as wrapHooksRun } from "./wrap-hooks-ts";
-import { MAIN_UNIT, SIDE_UNIT, askRestart, ensureHeld, loopPid, loopUnit } from "../lib/loop-unit.ts";
+import { MAIN_UNIT, SIDE_UNIT, agentFor, askRestart, cronLoopEnv, ensureHeld, loopAgent, loopPid, loopUnit } from "../lib/loop-unit.ts";
+import { agentPlist, askReload, plistValue, unloadAgent } from "../lib/launchd.ts";
+import { desktopSession } from "../lib/mac-session.ts";
+import { hostUpdateRunning } from "../loop/core/code-watch.ts";
 import { BACKEND_NAMES, isBackend, backendInDoc, needsOrca } from "../backend/registry.ts";
 import { herdrBin } from "../backend/herdr-bin.ts";
 import { backendChecks, toolsCheck } from "../lib/tool-checks.ts";
@@ -116,7 +121,7 @@ export async function run(argv: string[]): Promise<number> {
   const HOME = env.HOME ?? "";
   const xdg = env.XDG_CONFIG_HOME || join(HOME, ".config");
   const BACKEND = env.BACKEND || join(ROOT, "bin", "backend", "orca.sh");
-  const UNIT = loopUnit(join(ROOT, "state")), side = UNIT === SIDE_UNIT;
+  const STATE = join(ROOT, "state"), UNIT = loopUnit(STATE), side = UNIT === SIDE_UNIT, AGENT = loopAgent(STATE);
   const LOOP_UNIT = join(xdg, "systemd", "user", UNIT);
   let check = false, skills = false, dest = "", backend = "";
   for (let i = 0; i < argv.length; i++) {
@@ -234,7 +239,7 @@ export async function run(argv: string[]): Promise<number> {
     }
   }
 
-  if (check) return checkHost({ LOOP_UNIT, LOOP_MARK, orcaCliDir: orca ? orcaCliDir : "", crontabL });
+  if (check) return checkHost({ LOOP_UNIT, agentFile: AGENT.file, LOOP_MARK, orcaCliDir: orca ? orcaCliDir : "", crontabL });
 
   mkdirSync(dest, { recursive: true });
   // 1. The stable home pointer the command files resolve scripts through. A checkout already at
@@ -260,6 +265,14 @@ export async function run(argv: string[]): Promise<number> {
   }
 
   const systemd = which("systemctl") !== null && (await inherit(["systemctl", "--user", "show-environment"], { out: "ignore", err: "ignore" })) === 0;
+  // A Mac's LaunchAgent. With nobody logged in on the desktop an installed one is kept (the loop starts at the next
+  // login), but a Mac without one stays as it is: an SSH-only Mac would never start its loop.
+  const mac = onMac(env) && !systemd;
+  const noLaunchd = mac && (env.DS_LOOP_LAUNCHD
+    ? env.DS_LOOP_LAUNCHD === "0"
+    : lines(await crontabL()).some((l) => !l.startsWith("#") && l.includes(` ${ROOT}/bin/loop/loop.sh --ensure `) && l.includes(" DS_LOOP_LAUNCHD=0 ")));
+  const canLaunchd = mac && !noLaunchd && which("launchctl") !== null;
+  const launchd = canLaunchd && (agentFor(AGENT.file, STATE) || desktopSession());
   const crash = (at: string) => {
     if (env.DS_SWITCH_CRASH !== at) return false;
     err(`install: crash injected after ${at}`); return true;
@@ -302,9 +315,21 @@ export async function run(argv: string[]): Promise<number> {
     } else {
       out(`⚠ loop: wrote ${LOOP_UNIT} but systemctl --user could not enable it; the cron line runs the loop directly.`);
     }
+  } else if (launchd) {
+    out("loop: launchd runs it, in this Mac's desktop session.");
   } else {
     out("loop: no systemd user session — it runs as a process of its own.");
+    if (canLaunchd) out("loop: nobody is logged in on this Mac's desktop. For a loop in the desktop session, where agents read the login keychain, log in there and run bin/host/install.sh in Terminal.");
   }
+  // The plist first: with it there, cron asks launchd to load the job again.
+  const dropAgent = async (agent: { label: string; file: string }, why: string) => {
+    if (!agentFor(agent.file, STATE)) return;
+    rmSync(agent.file, { force: true });
+    out(`loop: removed ${agent.file} (${why})`);
+    if (!(await unloadAgent(agent.label))) out(`⚠ loop: launchd did not unload ${agent.label}; run launchctl bootout gui/$(id -u)/${agent.label}`);
+  };
+  if (mac && noLaunchd) await dropAgent(AGENT, "DS_LOOP_LAUNCHD=0");
+  if (mac && side) await dropAgent(loopAgent(STATE, MAIN_UNIT), "this is a side host");
   if (side) {
     // A host that was installed as a main before it joined: its main unit would start a main loop at boot.
     const was = join(xdg, "systemd", "user", MAIN_UNIT);
@@ -333,7 +358,7 @@ export async function run(argv: string[]): Promise<number> {
   let lineEnv = "";
   if (orcaUserData === "") lineEnv = lineEnvWas;
   else if (orcaCustom) lineEnv = `ORCA_USER_DATA_PATH=${cronQuote(orcaUserData)}`;
-  const line = `* * * * * [ -x ${ROOT}/bin/loop/loop.sh ] && PATH='${loopPath}' ${lineEnv && lineEnv + " "}${lineCli && lineCli + " "}${ensure} >> ${ROOT}/state/loop-cron.log 2>&1`;
+  const line = `* * * * * [ -x ${ROOT}/bin/loop/loop.sh ] && ${noLaunchd ? "DS_LOOP_LAUNCHD=0 " : ""}PATH='${loopPath}' ${lineEnv && lineEnv + " "}${lineCli && lineCli + " "}${ensure} >> ${ROOT}/state/loop-cron.log 2>&1`;
   const size = which("wc") !== null ? Buffer.byteLength(line) : [...line].length;
   if (size > 900) {
     const byParent = new Map<string, number>();
@@ -365,7 +390,7 @@ export async function run(argv: string[]): Promise<number> {
   // cannot be asked is stopped right after the write, since a rerun reads the new line as unchanged.
   const linePathWas = beforeFirst(afterFirst(lineWas, " PATH='"), "' ");
   let loopStopped = false;
-  if (!unitWorks && !cronKept && (lineEnv !== lineEnvWas || lineCli !== lineCliWas || (lineWas !== "" && linePathWas !== loopPath))) {
+  if (!unitWorks && !launchd && !cronKept && (lineEnv !== lineEnvWas || lineCli !== lineCliWas || (lineWas !== "" && linePathWas !== loopPath))) {
     // With a unit installed systemd may be the one running it, and would start it again with the unit's old PATH.
     // A loop that hands over has no pid for a moment: its successor reads the ask.
     if (!isFile(LOOP_UNIT) && (loopPid(join(ROOT, "state")) !== undefined || ensureHeld(join(ROOT, "state")))) {
@@ -393,6 +418,24 @@ export async function run(argv: string[]): Promise<number> {
     if (!side && (await inherit(["systemctl", "--user", "start", UNIT])) !== 0) {
       out(`⚠ loop: systemctl --user start ${UNIT} failed; the cron line tries again every minute.`);
     }
+  } else if (launchd) {
+    const { file } = AGENT;
+    const agentEnv = Object.entries(cronLoopEnv(ROOT, line, {})).filter((e): e is [string, string] => typeof e[1] === "string");
+    const plist = agentPlist({ checkout: ROOT, stateRoot: STATE, bun: bunBin, env: Object.fromEntries(agentEnv) });
+    if (readText(file) === plist) out("loop: LaunchAgent unchanged");
+    else {
+      askReload(STATE);
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(`${file}.tmp`, plist);
+      renameSync(`${file}.tmp`, file);
+      out(`loop: LaunchAgent installed (${file})`);
+    }
+    if (!desktopSession()) out("loop: nobody is logged in on this Mac's desktop; it starts at the next desktop login.");
+    // An update that holds the checkout restarts the loop itself, and `ds join` starts a side host's first one.
+    else if (!hostUpdateRunning(STATE) && (!side || loopPid(STATE) !== undefined)
+      && (await inherit([join(ROOT, "bin", "loop", "loop.sh"), "--ensure"], { env: { DS_STATE_ROOT: STATE } })) !== 0) {
+      out("⚠ loop: launchd did not start it; the cron line asks again every minute.");
+    }
   } else {
     out("loop: the cron line starts it within a minute.");
   }
@@ -412,15 +455,16 @@ export async function run(argv: string[]): Promise<number> {
 }
 
 /** --check: the loop, its watchdog and every agent in use, read-only. */
-async function checkHost(o: { LOOP_UNIT: string; LOOP_MARK: string; orcaCliDir: string; crontabL: () => Promise<string> }): Promise<number> {
+async function checkHost(o: { LOOP_UNIT: string; agentFile: string; LOOP_MARK: string; orcaCliDir: string; crontabL: () => Promise<string> }): Promise<number> {
   const ensure = `${ROOT}/bin/loop/loop.sh --ensure`;
   const loopCron = lines(await o.crontabL()).filter((l) => !/^[ \t\n\v\f\r]*#/.test(l) && l.includes(ensure));
-  // The unit's `orca` should be Orca's own CLI (U54): an older one fails every run-switch.
-  if (isFile(o.LOOP_UNIT) && o.orcaCliDir !== "") {
-    const unitPath = (readText(o.LOOP_UNIT) ?? "").split("\n").map((l) => /^Environment="PATH=(.*)"$/.exec(l)).find((m) => m)?.[1] ?? "";
+  // The `orca` of the unit, or of a Mac's LaunchAgent, should be Orca's own CLI (U54): an older one fails every run-switch.
+  const agent = onMac(process.env) && !isFile(o.LOOP_UNIT) ? readText(o.agentFile) : null;
+  if ((isFile(o.LOOP_UNIT) || agent !== null) && o.orcaCliDir !== "") {
+    const unitPath = agent !== null ? plistValue(agent, "PATH") : (readText(o.LOOP_UNIT) ?? "").split("\n").map((l) => /^Environment="PATH=(.*)"$/.exec(l)).find((m) => m)?.[1] ?? "";
     const unitOrca = Bun.which("orca", { PATH: unitPath }) ?? "";
     if (unitOrca !== `${o.orcaCliDir}/orca`) {
-      out(); out(`⚠ the loop's unit resolves 'orca' to ${unitOrca || "nothing"}, not Orca's CLI in ${o.orcaCliDir} — an older CLI fails run-switches; re-run install.sh.`);
+      out(); out(`⚠ the loop's ${agent !== null ? "LaunchAgent" : "unit"} resolves 'orca' to ${unitOrca || "nothing"}, not Orca's CLI in ${o.orcaCliDir} — an older CLI fails run-switches; re-run install.sh.`);
     }
   }
   let loopRc = 0;

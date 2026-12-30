@@ -103,7 +103,8 @@ Then, on the removed host, stop the side loop for good:
 
 1. Delete the watchdog line (`bin/loop/loop.sh --ensure`) with `crontab -e`, or cron starts the loop again.
 2. Stop the loop with `bin/ds loop-ts --stop`.
-3. If systemd runs it: `systemctl --user disable --now ds-side-loop.service`.
+3. If systemd runs it: `systemctl --user disable --now ds-side-loop.service`. On a Mac, delete
+   `~/Library/LaunchAgents/ds-side-loop.plist`, or the loop starts again at the next desktop login.
 
 To join it again later, run `ds join` and accept the new request. It starts from the default settings.
 

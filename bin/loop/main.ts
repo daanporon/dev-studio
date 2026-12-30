@@ -8,12 +8,13 @@
 // this file is gone from its checkout (the rollback, U18), or until the checkout's HEAD moves loop code
 // (core/code-watch.ts): between ticks, at most every 10 s, it reads HEAD again; a new commit whose diff
 // touches `bin/**/*.ts` (not tests, not fakes) or a migration drains the actuator, logs `loop_code_changed`
-// and exits 75. Under systemd, systemd starts the new code (Restart=on-failure). Elsewhere this process starts
+// and exits 75. Under systemd, systemd starts the new code (Restart=on-failure), and on a Mac with the loop's
+// LaunchAgent, launchd does (KeepAlive), in the desktop session. Elsewhere this process starts
 // its successor itself, so that it stays in this session (on a Mac cron's session cannot see the login keychain):
 // it takes `loop/ensure.lock` so no cron run starts one, frees its own lock, starts main.ts and exits once that
 // loop is up; when none comes up, the minutely `loop.sh --ensure` starts one (lib/loop-unit.ts).
 // Never while update-host holds the checkout (`loop/host-update.hold`), unless update-host itself asks for it
-// (`loop/restart.request`, no systemd only; install writes it too when the loop's PATH or data path changed).
+// (`loop/restart.request`, neither systemd nor launchd; install writes it too when the loop's PATH or data path changed).
 // A commit that changes only docs, tests, the page or roles is taken as the running rev, no restart. On by
 // default only on the live root (the checkout's own state/); DS_LOOP_CODE_WATCH=1 forces it on, =0 off,
 // DS_LOOP_CODE_ROOT (tests) names the repo to watch and DS_LOOP_CODE_CHECK_MS (tests) the interval.

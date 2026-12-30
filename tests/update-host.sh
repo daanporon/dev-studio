@@ -267,6 +267,22 @@ has "says so" "did not replace itself in 0.6 s; restarting it from here" "$OUT"
 check "no ask left" no "$([ -e "$DS_STATE_ROOT/loop/restart.request" ] && echo yes || echo no)"
 runner_end
 
+echo "9f. a Mac's LaunchAgent has the loop: stopped and started through loop.sh, never asked, also with a data path in the cron line"
+H="$TMP/h9f"; host "$H" main; push_to main >/dev/null
+HP="$(cd "$H" && pwd -P)"
+printf "* * * * * PATH='x' ORCA_USER_DATA_PATH='/o' %s/bin/loop/loop.sh --ensure >> /l 2>&1\n" "$HP" > "$FAKE_CRONTAB"
+REAL_HOME="$HOME"; export HOME="$TMP/mac-home"
+AGENTS="$HOME/Library/LaunchAgents"; mkdir -p "$AGENTS" "$HOME/.bun/bin"; ln -s "$(command -v bun || echo "$REAL_HOME/.bun/bin/bun")" "$HOME/.bun/bin/bun"
+printf '    <key>DS_STATE_ROOT</key><string>%s</string>\n' "$DS_STATE_ROOT" > "$AGENTS/ds-loop.plist"
+runner 1; rm -f "$DS_STATE_ROOT/asked"
+export DS_PLATFORM=darwin
+UPDATE_PATH="$CRON_BIN:$CLI_PATH" update "$H"
+unset DS_PLATFORM; export HOME="$REAL_HOME"
+check "rc" 0 "$RC"
+check "stop and ensure" "install,${CODEX_CALL}skills --muse-only,skills --check,stop,ensure," "$(calls)"
+check "not asked" no "$([ -e "$DS_STATE_ROOT/asked" ] && echo yes || echo no)"
+runner_end
+
 echo "10. a reset that fails prints its DS-UPDATE line and runs nothing"
 H="$TMP/h10"; host "$H" main; O="$(head_of "$H")"; push_to main >/dev/null
 touch "$H/.git/index.lock"
